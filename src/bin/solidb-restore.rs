@@ -86,6 +86,7 @@ fn control_record_type(record: &Value) -> Option<String> {
     matches!(
         t,
         "collection"
+            | "view"
             | "index"
             | "foreign_key"
             | "counter"
@@ -435,6 +436,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut initialized_collections: HashMap<String, bool> = HashMap::new();
     let mut columnar_batch = ColumnarBatch::default();
+    let mut views = Vec::new();
     let mut total_imported = 0;
     let mut total_failed = 0;
 
@@ -578,6 +580,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let record_type = control_record_type(&doc);
 
                     match record_type.as_deref() {
+                        Some("view") => {
+                            if let Some((db, name)) = route(&doc, &args) {
+                                if args.collection.is_some() {
+                                    return Err("Cannot redirect a view with --collection".into());
+                                }
+                                let request = view_request(&name, &doc)?;
+                                views.push((db, name, request));
+                            }
+                            buffer.clear();
+                            continue;
+                        }
                         Some("columnar") => {
                             flush_columnar_batch(
                                 &mut columnar_batch,
@@ -898,7 +911,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     declare_counters(&client, &base_url, &mut total_imported, &mut total_failed).await;
     declare_validations(&client, &base_url, &mut total_imported, &mut total_failed).await;
 
-    eprintln!("✓ Restore completed");
+    // Build derived collections only once all sources and validations are in place.
+    if total_failed == 0 {
+        for (db, name, request) in views {
+            if args.create_database {
+                create_database_if_not_exists(
+                    &client,
+                    &base_url,
+                    &db,
+                    &mut initialized_collections,
+                )
+                .await?;
+            }
+            let url = format!("{base_url}/_api/database/{}", path_seg(&db));
+            if args.drop
+                && request["query"]
+                    .as_str()
+                    .is_some_and(|q| q.starts_with("CREATE MATERIALIZED VIEW"))
+            {
+                let response = client
+                    .delete(format!("{url}/materialized-view/{}", path_seg(&name)))
+                    .send()
+                    .await?;
+                if response.status().as_u16() != 404 {
+                    response.error_for_status()?;
+                }
+            }
+            client
+                .post(format!("{url}/cursor"))
+                .json(&request)
+                .send()
+                .await?
+                .error_for_status()?;
+            total_imported += 1;
+        }
+    }
     eprintln!("  → {} items imported", total_imported.to_string().green());
     if total_failed > 0 {
         eprintln!("  → {} items failed", total_failed.to_string().red());
@@ -943,7 +990,41 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .into());
     }
 
+    eprintln!("✓ Restore completed");
     Ok(())
+}
+
+fn view_request(name: &str, record: &Value) -> Result<Value, Box<dyn std::error::Error>> {
+    match record["kind"].as_str() {
+        Some("search") => Ok(
+            serde_json::json!({"query":"RETURN CREATE_VIEW(@name, @spec)", "bindVars":{"name":name,"spec":record["spec"]},"cache":false}),
+        ),
+        Some("materialized") => {
+            let source = record["source"]
+                .as_str()
+                .ok_or("View lacks a source query")?;
+            let schedule = record["schedule"]
+                .as_str()
+                .map(|s| format!(" REFRESH {}", Value::String(s.into())))
+                .unwrap_or_default();
+            let text = format!(
+                "CREATE MATERIALIZED VIEW `{}`{schedule} AS {source}",
+                name.replace('`', "``")
+            );
+            let parsed = solidb::sdbql::parse(&text)?;
+            let clause = parsed
+                .create_materialized_view_clause
+                .ok_or("Invalid view declaration")?;
+            if clause.name != name
+                || clause.query.has_mutations()
+                || clause.refresh_schedule.as_deref() != record["schedule"].as_str()
+            {
+                return Err("Invalid materialized view in dump".into());
+            }
+            Ok(serde_json::json!({"query":text,"cache":false}))
+        }
+        _ => Err("Unknown view type in dump".into()),
+    }
 }
 
 use std::io::Read;
@@ -1633,7 +1714,10 @@ async fn ensure_collection_exists(
             path_seg(database),
             path_seg(collection)
         );
-        let _ = client.delete(&url).send().await;
+        let response = client.delete(&url).send().await?;
+        if response.status().as_u16() != 404 {
+            response.error_for_status()?;
+        }
     }
 
     let url = format!(
@@ -1663,12 +1747,12 @@ async fn ensure_collection_exists(
     // (see process_collection_record). Blob is honoured on create.
 
     let response = client.post(&url).json(&create_payload).send().await?;
-    if !response.status().is_success() && response.status().as_u16() != 409 {
-        eprintln!(
-            " Warning: Failed to create collection {}: {}",
-            collection,
+    if !response.status().is_success() && (drop || response.status().as_u16() != 409) {
+        return Err(format!(
+            "Failed to create collection {collection}: {}",
             response.status()
-        );
+        )
+        .into());
     }
     Ok(())
 }

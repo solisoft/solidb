@@ -241,7 +241,101 @@ impl Collection {
             .cloned()
     }
 
-    /// Create a (sparse) index on a field
+    /// Encoded bytes spent by automatic builds in this keyspace. Kept
+    /// across restarts. Dropping an index does not refund this allowance.
+    pub fn advised_bytes(&self) -> DbResult<usize> {
+        let cf = self.live_cf()?;
+        let bytes = self
+            .db
+            .get_ks(&cf, b"_stats:advisor_bytes")
+            .map_err(|e| DbError::InternalError(e.to_string()))?;
+        match bytes {
+            None => Ok(0),
+            Some(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        }
+    }
+
+    /// One bounded batch for a small background build. Readers see either
+    /// the old definitions or all entries and metadata together. Never
+    /// publish a partial index, even on a budget or decoding error.
+    pub fn build_advised_index(
+        &self,
+        fields: Vec<String>,
+        budget: usize,
+    ) -> DbResult<(String, usize)> {
+        let _gate = self.enter_gate(false)?;
+        let _keys = self.lock_all_keys();
+        let cf = self.live_cf()?;
+        let setting = self
+            .db
+            .get_ks(&cf, AUTO_INDEX_META_KEY.as_bytes())
+            .map_err(|e| DbError::InternalError(e.to_string()))?;
+        if setting.as_deref() == Some(b"0") {
+            return Err(DbError::BadRequest(
+                "Automatic indexing disabled on collection".into(),
+            ));
+        }
+        let existing = self.get_all_indexes();
+        if self.is_sharded()
+            || self.get_type() != "document"
+            || fields.is_empty()
+            || fields.len() > 4
+            || self.count() > 100_000
+            || existing.iter().any(|i| i.fields == fields)
+            || existing
+                .iter()
+                .filter(|i| i.name.starts_with("_advisor_"))
+                .count()
+                >= 8
+        {
+            return Err(DbError::BadRequest(
+                "Index redundant or outside automatic build limits".into(),
+            ));
+        }
+        let name = format!("_advisor_{}", uuid::Uuid::new_v4().simple());
+        let index =
+            Index::new(name.clone(), fields, IndexType::Persistent, false).with_sparse(false);
+        let mut batch = KvBatch::default();
+        batch.put_ks(&cf, Self::idx_meta_key(&name), serde_json::to_vec(&index)?);
+        let mut populated = false;
+        for row in self.db.prefix_iterator_ks(&cf, DOC_PREFIX.as_bytes()) {
+            let (key, value) = row.map_err(|e| DbError::InternalError(e.to_string()))?;
+            if !key.starts_with(DOC_PREFIX.as_bytes()) {
+                break;
+            }
+            if value.is_empty() {
+                continue;
+            }
+            let doc = deserialize_doc(&value).map_err(|e| DbError::InternalError(e.to_string()))?;
+            let body = doc.to_value();
+            populated |= index
+                .fields
+                .iter()
+                .any(|f| !extract_field_value(&body, f).is_null());
+            self.stage_backfill(&index, &cf, &mut batch, &doc);
+            if batch.size_in_bytes() > budget.min(16 * 1024 * 1024) {
+                return Err(DbError::BadRequest("Index byte budget exceeded".into()));
+            }
+        }
+        if !populated {
+            return Err(DbError::BadRequest("No values for proposed index".into()));
+        }
+        let bytes = batch.size_in_bytes().saturating_add(128);
+        if bytes > budget.min(16 * 1024 * 1024) {
+            return Err(DbError::BadRequest("Index byte budget exceeded".into()));
+        }
+        let spent = self.advised_bytes()?.saturating_add(bytes);
+        batch.put_ks(&cf, b"_stats:advisor_bytes", serde_json::to_vec(&spent)?);
+        self.db
+            .write(batch)
+            .map_err(|e| DbError::InternalError(e.to_string()))?;
+        self.ks.state().reset_index_activity(&name);
+        self.invalidate_index_meta();
+        self.invalidate_cached_queries();
+        Ok((name, bytes))
+    }
+
+    /// Create a (sparse) index on a field.
     pub fn create_index(
         &self,
         name: String,
@@ -331,6 +425,7 @@ impl Collection {
             }
         }
 
+        self.ks.state().reset_index_activity(&name);
         Ok(IndexStats {
             name,
             field: fields.first().cloned().unwrap_or_default(),
@@ -518,6 +613,7 @@ impl Collection {
                 DbError::InternalError(format!("Failed to write final drop batch: {}", e))
             })?;
         }
+        self.ks.state().forget_index_activity(name);
         self.invalidate_index_meta();
 
         Ok(())

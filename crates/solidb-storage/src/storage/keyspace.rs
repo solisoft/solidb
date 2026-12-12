@@ -129,6 +129,8 @@ impl KsPrefix {
 /// code still holds.
 #[derive(Debug, Default)]
 pub struct KsState {
+    // Shared by engine and database handles, retired with this keyspace.
+    index_reads: parking_lot::RwLock<std::collections::BTreeMap<String, (AtomicU64, u64)>>,
     dead: AtomicBool,
     /// What every commit writes to, away from `dead`, which every read and
     /// write of the keyspace loads: on one cache line, each commit would
@@ -177,7 +179,74 @@ struct CommitState {
 #[repr(align(128))]
 struct OwnCacheLines<T>(T);
 
+// A cursor executes synchronously on one worker. Attribute the first
+// automatic index seek to that execution, not to unrelated concurrent traffic.
+thread_local! {
+    static ADVISED_SEEK: std::cell::RefCell<Option<String>> = const {std::cell::RefCell::new(None)};
+}
+
+pub fn observe_advised_seek<T>(run: impl FnOnce() -> T) -> (T, Option<String>) {
+    ADVISED_SEEK.take();
+    let result = run();
+    (result, ADVISED_SEEK.take())
+}
+
 impl KsState {
+    pub fn index_activity(&self, name: &str) -> (u64, u64) {
+        let map = self.index_reads.read();
+        let written = self.write_generation();
+        map.get(name).map_or((0, written), |(reads, start)| {
+            (
+                reads.load(Ordering::Relaxed),
+                written.saturating_sub(*start),
+            )
+        })
+    }
+
+    pub(crate) fn reset_index_activity(&self, name: &str) {
+        let mut map = self.index_reads.write();
+        if map.len() < 1024 {
+            map.insert(
+                name.to_owned(),
+                (AtomicU64::new(0), self.write_generation()),
+            );
+        }
+    }
+
+    pub(crate) fn forget_index_activity(&self, name: &str) {
+        self.index_reads.write().remove(name);
+    }
+
+    // Count physical index seeks, including misses, never metadata lookups.
+    fn note_seek(&self, mode: &IterMode) {
+        let IterMode::From(key, _) = mode else { return };
+        let Some(rest) = key.strip_prefix(b"idx:") else {
+            return;
+        };
+        let Some(end) = rest.iter().position(|&b| b == b':') else {
+            return;
+        };
+        let Ok(name) = std::str::from_utf8(&rest[..end]) else {
+            return;
+        };
+        if name.starts_with("_advisor_") {
+            ADVISED_SEEK.with_borrow_mut(|n| {
+                n.get_or_insert_with(|| name.into());
+            });
+        }
+        if let Some((reads, _)) = self.index_reads.read().get(name) {
+            reads.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+        let mut map = self.index_reads.write();
+        if map.len() < 1024 {
+            map.entry(name.into())
+                .or_default()
+                .0
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     pub fn is_dead(&self) -> bool {
         self.dead.load(Ordering::Acquire)
     }
@@ -591,6 +660,7 @@ impl Keyspace {
             return None;
         }
         db.cf_handle(&self.cf_name).map(|cf| KsCf {
+            state: &self.state,
             cf,
             prefix: self.prefix,
             tracker: self.tracker.as_deref(),
@@ -630,6 +700,7 @@ impl Keyspace {
 
 /// A column family together with the key prefix of one keyspace.
 pub struct KsCf<'a> {
+    state: &'a KsState,
     pub cf: KvCf<'a>,
     pub prefix: KsPrefix,
     /// Records what is read through this handle (see [`ReadTracker`]).
@@ -893,6 +964,7 @@ impl KsDbExt for Kv {
         lower: Option<&[u8]>,
         upper: Option<&[u8]>,
     ) -> KsIter<'_> {
+        cf.state.note_seek(&mode);
         if let Some(tracker) = &cf.tracker {
             tracker.note_range(match &mode {
                 IterMode::From(k, _) => Some(k),
@@ -914,6 +986,7 @@ impl KsDbExt for Kv {
     }
 
     fn iterator_ks_opt(&self, cf: &KsCf, read: KvReadOptions, mode: IterMode) -> KsIter<'_> {
+        cf.state.note_seek(&mode);
         if let Some(tracker) = &cf.tracker {
             tracker.note_range(match &mode {
                 IterMode::From(k, _) => Some(k),

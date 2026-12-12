@@ -4,8 +4,8 @@
 //! for Swift (iOS) and Kotlin (Android) consumption.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::runtime::Runtime;
+use utils::{is_valid_json, version};
 
 // Re-export from our sync module
 use crate::client::HttpClient;
@@ -15,7 +15,7 @@ use crate::sync::{SyncConfig as RustSyncConfig, SyncManager as RustSyncManager};
 uniffi::include_scaffolding!("solidb_client");
 
 /// Error types for mobile clients
-#[derive(Debug, thiserror::Error, uniffi::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum SyncError {
     #[error("Network error: {0}")]
     NetworkError(String),
@@ -44,7 +44,7 @@ impl From<serde_json::Error> for SyncError {
 }
 
 /// Sync configuration for mobile
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone)]
 pub struct SyncConfig {
     pub device_id: String,
     pub server_url: Option<String>,
@@ -70,14 +70,14 @@ impl Default for SyncConfig {
 }
 
 /// Document wrapper for FFI
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone)]
 pub struct Document {
     pub id: String,
     pub data: String,
 }
 
 /// Sync change entry
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone)]
 pub struct SyncChange {
     pub collection: String,
     pub document_key: String,
@@ -86,7 +86,7 @@ pub struct SyncChange {
 }
 
 /// Sync operation result
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone)]
 pub struct SyncResult {
     pub success: bool,
     pub pulled: u64,
@@ -96,7 +96,7 @@ pub struct SyncResult {
 }
 
 /// Conflict information
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone)]
 pub struct ConflictInfo {
     pub document_key: String,
     pub collection: String,
@@ -105,7 +105,7 @@ pub struct ConflictInfo {
 }
 
 /// Pending change
-#[derive(Debug, Clone, uniffi::Record)]
+#[derive(Debug, Clone)]
 pub struct PendingChange {
     pub id: u64,
     pub collection: String,
@@ -167,11 +167,7 @@ impl SyncManager {
 
     /// Start the sync manager
     pub fn start(&self) {
-        let inner = self.inner.clone();
-        self.runtime.block_on(async {
-            let mut manager = inner.as_ref();
-            // manager.start().await;
-        });
+        self.runtime.block_on(self.inner.start());
     }
 
     /// Stop the sync manager
@@ -184,7 +180,7 @@ impl SyncManager {
 
     /// Check if device is online
     pub fn is_online(&self) -> bool {
-        true // Placeholder - would check actual network state
+        self.runtime.block_on(self.inner.online())
     }
 
     /// Set online/offline status
@@ -272,20 +268,13 @@ impl SyncManager {
 
     /// Trigger manual sync
     pub fn sync_now(&self) -> Result<SyncResult, SyncError> {
-        let inner = self.inner.clone();
-        self.runtime.block_on(async {
-            inner.sync_now().await;
-
-            // Get sync stats
-            let (last_sync, pending) = inner.get_state().await;
-
-            Ok(SyncResult {
-                success: true,
-                pulled: 0, // Would get from actual sync
-                pushed: 0,
-                conflicts: 0,
-                errors: vec![],
-            })
+        let result = self.runtime.block_on(self.inner.sync_now())?;
+        Ok(SyncResult {
+            success: result.success,
+            pulled: result.pulled as _,
+            pushed: result.pushed as _,
+            conflicts: result.conflicts as _,
+            errors: result.errors,
         })
     }
 
@@ -299,10 +288,20 @@ impl SyncManager {
     }
 
     /// Get list of pending changes
-    pub fn get_pending_changes(&self) -> Vec<PendingChange> {
-        // This would need to be implemented in the LocalStore
-        // For now, return empty
-        vec![]
+    pub fn get_pending_changes(&self) -> Result<Vec<PendingChange>, SyncError> {
+        Ok(self
+            .runtime
+            .block_on(self.inner.pending_changes())?
+            .into_iter()
+            .map(|p| PendingChange {
+                id: p.id as u64,
+                collection: p.collection,
+                document_key: p.document_key,
+                operation: p.operation,
+                data: p.data.map(|d| d.to_string()),
+                retry_count: p.retry_count,
+            })
+            .collect())
     }
 
     /// Subscribe to a collection
@@ -380,7 +379,6 @@ fn generate_device_id() -> String {
 
 /// Utility functions module
 pub mod utils {
-    use super::*;
 
     /// Generate a unique device ID
     pub fn generate_device_id() -> String {

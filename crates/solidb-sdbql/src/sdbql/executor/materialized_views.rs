@@ -105,16 +105,12 @@ impl<'a> QueryExecutor<'a> {
         // later (audit H4 — the `_views` row used to be saved first).
         let results = self.execute_with_stats(&clause.query)?.results;
 
-        // 3. Create the target collection for the view
-        self.storage
-            .create_collection(full_view_name.clone(), None)?;
-
-        // 4. Serialize the query for storage
+        // 3. Serialize the query for storage
         let query_json = serde_json::to_value(&clause.query).map_err(|e| {
             DbError::InternalError(format!("Failed to serialize view query: {}", e))
         })?;
 
-        // 5. Store metadata in the per-database _views system collection
+        // 4. Store metadata in the per-database _views system collection
         let views_coll_name = format!("{}:_views", db_name);
         if self.storage.get_collection(&views_coll_name).is_err() {
             let _ = self
@@ -123,6 +119,10 @@ impl<'a> QueryExecutor<'a> {
         }
         let views_coll = self.storage.get_collection(&views_coll_name)?;
 
+        if views_coll.get(view_name).is_ok() {
+            return Err(DbError::CollectionAlreadyExists(view_name.into()));
+        }
+        let inserted_count = results.len();
         // Keyed by the simple name: `_views` is per database.
         let metadata = serde_json::json!({
             "_key": view_name,
@@ -135,15 +135,9 @@ impl<'a> QueryExecutor<'a> {
             "owner": self.view_owner(),
             "created_at": chrono::Utc::now().to_rfc3339()
         });
-        views_coll.upsert_batch(vec![(view_name.to_string(), metadata)])?;
+        self.storage
+            .create_materialized_view(&full_view_name, results, metadata)?;
         crate::storage::query_cache::invalidate_collection(db_name, "_views");
-
-        // 6. Bulk insert results into the view collection
-        let target_coll = self.storage.get_collection(&full_view_name)?;
-        let inserted_count = results.len();
-        if !results.is_empty() {
-            target_coll.insert_batch(results)?;
-        }
         crate::storage::query_cache::invalidate_collection(db_name, view_name);
 
         Ok(QueryExecutionResult {
@@ -207,13 +201,17 @@ impl<'a> QueryExecutor<'a> {
         let execution_result = self.execute_with_stats(&inner_query)?;
         let results = execution_result.results;
 
-        // 4. Truncate target collection. `view_target_name` has already
-        // rejected a qualified name, so this can only address this
-        // executor's own database.
-        let full_view_name = format!("{}:{}", db_name, view_name);
-
-        let target_coll = self.storage.get_collection(&full_view_name)?;
-        let removed_count = target_coll.truncate()?;
+        let target_coll = self
+            .storage
+            .get_collection(&format!("{db_name}:{view_name}"))?;
+        if metadata.get("backing_id").and_then(|n| n.as_u64()) != Some(target_coll.backing_id()?) {
+            return Err(DbError::ConflictError(
+                "Cannot verify view backing collection".into(),
+            ));
+        }
+        let removed_count = target_coll.count();
+        let inserted = target_coll.replace_view_rows(results)?;
+        let inserted_count = inserted.len();
 
         // Replicas only see this refresh through the replication log: log
         // the truncate (or they keep the stale view contents) and the
@@ -223,10 +221,7 @@ impl<'a> QueryExecutor<'a> {
             repl.log_truncate(log_db, log_coll);
         }
 
-        // 5. Bulk insert new results
-        let inserted_count = results.len();
-        if !results.is_empty() {
-            let inserted = target_coll.insert_batch(results)?;
+        if !inserted.is_empty() {
             if let Some(repl) = self.replication {
                 let entries = inserted
                     .iter()

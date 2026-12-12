@@ -596,7 +596,9 @@ impl ShardCoordinator {
             for db_name in self.storage.list_databases() {
                 if let Ok(db) = self.storage.get_database(&db_name) {
                     for coll_name in db.list_collections() {
-                        if coll_name.starts_with('_') || coll_name.contains("_s") {
+                        if coll_name.starts_with('_')
+                            || solidb_types::shard::physical_shard_name(&coll_name)
+                        {
                             continue;
                         }
                         if let Ok(coll) = db.get_collection(&coll_name) {

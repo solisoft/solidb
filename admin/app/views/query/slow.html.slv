@@ -29,6 +29,21 @@
 
   <section class="console-card p-5 space-y-3">
     <p class="console-label text-teal-400">Autopilot / Index advisor</p>
+    <% if @autopilot["budget_bytes"] %>
+      <p class="console-help">Automatic builds · <%= @autopilot["spent_bytes"] %> of <%= @autopilot["budget_bytes"] %> bytes spent</p>
+    <% end %>
+    <% for job in (@autopilot["trials"] ?? []) %>
+      <% trial = job["trial"] %>
+      <p class="text-sm"><%= job["collection"] %> [<%= trial["fields"].join(", ") %>] · <%= trial["status"] %> · <%= fmt_ms(trial["before_ms"]) %>
+        <% if trial["after_ms"] != nil %> → <%= fmt_ms(trial["after_ms"]) %><% end %>
+        <%= trial["error"] ?? "" %></p>
+    <% end %>
+    <% for alert in @regressions %>
+      <p class="text-sm text-amber-400">Regression · <%= alert["collection"] %> · <%= alert["fingerprint"] %> · <%= fmt_ms(alert["baseline_ms"]) %> → <%= fmt_ms(alert["recent_ms"]) %></p>
+    <% end %>
+    <% for unused in @unused_indexes %>
+      <p class="console-help">No observed seeks · <%= unused["collection"] %> / <%= unused["index"] %> · <%= unused["write_batches"] %> write batches. Check seasonal reads before removal.</p>
+    <% end %>
     <% if !@advisor_available %>
       <p class="console-help">Advisor unavailable. Check the connection and server version (3.7 or later).</p>
     <% elsif @suggestions.length() == 0 %>
@@ -44,6 +59,12 @@
               <code class="text-sm text-teal-400"><%= collection %> [<%= fields %>]</code>
               <p class="console-help"><%= suggestion["reason"].replace("_", " + ") %> · <%= suggestion["executions"] %> slow reads · <%= fmt_ms(suggestion["total_ms"]) %> total</p>
             </div>
+            <form hx-post="<%= attr(db_query_path(@db)) %>/explain" hx-target="next .index-preview">
+              <input type="hidden" name="query" value="<%= attr(suggestion["example"]) %>">
+              <input type="hidden" name="collection" value="<%= attr(collection) %>">
+              <input type="hidden" name="virtual_fields" value="<%= attr(suggestion["fields"].join(",")) %>">
+              <button type="submit" class="btn-ghost">Preview plan</button>
+            </form>
             <form hx-disabled-elt="find button" hx-post="<%= db_apply_index_path(@db) %>" hx-target="#content" hx-swap="innerHTML show:top"
                   hx-confirm="Create a non-sparse persistent index on <%= collection %> [<%= fields %>]? Building it reads the collection and adds storage and write costs.">
               <input type="hidden" name="collection" value="<%= collection %>">
@@ -51,6 +72,7 @@
               <button type="submit" class="btn-ghost">Create index</button>
             </form>
           </div>
+          <div class="index-preview"></div>
           <details class="mt-2 text-xs text-zinc-400">
             <summary class="cursor-pointer">Example query</summary>
             <code class="break-all"><%= suggestion["example"] %></code>

@@ -11,6 +11,25 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
 
+const DATA_RANGES: [(&[u8], &[u8]); 12] = [
+    (b"doc:", b"doc;"),         // documents + legacy TTL expiry entries
+    (b"ttl_exp:", b"ttl_exp;"), // TTL expiry entries
+    (b"idx:", b"idx;"),         // persistent / hash index entries
+    (b"geo:", b"geo;"),         // geo index entries
+    (b"ft:", b"ft;"),           // fulltext n-gram entries
+    (b"ft_term:", b"ft_term;"), // fulltext term -> doc entries
+    (b"blo:", b"blo;"),         // blob chunks
+    (b"blo_tmp:", b"blo_tmp;"), // resumable-upload temp chunks
+    (b"blo_idx:", b"blo_idx;"), // blob bloom-filter index
+    (b"cfo_idx:", b"cfo_idx;"), // cuckoo-filter index
+    // History of documents that no longer exist has no subject, and
+    // would let an `AS OF` read resurrect them. Kept when the
+    // collection is versioned, with a tombstone for each document.
+    (b"docv:", b"docv;"),
+    // Markers for documents that are gone can never complete.
+    (b"embed_pending:", b"embed_pending;"),
+];
+
 /// The error for an insert whose `_key` is already taken. Single-document and
 /// batch inserts return the same conflict (audit D1: the single path used to
 /// overwrite silently, leaving the old document's index entries behind).
@@ -1915,28 +1934,73 @@ impl Collection {
 
     /// Insert multiple documents with atomic batched write
     pub fn insert_batch(&self, documents: Vec<Value>) -> DbResult<Vec<Document>> {
-        self.insert_batch_with(documents, false)
+        self.insert_batch_with(documents, false, false, None)
     }
 
     /// [`Self::insert_batch`], keeping each document's `_created_at` and
     /// `_updated_at` (RFC 3339) where it has them instead of stamping now:
     /// what a restore writes back (card #1185).
     pub fn insert_batch_keeping_times(&self, documents: Vec<Value>) -> DbResult<Vec<Document>> {
-        self.insert_batch_with(documents, true)
+        self.insert_batch_with(documents, true, false, None)
+    }
+
+    /// Stage removal of the prior materialization and insertion of the new
+    /// rows in one atomic KV batch. Never publish an intermediate truncate.
+    pub fn replace_view_rows(&self, documents: Vec<Value>) -> DbResult<Vec<Document>> {
+        self.insert_batch_with(documents, false, true, None)
+    }
+
+    /// Build the data for a fresh, unindexed collection before taking the catalog lock.
+    pub(crate) fn prepare_view_data(
+        name: &str,
+        rows: Vec<Value>,
+    ) -> DbResult<Vec<(Vec<u8>, Vec<u8>)>> {
+        let mut keys = HashSet::with_capacity(rows.len());
+        rows.into_iter()
+            .map(|mut row| {
+                let key = take_key(&mut row)?;
+                if !keys.insert(key.clone()) {
+                    return Err(DbError::InvalidDocument(format!(
+                        "Duplicate _key '{key}' within batch"
+                    )));
+                }
+                Ok((
+                    Self::doc_key(&key),
+                    serialize_doc(&Document::with_key(name, key, row))?,
+                ))
+            })
+            .collect()
+    }
+
+    pub(crate) fn publish_view(&self, metadata: Value, batch: KvBatch) -> DbResult<()> {
+        self.insert_batch_with(vec![metadata], false, false, Some(batch))
+            .map(|_| ())
     }
 
     fn insert_batch_with(
         &self,
         documents: Vec<Value>,
         keep_times: bool,
+        refresh: bool,
+        publication: Option<KvBatch>,
     ) -> DbResult<Vec<Document>> {
-        if documents.is_empty() {
+        if documents.is_empty() && !refresh {
             return Ok(Vec::new());
         }
 
         let is_edge = self.collection_type.read().as_str() == "edge";
         let schema_validator = self.get_cached_schema_validator()?;
         let counters = self.counters();
+
+        if refresh
+            && (counters.is_some()
+                || self.is_versioned()
+                || self.is_sharded()
+                || self.referenced().is_some()
+                || !self.get_all_vector_index_configs().is_empty())
+        {
+            return Err(DbError::OperationNotSupported("Cannot atomically refresh a view with counters, history, shards, references or vector indexes".into()));
+        }
 
         // Pass 1: validate and assign keys (all keys are needed up front to
         // take their stripes).
@@ -2014,6 +2078,12 @@ impl Collection {
         // Staged from the definitions read here, then checked under the
         // locks: an index published in between makes the batch stage again
         // (card #1230).
+        let _refresh_gate = if refresh {
+            Some(self.enter_gate(true)?)
+        } else {
+            None
+        };
+        let _all = refresh.then(|| self.lock_all_keys());
         let (doc_values, tokens, mut batch, doc_keys, _gate, _key_guard, _unique_guard) = loop {
             let meta = self.index_meta();
             let doc_values: Vec<Value> = inserted_docs
@@ -2028,6 +2098,20 @@ impl Collection {
                 .flat_map(|v| self.unique_tokens(v))
                 .collect();
             let mut batch = KvBatch::default();
+            if refresh {
+                // Point deletes precede puts, including when a key is reused.
+                for (start, end) in DATA_RANGES {
+                    for row in db.iterator_ks_bounded(
+                        &cf,
+                        IterMode::From(start, Direction::Forward),
+                        Some(start),
+                        Some(end),
+                    ) {
+                        let (key, _) = row.map_err(|e| DbError::InternalError(e.to_string()))?;
+                        batch.delete_ks(&cf, key);
+                    }
+                }
+            }
             let mut doc_keys: Vec<Vec<u8>> = Vec::with_capacity(inserted_docs.len());
             for (doc, doc_value) in inserted_docs.iter().zip(&doc_values) {
                 let doc_key = Self::doc_key(&doc.key);
@@ -2041,8 +2125,13 @@ impl Collection {
                 )?;
                 doc_keys.push(doc_key);
             }
-            let gate = self.enter_gate(false)?;
-            let key_guard = self.lock_keys(inserted_docs.iter().map(|d| d.key.as_str()));
+            let gate = if refresh {
+                None
+            } else {
+                Some(self.enter_gate(false)?)
+            };
+            let key_guard =
+                (!refresh).then(|| self.lock_keys(inserted_docs.iter().map(|d| d.key.as_str())));
             let unique_guard = self.lock_unique_tokens(&tokens);
             if self.index_meta_is(meta.as_deref()) {
                 break (
@@ -2072,18 +2161,21 @@ impl Collection {
             let key = &doc.key;
 
             // Check if document with this key already exists in the DB
-            if found
-                .map_err(|e| {
-                    DbError::InternalError(format!("Failed to check existing key: {}", e))
-                })?
-                .is_some()
+            if !refresh
+                && found
+                    .map_err(|e| {
+                        DbError::InternalError(format!("Failed to check existing key: {}", e))
+                    })?
+                    .is_some()
             {
                 return Err(key_exists_error(key));
             }
 
             // Check unique constraints, against the DB and within the batch
             if !tokens.is_empty() {
-                self.check_unique_constraints(key, doc_value)?;
+                if !refresh {
+                    self.check_unique_constraints(key, doc_value)?;
+                }
                 for token in self.unique_tokens(doc_value) {
                     if !claimed.insert(token) {
                         return Err(DbError::InvalidDocument(format!(
@@ -2100,6 +2192,11 @@ impl Collection {
         }
 
         // Atomic write: all documents + indexes together
+        if let Some(extra) = publication {
+            batch
+                .append(extra)
+                .map_err(|_| DbError::InternalError("Cannot combine view batches".into()))?;
+        }
         self.write_numbered(batch, &cf, numbering.as_ref().map(|(_, n)| n))
             .map_err(|e| DbError::InternalError(format!("Failed to batch insert: {}", e)))?;
 
@@ -2117,7 +2214,19 @@ impl Collection {
         // The count under the keys, so that a truncate never falls between
         // the write and it (card #1241).
         let count = inserted_docs.len();
-        self.doc_count.fetch_add(count, Ordering::Relaxed);
+        if refresh {
+            self.doc_count.store(count, Ordering::Relaxed);
+            self.column_blocks_wrote(Wrote::All, false);
+            self.invalidate_cached_queries();
+            let _ = self.change_sender.send(ChangeEvent {
+                type_: ChangeType::Truncate,
+                key: String::new(),
+                data: None,
+                old_data: None,
+            });
+        } else {
+            self.doc_count.fetch_add(count, Ordering::Relaxed);
+        }
         self.count_changed();
         // Persist vector indexes after batch, outside the stripes.
         drop(_unique_guard);
@@ -2735,24 +2844,7 @@ impl Collection {
         // shard config all survive the truncate. `doc:` additionally covers the
         // legacy nested `doc:ttl_exp:` expiry-index entries; `ttl_exp;` sorts
         // before `ttl_meta:`, so TTL index definitions survive too.
-        let data_ranges: [(&[u8], &[u8]); 12] = [
-            (b"doc:", b"doc;"),         // documents + legacy TTL expiry entries
-            (b"ttl_exp:", b"ttl_exp;"), // TTL expiry entries
-            (b"idx:", b"idx;"),         // persistent / hash index entries
-            (b"geo:", b"geo;"),         // geo index entries
-            (b"ft:", b"ft;"),           // fulltext n-gram entries
-            (b"ft_term:", b"ft_term;"), // fulltext term -> doc entries
-            (b"blo:", b"blo;"),         // blob chunks
-            (b"blo_tmp:", b"blo_tmp;"), // resumable-upload temp chunks
-            (b"blo_idx:", b"blo_idx;"), // blob bloom-filter index
-            (b"cfo_idx:", b"cfo_idx;"), // cuckoo-filter index
-            // History of documents that no longer exist has no subject, and
-            // would let an `AS OF` read resurrect them. Kept when the
-            // collection is versioned, with a tombstone for each document.
-            (b"docv:", b"docv;"),
-            // Markers for documents that are gone can never complete.
-            (b"embed_pending:", b"embed_pending;"),
-        ];
+        let data_ranges = DATA_RANGES;
 
         // The pending-embed gauge is process-wide; the markers are about to be
         // range-deleted, so take them off it while they can still be counted.

@@ -4,8 +4,7 @@
 //!
 //! # Features
 //! - Local SQLite storage for offline data
-//! - Automatic sync when online
-//! - Conflict detection and resolution
+//! - Durable local queue. Network sync returns an error until server acknowledgements are supported.
 //! - Version vector tracking
 //!
 //! # Example
@@ -38,7 +37,7 @@
 //!     println!("Local users: {:?}", users);
 //!
 //!     // Trigger sync manually
-//!     sync_manager.sync_now().await;
+//!     sync_manager.sync_now().await?;
 //!
 //!     Ok(())
 //! }

@@ -189,6 +189,38 @@ solidb_cpu_usage_percent 15.50</pre>
                 Check Explain with representative values. <strong>Create index</strong> asks for confirmation
                 and uses the existing index API to build a non-unique, non-sparse persistent index.
                 Each additional index costs disk space and slows writes. Refresh to see the remaining suggestions.</p>
+              <h4 class="font-bold text-white">Preview a persistent index</h4>
+              <p>Choose Preview plan or POST to <code>/_api/database/{db}/explain</code>. The server only plans the read.
+                Compare <code>collections</code> with <code>virtual_plan.collections</code>. The planner names
+                a selected hypothetical index <code>__virtual</code>. Its selectivity and execution time are unknown.</p>
+              <pre class="overflow-x-auto rounded bg-gray-950/50 p-4"><code>{
+  "query": "FOR o IN orders FILTER o.created == 5 RETURN o.created",
+  "virtualIndex": {"collection":"orders","fields":["created"]}
+}</code></pre>
+              <h4 class="font-bold text-white">Read the workload report</h4>
+              <p>Use <code>?include_history=true</code> for the same sample as the recommendations. Global admins
+                also see <code>regressions</code>, <code>unused_indexes</code> and <code>autopilot</code>.
+                A warning compares the median of the latest three reads with the previous eight.
+                It requires both a threefold increase and at least 25 ms extra. The server tracks up to 1,024
+                query fingerprints in memory. Different bind values can explain a change.</p>
+              <p>After ten collection write generations without an observed seek, review non-unique
+                hash and persistent indexes. Counters are local and reset on restart. Maintenance and planning
+                can also seek an index. Check rare workloads before removing an index. The server never removes one automatically.</p>
+              <h4 class="font-bold text-white">Opt in on a standalone server</h4>
+              <pre class="overflow-x-auto rounded bg-gray-950/50 p-4"><code>SOLIDB_AUTOPILOT_DATABASE=shop
+SOLIDB_AUTOPILOT_BYTES=12582912
+SOLIDB_AUTOPILOT_MIN_MS=100</code></pre>
+              <p>Set the first two environment variables before startup. The optional threshold defaults to 100 ms
+                and must be at least 1 ms. Five consecutive qualifying uncached HTTP reads by global admins
+                trigger a background build. System collections, explicit opt-outs, shards, servers with a cluster
+                key and collections over 100,000 documents are excluded. The existing immediate auto-index flag
+                operates separately. Leave it off when evaluating the new policy.</p>
+              <p>The allowance covers encoded build batches, up to 16 MiB per build and eight automatic advisor
+                indexes per collection. A build holds the collection's write locks while staging its entries.
+                Spending survives restarts and index drops. Allow additional space for future writes, the WAL
+                and compaction. After five further reads of the same statement the report shows the median gain.
+                Validation requires a gain of at least 20% and an observed seek on at least three reads.
+                Review unconfirmed trials manually. Trial measurements reset on restart.</p>
             </div>
 
             <div>

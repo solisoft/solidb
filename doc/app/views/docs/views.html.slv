@@ -115,7 +115,7 @@ FOR u IN users
              </div>
              <div class="bg-gray-800/30 rounded-lg border border-white/5 p-4">
                <p class="text-xs text-gray-400">
-                 <strong class="text-amber-400">Note:</strong> Refreshing a view truncates the existing collection and repopulates it from scratch using the stored query definition. This operation is atomic in terms of visibility (the collection is replaced), but may take time depending on data size.
+                 <strong class="text-amber-400">Note:</strong> The server builds the replacement in one local write batch. A failed refresh keeps the previous rows. Reserve memory for both generations. Refresh refuses targets with counters, history, shards, inbound references or vector indexes. Delete a view through the materialized-view endpoint. Older definitions without a verifiable backing ID require review before replacement.
                </p>
              </div>
 

@@ -6,21 +6,32 @@ export JWT_SECRET="test-secret-incremental"
 export SOLIDB_ADMIN_PASSWORD="admin"
 
 # Cleanup any previous run
-pkill -f "solidb" || true
-rm -rf tmp/inc_n1 tmp/inc_n2
-mkdir -p tmp/inc_n1 tmp/inc_n2
+run_dir=$(mktemp -d)
+echo "Run directory: $run_dir"
+cleanup_nodes() {
+    local pid
+    for pid in $(jobs -pr); do
+        kill "$pid" 2>/dev/null || true
+    done
+    wait || true
+}
+trap cleanup_nodes EXIT
+trap 'exit 130' INT TERM
+openssl rand -hex 32 > "$run_dir/key"
+
+mkdir -p "$run_dir"/inc_n1 "$run_dir"/inc_n2
 
 BIN=./target/debug/solidb
 
 # Start Node 1 (Bootstrap)
 echo "Starting Node 1..."
-RUST_LOG=debug $BIN --port 8051 --replication-port 9051 --data-dir ./tmp/inc_n1 > tmp/inc_n1.log 2>&1 &
+RUST_LOG=debug $BIN --keyfile "$run_dir/key" --port 8051 --replication-port 9051 --data-dir "$run_dir"/inc_n1 > "$run_dir"/inc_n1.log 2>&1 &
 PID1=$!
 sleep 5
 
 # Start Node 2 (Peer)
 echo "Starting Node 2..."
-RUST_LOG=debug $BIN --port 8052 --replication-port 9052 --peer 127.0.0.1:9051 --data-dir ./tmp/inc_n2 > tmp/inc_n2.log 2>&1 &
+RUST_LOG=debug $BIN --keyfile "$run_dir/key" --port 8052 --replication-port 9052 --peer 127.0.0.1:9051 --data-dir "$run_dir"/inc_n2 > "$run_dir"/inc_n2.log 2>&1 &
 PID2=$!
 sleep 5
 
@@ -56,7 +67,7 @@ done
 
 if [ "$COUNT" != "10000" ]; then
     echo "FAILURE: Batch 1 replication timed out."
-    kill $PID1 $PID2 || true
+
     exit 1
 fi
 
@@ -88,4 +99,3 @@ if [ "$COUNT" != "20000" ]; then
 fi
 
 echo "Cleaning up..."
-kill $PID1 $PID2 || true

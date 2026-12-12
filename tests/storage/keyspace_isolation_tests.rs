@@ -136,9 +136,9 @@ fn dropping_a_database_is_one_range_and_spares_the_others() {
     fill(&engine, "app_test", "users", 4, "drop");
     fill(&engine, "app_test", "orders", 4, "drop");
 
-    let before = cf_ops::snapshot();
+    let before = cf_ops::thread_ops();
     engine.delete_database("app_test").unwrap();
-    assert_eq!(before.ops_since(&cf_ops::snapshot()), 0);
+    assert_eq!(cf_ops::thread_ops(), before);
 
     assert!(engine.get_database("app_test").is_err());
     let users = engine
@@ -162,7 +162,7 @@ fn many_creates_and_drops_touch_no_column_family() {
     let (engine, _tmp) = engine();
     engine.create_database("churn".into()).unwrap();
     let db = engine.get_database("churn").unwrap();
-    let before = cf_ops::snapshot();
+    let before = cf_ops::thread_ops();
     for round in 0..3 {
         for i in 0..20 {
             db.create_collection(format!("c{}", i), None).unwrap();
@@ -175,6 +175,6 @@ fn many_creates_and_drops_touch_no_column_family() {
             db.delete_collection(&format!("c{}", i)).unwrap();
         }
     }
-    assert_eq!(before.ops_since(&cf_ops::snapshot()), 0);
+    assert_eq!(cf_ops::thread_ops(), before);
     assert!(db.list_collections().is_empty());
 }

@@ -37,6 +37,10 @@ class QueryController < Controller
     if payload.nil?
       return this._render_explain({ "ok": false, "error": "bind vars must be a JSON object" })
     end
+    if !params["virtual_fields"].to_s.blank?
+      payload["analyze"] = false
+      payload["virtualIndex"] = { "collection": params["collection"].to_s, "fields": params["virtual_fields"].to_s.split(",") }
+    end
     result = SolidbClient.post_api(SolidbEndpoints.explain(@db), payload)
     return this._render_explain(result)
   end
@@ -136,15 +140,26 @@ class QueryController < Controller
     return render("query/_explain", { "layout": false })
   end
 
-  def _load_advisor
-    advice = SolidbClient.get_api(SolidbEndpoints.index_advisor(@db))
+  def _load_advisor(include_history = false)
+    endpoint = SolidbEndpoints.index_advisor(@db)
+    if include_history
+      endpoint = endpoint + "?include_history=true"
+    end
+    advice = SolidbClient.get_api(endpoint)
+    @slow_queries = (advice["data"] ?? {})["history"]
     @advisor_available = advice["ok"]
     @sample_size = (advice["data"] ?? {})["sample_size"]
     @suggestions = (advice["data"] ?? {})["result"] ?? []
+    @regressions = (advice["data"] ?? {})["regressions"] ?? []
+    @unused_indexes = (advice["data"] ?? {})["unused_indexes"] ?? []
+    @autopilot = (advice["data"] ?? {})["autopilot"] ?? {}
   end
 
   def _load_slow
-    this._load_advisor()
+    this._load_advisor(true)
+    if @advisor_available && @slow_queries != nil
+      return
+    end
     if @advisor_available && @sample_size == 0
       @slow_queries = []
       return

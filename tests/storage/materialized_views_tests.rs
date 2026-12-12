@@ -264,3 +264,40 @@ async fn a_scheduled_view_cut_short_is_refreshed_after_a_restart() {
     }
     running.abort();
 }
+
+#[test]
+fn failed_materialization_preserves_last_good_generation() {
+    let (engine, _dir) = setup_test_db();
+    engine.create_collection("source".into(), None).unwrap();
+    let src = engine.get_collection("source").unwrap();
+    src.insert(json!({"group_id":"g"})).unwrap();
+    let executor = QueryExecutor::new(&engine);
+    let run = |text: &str| executor.execute(&Parser::new(text).unwrap().parse().unwrap());
+    run("CREATE MATERIALIZED VIEW summary AS FOR d IN source RETURN {_key:d.group_id}").unwrap();
+    src.insert(json!({"group_id":"g"})).unwrap();
+    assert!(run("REFRESH MATERIALIZED VIEW summary").is_err());
+    let target = engine.get_collection("_system:summary").unwrap();
+    assert!(target.get("g").is_ok());
+    assert!(
+        run("CREATE MATERIALIZED VIEW broken AS FOR d IN source RETURN {_key:d.group_id}").is_err()
+    );
+    assert!(engine.get_collection("_system:broken").is_err());
+    assert!(engine
+        .get_collection("_system:_views")
+        .unwrap()
+        .get("broken")
+        .is_err());
+    src.truncate().unwrap();
+    run("REFRESH MATERIALIZED VIEW summary").unwrap();
+    assert!(target.all().is_empty());
+    let db = engine.get_database("_system").unwrap();
+    db.delete_collection("summary").unwrap();
+    db.create_collection("summary".into(), None).unwrap();
+    let replacement = db.get_collection("summary").unwrap();
+    replacement.insert(json!({"_key":"independent"})).unwrap();
+    assert!(run("REFRESH MATERIALIZED VIEW summary").is_err());
+    assert!(db
+        .delete_collection_if_current("summary", Some(target.backing_id().unwrap()))
+        .is_err());
+    assert!(replacement.get("independent").is_ok());
+}

@@ -4,6 +4,11 @@
     <pre class="mt-2 overflow-x-auto font-mono text-xs text-red-200"><%= explain_error %></pre>
   </div>
 <% else %>
+  <% if plan["virtual_plan"] %>
+    <% current = plan["collections"][0] ?? {} %>
+    <% simulated = plan["virtual_plan"]["collections"][0] ?? {} %>
+    <p class="console-help">Plan only · <%= current["access_type"] %> → <%= simulated["access_type"] %> · <%= simulated["index_used"] == "__virtual" ? "virtual index selected" : "virtual index not selected" %></p>
+  <% else %>
   <% timing = plan["timing"] ?? {} %>
   <% total_us = timing["total_us"] ?? 0 %>
   <div class="console-card animate-fade-up">
@@ -164,4 +169,5 @@
       <pre class="json-view max-h-[28rem] overflow-auto px-4 pb-3 font-mono text-xs leading-relaxed"><%= json_compact(plan) %></pre>
     </details>
   </div>
+<% end %>
 <% end %>

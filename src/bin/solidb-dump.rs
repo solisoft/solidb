@@ -443,10 +443,68 @@ async fn dump_database_jsonl(
         "collections".green()
     );
 
+    // Never import a protected catalog through the generic document API.
+    // Only omit derived rows when their identity matches the definition.
+    let mut derived = std::collections::HashSet::new();
+    if collections.iter().any(|c| c["name"] == "_views") {
+        let url = format!("{base_url}/_api/database/{}/cursor", path_seg(database));
+        let mut page: Value = client
+            .post(url)
+            .json(&serde_json::json!({
+                "query":"FOR v IN _views SORT v.created_at RETURN v","cache":false
+            }))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        loop {
+            for view in page["result"].as_array().ok_or("Invalid view catalog")? {
+                let name = view["_key"].as_str().ok_or("Unnamed view")?;
+                if view["type"] == "materialized" {
+                    if view["query_text"].as_str().is_none()
+                        || view["backing_id"].as_u64().is_none()
+                        || !collections
+                            .iter()
+                            .any(|c| c["name"] == name && c["backing_id"] == view["backing_id"])
+                    {
+                        return Err(format!(
+                            "Cannot verify materialized view '{name}'. Use a physical backup."
+                        )
+                        .into());
+                    }
+                    derived.insert(name.to_owned());
+                }
+                writeln!(
+                    output,
+                    "{}",
+                    serde_json::json!({"_type":"view","_database":database,"_collection":name,
+                    "kind":view["type"],"source":view["query_text"],"schedule":view["refresh_schedule"],
+                    "spec":{"collection":view["collection"],"fields":view["fields"],"analyzer":view["analyzer"]}})
+                )?;
+            }
+            if page["has_more"] != true {
+                break;
+            }
+            let id = page["id"].as_str().ok_or("Missing views cursor")?;
+            page = client
+                .put(format!("{base_url}/_api/cursor/{}", path_seg(id)))
+                .send()
+                .await?
+                .error_for_status()?
+                .json()
+                .await?;
+        }
+    }
+
     for collection in collections {
         let collection_name = collection["name"]
             .as_str()
             .ok_or("Collection name missing")?;
+
+        if collection_name == "_views" || derived.contains(collection_name) {
+            continue;
+        }
 
         // Columnar collections are backed by a `_columnar_<name>` column
         // family that shows up in this list as an empty document collection.

@@ -1425,6 +1425,9 @@ mod column_blocks {
                 .map(|i| json!({"ts": T0 + (b * PART + i) * 1_000, "m": m(b, i)}))
                 .collect();
             coll.insert_batch(docs).unwrap();
+            // The UUIDv7 frontier excludes the current millisecond. Let the
+            // whole batch age past it, or one part may become two blocks.
+            std::thread::sleep(std::time::Duration::from_millis(2));
             assert!(coll.seal_column_blocks().unwrap() >= 1, "batch {b}");
         }
         // The same answers from documents alone, in a copy without blocks.

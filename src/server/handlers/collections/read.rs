@@ -13,6 +13,8 @@ use serde_json::Value;
 
 #[derive(Debug, Serialize)]
 pub struct CollectionSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backing_id: Option<u64>,
     pub name: String,
     pub count: usize,
     #[serde(rename = "localCount", skip_serializing_if = "Option::is_none")]
@@ -78,13 +80,7 @@ pub async fn list_collections(
         }
 
         // Skip internal physical shards (ending with _s{id})
-        let has_shard_suffix = name
-            .rfind("_s")
-            .map(|i| {
-                // Check if what follows _s is a number
-                name[i + 2..].chars().all(|c| c.is_ascii_digit())
-            })
-            .unwrap_or(false);
+        let has_shard_suffix = solidb_types::shard::physical_shard_name(&name);
 
         if !is_protected_collection(&db_name, &name) && !has_shard_suffix {
             let coll = database.get_collection(&name)?;
@@ -269,6 +265,7 @@ pub async fn list_collections(
             let versioning = coll.is_versioned();
             let auto_index = coll.auto_index_enabled();
             collections.push(CollectionSummary {
+                backing_id: coll.backing_id().ok(),
                 name,
                 count,
                 local_count,

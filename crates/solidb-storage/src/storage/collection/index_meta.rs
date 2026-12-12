@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 
 /// One collection's index definitions of every type.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct IndexMetaSnapshot {
     pub indexes: Vec<Index>,
     pub fulltext: Vec<FulltextIndex>,
@@ -119,12 +119,43 @@ pub fn invalidate_index_meta(db: &DB, cf_name: &str) {
     META_EPOCH.fetch_add(1, Ordering::AcqRel);
 }
 
+thread_local! {
+    static PLANNING: std::cell::RefCell<Option<(usize,Arc<IndexMetaSnapshot>)>> = const {std::cell::RefCell::new(None)};
+}
+
+impl Collection {
+    /// Synchronous EXPLAIN only. A scoped snapshot never enters the shared
+    /// cache, and the guard restores the previous snapshot on unwind too.
+    pub fn plan_with_index<T>(&self, index: Index, plan: impl FnOnce() -> T) -> T {
+        struct Reset(Option<(usize, Arc<IndexMetaSnapshot>)>);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                PLANNING.replace(self.0.take());
+            }
+        }
+        let mut snapshot = self.index_meta().as_deref().cloned().unwrap_or_default();
+        snapshot.indexes.push(index);
+        let _reset = Reset(PLANNING.replace(Some((
+            Arc::as_ptr(self.ks.state()) as usize,
+            Arc::new(snapshot),
+        ))));
+        plan()
+    }
+}
+
 impl Collection {
     /// Cached index definitions for this collection. `None` when the column
     /// family no longer exists (mirrors the `cf_handle` checks the per-call
     /// scans used to do). Definitions are kept in `*_meta:` key order so
     /// "first matching index" tie-breaks stay identical to a direct scan.
     pub fn index_meta(&self) -> Option<Arc<IndexMetaSnapshot>> {
+        if let Some(snapshot) = PLANNING.with_borrow(|slot| {
+            slot.as_ref()
+                .filter(|(id, _)| *id == Arc::as_ptr(self.ks.state()) as usize)
+                .map(|(_, m)| m.clone())
+        }) {
+            return Some(snapshot);
+        }
         let key = cache_key(&self.db, &self.name);
         let epoch = META_EPOCH.load(Ordering::Acquire);
         if let Some(entry) = INDEX_META_CACHE.get(&key) {

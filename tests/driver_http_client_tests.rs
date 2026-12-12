@@ -273,17 +273,33 @@ async fn queries_and_transactions() {
     let e = client.query("FOR d IN", None).await.unwrap_err();
     assert!(e.to_string().contains("400"), "{e}");
 
+    let rows = client
+        .query("FOR i IN 1..2500 RETURN i", None)
+        .await
+        .unwrap();
+    assert_eq!(rows, (1..=2500).map(|i| json!(i)).collect::<Vec<_>>());
+
     // A transaction begun and committed, another rolled back.
     let tx = client
         .begin_transaction(Some("serializable"))
         .await
         .unwrap();
     assert!(tx.starts_with("tx:"), "{tx}");
+    client
+        .insert("items", json!({}), Some("kept"))
+        .await
+        .unwrap();
     client.commit_transaction(&tx).await.unwrap();
+    assert!(stored(&server, "kept").is_some());
     // Committed once, it is gone.
     assert!(client.commit_transaction(&tx).await.is_err());
     let tx = client.begin_transaction(None).await.unwrap();
+    client
+        .insert("items", json!({}), Some("discarded"))
+        .await
+        .unwrap();
     client.rollback_transaction(&tx).await.unwrap();
+    assert!(stored(&server, "discarded").is_none());
     assert!(client.rollback_transaction(&tx).await.is_err());
     let e = client.begin_transaction(Some("sloppy")).await.unwrap_err();
     assert!(e.to_string().contains("isolation"), "{e}");

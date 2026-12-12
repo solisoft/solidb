@@ -262,7 +262,7 @@ fn move_grants(state: &AppState, from: &str, to: &str) -> Result<(), DbError> {
             }) as &dyn Fn(&mut Value) -> bool,
         ),
         (USER_ROLES_COLLECTION, &|doc: &mut Value| {
-            doc.get_mut("database").is_some_and(&renamed)
+            doc.get_mut("database").is_some_and(renamed)
         }),
         (API_KEYS_COLL, &|doc: &mut Value| {
             let mut changed = false;

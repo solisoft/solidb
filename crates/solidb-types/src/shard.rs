@@ -371,3 +371,28 @@ mod zone_tests {
         assert!(z.check(4, "country").is_err());
     }
 }
+
+/// Physical collections have the exact suffix emitted by the shard router.
+pub fn physical_shard_name(name: &str) -> bool {
+    name.rsplit_once("_s").is_some_and(|(base, suffix)| {
+        !base.is_empty()
+            && suffix
+                .parse::<u16>()
+                .is_ok_and(|id| id.to_string() == suffix)
+    })
+}
+
+#[test]
+fn shard_suffix_must_be_a_canonical_number() {
+    assert!(physical_shard_name("order_sales_s12"));
+    for name in [
+        "order_sales2026",
+        "orders2026",
+        "order_sales",
+        "events",
+        "events_s01",
+        "events_s",
+    ] {
+        assert!(!physical_shard_name(name));
+    }
+}

@@ -91,8 +91,14 @@ fn every_write_arrives_once_in_order_per_key() {
                                 coll.delete(&key).unwrap();
                                 written.push((key, "delete", -1));
                             }
-                            // Leave the reader room: the channel holds 100.
-                            std::thread::sleep(Duration::from_micros(300));
+                            // Bound outstanding events instead of relying on the OS
+                            // scheduling the reader within a fixed sleep. The lag
+                            // contract has its own deliberately stalled reader test.
+                            let deadline = Instant::now() + Duration::from_secs(5);
+                            while coll.change_sender.len() > 64 {
+                                assert!(Instant::now() < deadline, "reader stalled");
+                                std::thread::yield_now();
+                            }
                         }
                     }
                     written

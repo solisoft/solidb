@@ -543,6 +543,9 @@ pub async fn execute_query(
     axum::Extension(claims): axum::Extension<crate::server::auth::Claims>,
     Json(req): Json<ExecuteQueryRequest>,
 ) -> Result<ApiResponse<ExecuteQueryResponse>, DbError> {
+    if req.batch_size == 0 {
+        return Err(DbError::BadRequest("batchSize must be positive".into()));
+    }
     // Count every query
     state
         .query_counter
@@ -968,131 +971,146 @@ pub async fn execute_query(
     // (mutations or range iterations). Simple reads run directly.
     let mutates = query.has_mutations();
     let principal = principal_for_writes(&state, &claims, &db_name, mutates).await;
-    let (mut query_result, execution_time_ms) =
-        if is_long_running_query(query) && !is_small_local_scan(query, &state.storage, &db_name) {
-            let storage = state.storage.clone();
-            let bind_vars = req.bind_vars.clone();
-            let replication_log = state.replication_log.clone();
-            let shard_coordinator = state.shard_coordinator.clone();
-            let is_scatter_gather = is_scatter_gather_subquery(&headers, &claims);
-            // The cached tree, shared with the blocking task rather than copied.
-            let query = prepared.query.clone();
+    let (mut query_result, execution_time_ms, advised_seek) = if is_long_running_query(query)
+        && !is_small_local_scan(query, &state.storage, &db_name)
+    {
+        let storage = state.storage.clone();
+        let bind_vars = req.bind_vars.clone();
+        let replication_log = state.replication_log.clone();
+        let shard_coordinator = state.shard_coordinator.clone();
+        let is_scatter_gather = is_scatter_gather_subquery(&headers, &claims);
+        // The cached tree, shared with the blocking task rather than copied.
+        let query = prepared.query.clone();
 
-            // Collections this query invalidates, resolved before the executor
-            // moves out of reach, so the timeout arm below can still drop them.
-            let invalidated: Vec<String> = if mutates {
-                mutated_collections(&query).into_iter().collect()
-            } else {
-                Vec::new()
-            };
-
-            // A read stops when its client goes away: dropping this
-            // handler's future (hyper does when the connection closes)
-            // drops the guard, which raises the flag the executor checks
-            // with its deadline. Through 3.3 the blocking task ran on to its
-            // 30 s timeout for nobody (card #1189). A write runs to its end,
-            // as it does past the timeout.
-            // The guard is also the query's entry among those running
-            // (`GET …/query/current`), whose kill raises the same flag
-            // (card #1228).
-            let running = crate::server::running_queries::register(
-                &db_name,
-                &req.query,
-                &claims.sub,
-                "http",
-                mutates,
-            );
-            let cancel = (!mutates).then(|| running.flag());
-
-            // Apply timeout to prevent DoS from long-running queries
-            let mut task = tokio::task::spawn_blocking(move || {
-                let mut executor = if bind_vars.is_empty() {
-                    QueryExecutor::with_database(&storage, db_name)
-                } else {
-                    QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
-                }
-                .with_principal(principal)
-                .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
-                if let Some(flag) = cancel {
-                    executor = executor.with_cancel(flag);
-                }
-
-                // Add replication service for mutation logging
-                if let Some(ref log) = replication_log {
-                    executor = executor.with_replication(log);
-                }
-
-                // Inject shard coordinator for scatter-gather (if not already a sub-query)
-                if !is_scatter_gather {
-                    if let Some(coord) = shard_coordinator {
-                        executor = executor.with_shard_coordinator(coord);
-                    }
-                }
-
-                // Measured here, on the thread that runs it: a panic, or a run
-                // past the client's timeout, is still recorded once.
-                let observed = Observation::start(QueryKind::of(mutates));
-                let result = executor.execute_with_stats(&query);
-                (result, observed.finish())
-            });
-
-            // `&mut task` so the handle survives a timeout and can still be awaited.
-            match tokio::time::timeout(
-                std::time::Duration::from_secs(QUERY_TIMEOUT_SECS),
-                &mut task,
-            )
-            .await
-            {
-                Ok(Ok((result, elapsed))) => (result?, elapsed.as_secs_f64() * 1000.0),
-                Ok(Err(e)) => {
-                    return Err(DbError::InternalError(format!("Task join error: {}", e)));
-                }
-                Err(_) => {
-                    // A blocking task is not cancellable: dropping the handle does
-                    // not stop the executor, so a mutation that overruns still
-                    // commits (and still reaches the replication log). Drop the
-                    // cached rows now, and again once the write really lands, or
-                    // readers keep being served the pre-mutation result.
-                    if mutates {
-                        invalidate_collections(&invalidated);
-                        tokio::spawn(async move {
-                            let _ = task.await;
-                            invalidate_collections(&invalidated);
-                        });
-                    }
-                    return Err(DbError::BadRequest(format!(
-                        "Query execution timeout: exceeded {} seconds",
-                        QUERY_TIMEOUT_SECS
-                    )));
-                }
-            }
+        // Collections this query invalidates, resolved before the executor
+        // moves out of reach, so the timeout arm below can still drop them.
+        let invalidated: Vec<String> = if mutates {
+            mutated_collections(&query).into_iter().collect()
         } else {
-            let mut executor = if req.bind_vars.is_empty() {
-                QueryExecutor::with_database(&state.storage, db_name)
+            Vec::new()
+        };
+
+        // A read stops when its client goes away: dropping this
+        // handler's future (hyper does when the connection closes)
+        // drops the guard, which raises the flag the executor checks
+        // with its deadline. Through 3.3 the blocking task ran on to its
+        // 30 s timeout for nobody (card #1189). A write runs to its end,
+        // as it does past the timeout.
+        // The guard is also the query's entry among those running
+        // (`GET …/query/current`), whose kill raises the same flag
+        // (card #1228).
+        let running = crate::server::running_queries::register(
+            &db_name,
+            &req.query,
+            &claims.sub,
+            "http",
+            mutates,
+        );
+        let cancel = (!mutates).then(|| running.flag());
+
+        // Apply timeout to prevent DoS from long-running queries
+        let mut task = tokio::task::spawn_blocking(move || {
+            let mut executor = if bind_vars.is_empty() {
+                QueryExecutor::with_database(&storage, db_name)
             } else {
-                QueryExecutor::with_database_and_bind_vars(&state.storage, db_name, req.bind_vars)
+                QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
             }
             .with_principal(principal)
             .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
+            if let Some(flag) = cancel {
+                executor = executor.with_cancel(flag);
+            }
 
             // Add replication service for mutation logging
-            if let Some(ref log) = state.replication_log {
+            if let Some(ref log) = replication_log {
                 executor = executor.with_replication(log);
             }
 
             // Inject shard coordinator for scatter-gather (if not already a sub-query)
-            if !is_scatter_gather_subquery(&headers, &claims) {
-                if let Some(coordinator) = state.shard_coordinator.clone() {
-                    executor = executor.with_shard_coordinator(coordinator);
+            if !is_scatter_gather {
+                if let Some(coord) = shard_coordinator {
+                    executor = executor.with_shard_coordinator(coord);
                 }
             }
 
+            // Measured here, on the thread that runs it: a panic, or a run
+            // past the client's timeout, is still recorded once.
             let observed = Observation::start(QueryKind::of(mutates));
-            let result = executor.execute_with_stats(query);
-            let elapsed = observed.finish();
-            (result?, elapsed.as_secs_f64() * 1000.0)
-        };
+            let (result, seek) = crate::storage::keyspace::observe_advised_seek(|| {
+                executor.execute_with_stats(&query)
+            });
+            (result, observed.finish(), seek)
+        });
 
+        // `&mut task` so the handle survives a timeout and can still be awaited.
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(QUERY_TIMEOUT_SECS),
+            &mut task,
+        )
+        .await
+        {
+            Ok(Ok((result, elapsed, seek))) => (result?, elapsed.as_secs_f64() * 1000.0, seek),
+            Ok(Err(e)) => {
+                return Err(DbError::InternalError(format!("Task join error: {}", e)));
+            }
+            Err(_) => {
+                // A blocking task is not cancellable: dropping the handle does
+                // not stop the executor, so a mutation that overruns still
+                // commits (and still reaches the replication log). Drop the
+                // cached rows now, and again once the write really lands, or
+                // readers keep being served the pre-mutation result.
+                if mutates {
+                    invalidate_collections(&invalidated);
+                    tokio::spawn(async move {
+                        let _ = task.await;
+                        invalidate_collections(&invalidated);
+                    });
+                }
+                return Err(DbError::BadRequest(format!(
+                    "Query execution timeout: exceeded {} seconds",
+                    QUERY_TIMEOUT_SECS
+                )));
+            }
+        }
+    } else {
+        let mut executor = if req.bind_vars.is_empty() {
+            QueryExecutor::with_database(&state.storage, db_name)
+        } else {
+            QueryExecutor::with_database_and_bind_vars(&state.storage, db_name, req.bind_vars)
+        }
+        .with_principal(principal)
+        .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
+
+        // Add replication service for mutation logging
+        if let Some(ref log) = state.replication_log {
+            executor = executor.with_replication(log);
+        }
+
+        // Inject shard coordinator for scatter-gather (if not already a sub-query)
+        if !is_scatter_gather_subquery(&headers, &claims) {
+            if let Some(coordinator) = state.shard_coordinator.clone() {
+                executor = executor.with_shard_coordinator(coordinator);
+            }
+        }
+
+        let observed = Observation::start(QueryKind::of(mutates));
+        let (result, seek) =
+            crate::storage::keyspace::observe_advised_seek(|| executor.execute_with_stats(query));
+        let elapsed = observed.finish();
+        (result?, elapsed.as_secs_f64() * 1000.0, seek)
+    };
+
+    if !mutates && cf_ops_before.ops_since(&crate::storage::cf_ops::snapshot()) == 0 {
+        state.advisor.observe(
+            &state,
+            &db_name_for_logging,
+            &query_text_for_logging,
+            query,
+            execution_time_ms,
+            principal_from_claims(&claims).can_admin,
+            advised_seek.as_deref(),
+        );
+    }
     let total_count = query_result.results.len();
 
     // Increment write counter for mutation queries
@@ -1178,13 +1196,29 @@ pub async fn execute_query(
     ))
 }
 
+#[derive(Deserialize)]
+pub struct ExplainRequest {
+    #[serde(flatten)]
+    request: ExecuteQueryRequest,
+    #[serde(default, alias = "virtualIndex")]
+    virtual_index: Option<VirtualIndex>,
+}
+
+#[derive(Deserialize)]
+struct VirtualIndex {
+    collection: String,
+    fields: Vec<String>,
+}
+
 pub async fn explain_query(
     State(state): State<AppState>,
     Path(db_name): Path<String>,
     headers: HeaderMap,
     axum::Extension(claims): axum::Extension<crate::server::auth::Claims>,
-    Json(req): Json<ExecuteQueryRequest>,
-) -> Result<Json<crate::sdbql::QueryExplain>, DbError> {
+    Json(input): Json<ExplainRequest>,
+) -> Result<Json<Value>, DbError> {
+    let req = input.request;
+    let virtual_index = input.virtual_index;
     let prepared = crate::sdbql::get_prepared_statement_cache().parse_if_needed(&req.query)?;
     let query = prepared.query.clone();
     let bind_vars = req.bind_vars.clone();
@@ -1198,32 +1232,86 @@ pub async fn explain_query(
 
     let explain = {
         let storage = storage.clone();
-        match tokio::time::timeout(
-            std::time::Duration::from_secs(QUERY_TIMEOUT_SECS),
-            tokio::task::spawn_blocking(move || {
-                let mut executor = if bind_vars.is_empty() {
-                    QueryExecutor::with_database(&storage, db_name)
-                } else {
-                    QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
+        let task = tokio::task::spawn_blocking(move || {
+            let hypothetical = if let Some(spec) = virtual_index {
+                if query.has_mutations()
+                    || spec.collection.starts_with('_')
+                    || spec.collection.contains(':')
+                    || spec.fields.is_empty()
+                    || spec.fields.len() > 4
+                    || !spec.fields.iter().all(|f| {
+                        f.len() <= 128
+                            && f.split('.').all(|part| {
+                                !part.is_empty()
+                                    && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                            })
+                    })
+                    || !matches!(query.body_clauses.first(),Some(BodyClause::For(source)) if source.collection==spec.collection)
+                {
+                    return Err(DbError::BadRequest(
+                        "Expected a read and one virtual index on its first collection".into(),
+                    ));
                 }
-                .with_principal(principal)
-                .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
+                let collection = storage
+                    .get_database(&db_name)?
+                    .get_collection(&spec.collection)?;
+                if collection.is_sharded()
+                    || collection.get_type() != "document"
+                    || collection.get_index("__virtual").is_some()
+                {
+                    return Err(DbError::BadRequest(
+                        "Virtual index unavailable on this collection".into(),
+                    ));
+                }
+                Some((collection, spec.fields))
+            } else {
+                None
+            };
+            let mut executor = if bind_vars.is_empty() {
+                QueryExecutor::with_database(&storage, db_name)
+            } else {
+                QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
+            }
+            .with_principal(principal)
+            .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
 
-                if !is_scatter_gather {
-                    if let Some(coordinator) = shard_coordinator {
-                        executor = executor.with_shard_coordinator(coordinator);
+            if !is_scatter_gather {
+                if let Some(coordinator) = shard_coordinator {
+                    executor = executor.with_shard_coordinator(coordinator);
+                }
+            }
+
+            if let Some((collection, fields)) = hypothetical {
+                use crate::storage::index::{Index, IndexType};
+                let mut before = serde_json::to_value(executor.explain_plan(&query)?)?;
+                let index = Index::new(
+                    "__virtual".into(),
+                    fields.clone(),
+                    IndexType::Persistent,
+                    false,
+                )
+                .with_sparse(false);
+                let mut after =
+                    collection.plan_with_index(index, || executor.explain_plan(&query))?;
+                // A hypothetical index has no cardinality statistics.
+                for access in &mut after.collections {
+                    if access.index_used.as_deref() == Some("__virtual") {
+                        access.estimated_rows = None;
                     }
                 }
-
-                if analyze {
-                    executor.explain(&query)
+                before["virtual_plan"] = serde_json::to_value(after)?;
+                before["virtual_fields"] = serde_json::json!(fields);
+                Ok(before)
+            } else {
+                let plan = if analyze {
+                    executor.explain(&query)?
                 } else {
-                    executor.explain_plan(&query)
-                }
-            }),
-        )
-        .await
-        {
+                    executor.explain_plan(&query)?
+                };
+                Ok(serde_json::to_value(plan)?)
+            }
+        });
+        match tokio::time::timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS), task).await {
             Ok(join_result) => join_result
                 .map_err(|e| DbError::InternalError(format!("Task join error: {}", e)))??,
             Err(_) => {

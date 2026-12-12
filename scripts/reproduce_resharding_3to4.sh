@@ -9,25 +9,42 @@ export SOLIDB_ADMIN_PASSWORD="admin"
 export JWT_SECRET="test-secret-for-resharding-12345"
 
 # Cleanup
-pkill -f "solidb" || true
+run_dir=$(mktemp -d)
+echo "Run directory: $run_dir"
+cleanup_nodes() {
+    local pid
+    for pid in $(jobs -pr); do
+        kill "$pid" 2>/dev/null || true
+    done
+    wait || true
+}
+requests=()
+wait_requests() {
+    local pid
+    for pid in "${requests[@]}"; do wait "$pid"; done
+    requests=()
+}
+trap cleanup_nodes EXIT
+trap 'exit 130' INT TERM
+openssl rand -hex 32 > "$run_dir/key"
 sleep 1
-rm -rf tmp/node{1,2,3,4} || true
-mkdir -p tmp/node{1,2,3,4}
+
+mkdir -p "$run_dir"/node{1,2,3,4}
 
 echo "Compiling..."
 cargo build --quiet 2>/dev/null
 
 echo "Starting 4-node cluster..."
-$BIN --port 8001 --replication-port 9001 --data-dir ./tmp/node1 > tmp/node1.log 2>&1 &
+$BIN --keyfile "$run_dir/key" --port 8001 --replication-port 9001 --data-dir "$run_dir"/node1 > "$run_dir"/node1.log 2>&1 &
 PID1=$!
 sleep 2
-$BIN --port 8002 --replication-port 9002 --peer 127.0.0.1:9001 --data-dir ./tmp/node2 > tmp/node2.log 2>&1 &
+$BIN --keyfile "$run_dir/key" --port 8002 --replication-port 9002 --peer 127.0.0.1:9001 --data-dir "$run_dir"/node2 > "$run_dir"/node2.log 2>&1 &
 PID2=$!
 sleep 2
-$BIN --port 8003 --replication-port 9003 --peer 127.0.0.1:9001 --data-dir ./tmp/node3 > tmp/node3.log 2>&1 &
+$BIN --keyfile "$run_dir/key" --port 8003 --replication-port 9003 --peer 127.0.0.1:9001 --data-dir "$run_dir"/node3 > "$run_dir"/node3.log 2>&1 &
 PID3=$!
 sleep 2
-$BIN --port 8004 --replication-port 9004 --peer 127.0.0.1:9001 --data-dir ./tmp/node4 > tmp/node4.log 2>&1 &
+$BIN --keyfile "$run_dir/key" --port 8004 --replication-port 9004 --peer 127.0.0.1:9001 --data-dir "$run_dir"/node4 > "$run_dir"/node4.log 2>&1 &
 PID4=$!
 sleep 5
 
@@ -50,9 +67,10 @@ for i in $(seq 1 1000); do
     "http://localhost:8001/_api/database/testdb/document/users" \
     -H "Content-Type: application/json" \
     -d "{\"_key\": \"user_$i\", \"name\": \"User $i\", \"data\": \"Some test data for user $i\"}" > /dev/null &
-  if (( i % 50 == 0 )); then wait; fi
+  requests+=("$!")
+  if (( i % 50 == 0 )); then wait_requests; fi
 done
-wait
+wait_requests
 
 sleep 5
 
@@ -87,7 +105,7 @@ echo ""
 echo "Checking logs for errors..."
 for node in 1 2 3 4; do
   echo "Node $node errors:"
-  grep -i "error\|fail" tmp/node${node}.log | tail -5 || echo "No errors found"
+  grep -i "error\|fail" "$run_dir"/node${node}.log | tail -5 || echo "No errors found"
   echo ""
 done
 
@@ -96,6 +114,6 @@ echo "Final sharding status:"
 curl -s -u admin:admin "http://localhost:8001/_api/database/testdb/collection/users/sharding" | jq .
 
 # Cleanup
-kill $PID1 $PID2 $PID3 $PID4 2>/dev/null || true
+
 
 echo "Test complete."

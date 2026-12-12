@@ -16,6 +16,9 @@ pub struct HttpClient {
     token: Option<String>,
     api_key: Option<String>,
     client: reqwest::Client,
+    // A client owns at most one HTTP transaction. Independent clients can
+    // transact concurrently without sharing a header.
+    transaction: tokio::sync::Mutex<Option<(String, String)>>,
 }
 
 impl HttpClient {
@@ -33,6 +36,7 @@ impl HttpClient {
             token: None,
             api_key: None,
             client,
+            transaction: Default::default(),
         }
     }
 
@@ -124,6 +128,20 @@ impl HttpClient {
         let url = format!("{}{}", self.base_url, path);
         let mut request = self.client.request(method.parse().unwrap(), &url);
         request = request.headers(self.get_headers());
+        if path
+            .strip_prefix("/_api/database/")
+            .and_then(|p| p.split_once('/'))
+            .is_some_and(|(_, op)| op.starts_with("document/") || op == "cursor")
+        {
+            if let Some((db, id)) = self.transaction.lock().await.as_ref() {
+                if self.database()? != db {
+                    return Err(DriverError::ProtocolError(
+                        "Transaction belongs to another database".into(),
+                    ));
+                }
+                request = request.header("X-Transaction-ID", id);
+            }
+        }
 
         if let Some(b) = body {
             request = request.json(b);
@@ -339,25 +357,56 @@ impl HttpClient {
         if let Some(bv) = bind_vars {
             payload["bindVars"] = bv;
         }
-        let response: Value = self
+        let mut page: Value = self
             .request(
                 "POST",
-                &format!("/_api/database/{}/cursor", db),
+                &format!("/_api/database/{db}/cursor"),
                 Some(&payload),
             )
             .await?;
-        Ok(response
-            .get("result")
-            .and_then(|r| r.as_array())
-            .cloned()
-            .unwrap_or_default())
+        let mut rows = Vec::new();
+        loop {
+            let more = page["has_more"].as_bool().unwrap_or(false);
+            let batch = page["result"]
+                .as_array_mut()
+                .ok_or_else(|| DriverError::ProtocolError("Missing query result".into()))?;
+            let empty = batch.is_empty();
+            rows.append(batch);
+            if !more {
+                return Ok(rows);
+            }
+            let id = page["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .ok_or_else(|| DriverError::ProtocolError("Missing cursor id".into()))?;
+            let path = format!("/_api/cursor/{id}");
+            if empty {
+                let _ = self.send("DELETE", &path, None).await;
+                return Err(DriverError::ProtocolError("Cursor made no progress".into()));
+            }
+            page = match self.request("PUT", &path, None).await {
+                Ok(next) => next,
+                Err(error) => {
+                    let _ = self.send("DELETE", &path, None).await;
+                    return Err(error);
+                }
+            };
+        }
     }
 
+    /// Subsequent CRUD and query calls on this client belong to this transaction.
+    /// Use a separate client for concurrent work outside the transaction.
     pub async fn begin_transaction(
         &self,
         isolation_level: Option<&str>,
     ) -> Result<String, DriverError> {
         let db = self.database()?;
+        let mut active = self.transaction.lock().await;
+        if active.is_some() {
+            return Err(DriverError::ProtocolError(
+                "Transaction already active".into(),
+            ));
+        }
         let mut payload = serde_json::json!({});
         if let Some(il) = isolation_level {
             payload["isolationLevel"] = serde_json::json!(il);
@@ -369,32 +418,50 @@ impl HttpClient {
                 Some(&payload),
             )
             .await?;
-        response
+        let id = response
             .get("id")
             .and_then(|t| t.as_str())
             .map(|s| s.to_string())
-            .ok_or_else(|| DriverError::ProtocolError("No transaction id in response".to_string()))
+            .ok_or_else(|| {
+                DriverError::ProtocolError("No transaction id in response".to_string())
+            })?;
+        *active = Some((db.to_owned(), id.clone()));
+        Ok(id)
     }
 
     pub async fn commit_transaction(&self, tx_id: &str) -> Result<(), DriverError> {
         let db = self.database()?;
+        let mut active = self.transaction.lock().await;
+        if let Some((owner, id)) = active.as_ref() {
+            if id != tx_id || owner != db {
+                return Err(DriverError::ProtocolError("Transaction mismatch".into()));
+            }
+        }
         self.request::<Value>(
             "POST",
             &format!("/_api/database/{}/transaction/{}/commit", db, tx_id),
             None,
         )
         .await?;
+        *active = None;
         Ok(())
     }
 
     pub async fn rollback_transaction(&self, tx_id: &str) -> Result<(), DriverError> {
         let db = self.database()?;
+        let mut active = self.transaction.lock().await;
+        if let Some((owner, id)) = active.as_ref() {
+            if id != tx_id || owner != db {
+                return Err(DriverError::ProtocolError("Transaction mismatch".into()));
+            }
+        }
         self.request::<Value>(
             "POST",
             &format!("/_api/database/{}/transaction/{}/rollback", db, tx_id),
             None,
         )
         .await?;
+        *active = None;
         Ok(())
     }
 

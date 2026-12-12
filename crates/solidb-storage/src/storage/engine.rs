@@ -725,6 +725,53 @@ impl StorageEngine {
 
     // ==================== Legacy Collection Operations (for backward compatibility) ====================
 
+    /// Publish the new keyspace, its complete contents and its protected
+    /// catalog row atomically. No cleanup by name on an error.
+    pub fn create_materialized_view(
+        &self,
+        name: &str,
+        rows: Vec<serde_json::Value>,
+        mut metadata: serde_json::Value,
+    ) -> DbResult<()> {
+        use super::keyspace::{KsBatchExt, KsId};
+        let (db, short) = name
+            .split_once(':')
+            .ok_or_else(|| DbError::BadRequest("Expected a qualified view name".into()))?;
+        if !super::collection_registry::shared_layout_enabled(&self.db) {
+            return Err(DbError::OperationNotSupported(
+                "Materialized views require shared keyspaces".into(),
+            ));
+        }
+        let views = self.system_collection(&format!("{db}:_views"))?;
+        let data = Collection::prepare_view_data(name, rows)?;
+        {
+            let _guard = super::collection_registry::catalog_lock();
+            if super::collection_registry::keyspace_of(&self.db, name, |n| {
+                self.pending_cf_drops.contains(n)
+            })
+            .is_some()
+            {
+                return Err(DbError::CollectionAlreadyExists(short.into()));
+            }
+            let (ks, mut batch) =
+                super::collection_registry::stage_shared(&self.db, name, "document")?;
+            let KsId::Shared(id) = ks.id() else {
+                unreachable!()
+            };
+            metadata["backing_id"] = serde_json::json!(id);
+            let cf = ks.live(&self.db, name)?;
+            for (key, value) in data {
+                batch.put_ks(&cf, key, value);
+            }
+            views.publish_view(metadata, batch)?;
+        }
+        super::cf_ops::record_keyspace_create();
+        self.collections.remove(name);
+        self.evict_database_cached_collection(name);
+        super::collection::index_meta::invalidate_index_meta(&self.db, name);
+        Ok(())
+    }
+
     /// Create a new collection (column family)
     pub fn create_collection(&self, name: String, collection_type: Option<String>) -> DbResult<()> {
         // Default to "document" if not specified

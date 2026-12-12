@@ -257,32 +257,52 @@ impl Database {
 
     /// Delete a collection from this database
     pub fn delete_collection(&self, collection_name: &str) -> DbResult<()> {
+        self.delete_collection_if_current(collection_name, None)
+    }
+
+    /// Compare the generation under the catalog lock, including on cleanup
+    /// after a failed materialization. A reused name is not the same target.
+    pub fn delete_collection_if_current(
+        &self,
+        collection_name: &str,
+        expected: Option<u64>,
+    ) -> DbResult<()> {
         let cf_name = self.collection_cf_name(collection_name);
 
         // A collection other collections refer to stays; one that takes
         // part in a foreign key takes its constraints with it.
         let linked = super::foreign_keys::before_drop(&self.db, &cf_name)?;
-        let result = self.delete_collection_unlinked(collection_name);
+        let result = self.delete_collection_unlinked(collection_name, expected);
         if linked {
             super::foreign_keys::bump_epoch();
         }
         result
     }
 
-    fn delete_collection_unlinked(&self, collection_name: &str) -> DbResult<()> {
+    fn delete_collection_unlinked(
+        &self,
+        collection_name: &str,
+        expected: Option<u64>,
+    ) -> DbResult<()> {
         let cf_name = self.collection_cf_name(collection_name);
 
         // Shared layout: the record and a range delete, nothing else.
-        if let Some(ks) = super::collection_registry::get(&self.db, &cf_name).and_then(|r| r.ks) {
-            {
-                let _catalog = super::collection_registry::catalog_lock();
-                super::collection_registry::drop_shared(&self.db, &cf_name, ks)?;
-            }
+        let catalog = super::collection_registry::catalog_lock();
+        let current = super::collection_registry::get(&self.db, &cf_name).and_then(|r| r.ks);
+        if expected.is_some() && current != expected {
+            return Err(DbError::ConflictError(
+                "View backing collection has changed".into(),
+            ));
+        }
+        if let Some(ks) = current {
+            super::collection_registry::drop_shared(&self.db, &cf_name, ks)?;
+            drop(catalog);
             self.evict_cached_collection(collection_name);
             super::collection::index_meta::invalidate_index_meta(&self.db, &cf_name);
             return Ok(());
         }
 
+        drop(catalog);
         // Already scheduled for background drop — logically gone
         if self.pending_cf_drops.contains(&cf_name) {
             return Err(DbError::CollectionNotFound(collection_name.to_string()));

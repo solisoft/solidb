@@ -103,7 +103,6 @@ const DUMP: &str = r#"{"_type":"collection","_database":"r","_collection":"d","_
 {"_type":"blob_chunk","_database":"r","_collection":"bl","_collectionType":"blob","_shardConfig":{"num_shards":2,"replication_factor":1,"shard_key":"_key"},"_doc_key":"k","_chunk_index":0,"_data_length":3}
 abc
 {"_type":"document","_database":"r","_collection":"d","doc":{"_key":"2"}}
-{"_type":"collection","_database":"r","_collection":"badcoll"}
 {"_type":"document","_database":"r","_collection":"bad","doc":{"_key":"3"}}
 {"_type":"counter","_database":"r","_collection":"d","field":"n","start":1}
 {"_type":"counter","_database":"r","_collection":"d","start":1}
@@ -148,7 +147,6 @@ fn every_record_kind_becomes_the_right_request() {
     for want in [
         "Database already exists: r",
         "could not set type 'edge' on r/d",
-        "Warning: Failed to create collection badcoll",
         "Batch failed: 500",
         "foreign key 'fk_k' of r/kid was not declared",
         "counter 'n' of r/d was not declared",
@@ -283,4 +281,36 @@ fn refusals_before_any_data() {
     let (_, err) = text(&o);
     assert!(!o.status.success());
     assert!(err.contains("EOF while parsing"), "{err}");
+}
+
+#[test]
+fn refused_replacement_stops_before_import() {
+    let tmp = TempDir::new().unwrap();
+    let file = tmp.path().join("empty.jsonl");
+    std::fs::write(
+        &file,
+        r#"{"_type":"collection","_database":"r","_collection":"badcoll"}"#,
+    )
+    .unwrap();
+    for mock in [
+        Mock::start(handler),
+        Mock::start(|r| {
+            if r.method == "DELETE" {
+                status(503, "unavailable")
+            } else {
+                handler(r)
+            }
+        }),
+    ] {
+        let output = restore(&mock, &file, &["--drop", "-u", "admin", "-p", "pw"]);
+        let (_, err) = text(&output);
+        assert!(
+            !output.status.success() && !err.contains("Restore completed"),
+            "{err}"
+        );
+        assert!(
+            err.contains("503") || err.contains("Failed to create collection badcoll"),
+            "{err}"
+        );
+    }
 }

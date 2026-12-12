@@ -21,6 +21,15 @@ use crate::storage::kv::{IterMode, KvBatch};
 use super::kv::Kv as DB;
 use crate::error::{DbError, DbResult};
 
+thread_local! {
+    static THREAD_OPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Only synchronous operations on this thread, independent of other engines' work.
+pub fn thread_ops() -> u64 {
+    THREAD_OPS.get()
+}
+
 static CF_OP_COUNT: AtomicU64 = AtomicU64::new(0);
 static CF_OP_NANOS: AtomicU64 = AtomicU64::new(0);
 static CF_REUSE_COUNT: AtomicU64 = AtomicU64::new(0);
@@ -79,6 +88,7 @@ impl CfOpSnapshot {
 pub fn timed<R>(op: impl FnOnce() -> R) -> R {
     let start = Instant::now();
     let result = op();
+    THREAD_OPS.set(THREAD_OPS.get() + 1);
     CF_OP_COUNT.fetch_add(1, Ordering::Relaxed);
     CF_OP_NANOS.fetch_add(start.elapsed().as_nanos() as u64, Ordering::Relaxed);
     result

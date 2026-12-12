@@ -72,6 +72,14 @@ async fn cursor_routes_and_explain_answer_as_documented() {
         .collect();
     app.insert("d", "c", &docs).await;
 
+    let (status, _) = app
+        .json(
+            "POST",
+            &format!("{D}/cursor"),
+            json!({"query":"RETURN 1","batchSize":0}),
+        )
+        .await;
+    assert_eq!(status, 400);
     // A cursor left open, then deleted.
     let (s, v) = app
         .json(
@@ -163,7 +171,7 @@ async fn explain_and_a_read_through_a_shard_coordinator() {
 async fn index_advisor_groups_slow_reads_and_checks_live_indexes() {
     let app = App::new();
     app.db("d", &["orders"]).await;
-    let path = format!("{D}/query/advisor");
+    let path = format!("{D}/query/advisor?include_history=true");
     let (status, empty) = app.json("GET", &path, Value::Null).await;
     assert_eq!(status, 200, "{empty}");
     assert_eq!(empty["result"], json!([]));
@@ -215,6 +223,10 @@ async fn index_advisor_groups_slow_reads_and_checks_live_indexes() {
     }
     let (_, v) = app.json("GET", &path, Value::Null).await;
     assert_eq!(v["result"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(
+        v["history"].as_array().unwrap().len(),
+        v["sample_size"].as_u64().unwrap() as usize
+    );
     assert_eq!(v["result"][0]["fields"], json!(["price"]));
 }
 
@@ -241,10 +253,80 @@ async fn materialized_view_lifecycle_preserves_source_and_protects_other_collect
         delete(&format!("{D}/materialized-view/people_alias"), 404, ""),
         get(&format!("{D}/document/_views/people_alias"), 200, "search"),
         get(&format!("{D}/collection/people/stats"), 200, ""),
+        delete(&format!("{D}/collection/active_people"), 409, ""),
+        get(&format!("{D}/collection/active_people/stats"), 200, ""),
         delete(&format!("{D}/materialized-view/active_people"), 204, ""),
         get(&format!("{D}/collection/active_people/stats"), 404, ""),
         delete(&format!("{D}/materialized-view/active_people"), 404, ""),
     ])
     .await;
     assert!(app.query("d", list).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn virtual_index_changes_only_the_hypothetical_plan() {
+    let app = App::new();
+    app.db("d", &["orders"]).await;
+    app.insert("d", "orders", &[json!({"tenant":42})]).await;
+    let query = "FOR d IN orders FILTER d.tenant == 42 RETURN d.tenant";
+    let (status, plan) = app
+        .json(
+            "POST",
+            &format!("{D}/explain"),
+            json!({"query":query,"virtualIndex":{"collection":"orders","fields":["tenant"]}}),
+        )
+        .await;
+    assert_eq!(status, 200, "{plan}");
+    assert_eq!(plan["plan_only"], true, "{plan}");
+    assert_eq!(plan["collections"][0]["access_type"], "full_scan", "{plan}");
+    assert_eq!(
+        plan["virtual_plan"]["collections"][0]["index_used"], "__virtual",
+        "{plan}"
+    );
+    let orders = app
+        .engine
+        .get_database("d")
+        .unwrap()
+        .get_collection("orders")
+        .unwrap();
+    assert!(orders.get_all_indexes().is_empty());
+    assert_eq!(app.query("d", query).await, vec![json!(42)]);
+    let (status,_)=app.json("POST",&format!("{D}/explain"),json!({"query":"FOR o IN orders REMOVE o IN orders","virtualIndex":{"collection":"orders","fields":["tenant"]}})).await;
+    assert_eq!(status, 400);
+    assert_eq!(orders.count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn advised_index_budget_is_atomic_and_reads_retire_the_unused_warning() {
+    let app = App::new();
+    app.db("d", &["orders"]).await;
+    let orders = app
+        .engine
+        .get_database("d")
+        .unwrap()
+        .get_collection("orders")
+        .unwrap();
+    orders.insert(json!({"tenant":1})).unwrap();
+    assert!(orders
+        .build_advised_index(vec!["tenant".into()], 1)
+        .is_err());
+    assert!(orders.get_all_indexes().is_empty());
+    assert_eq!(orders.advised_bytes().unwrap(), 0);
+    let (index, bytes) = orders
+        .build_advised_index(vec!["tenant".into()], 65536)
+        .unwrap();
+    assert_eq!(orders.advised_bytes().unwrap(), bytes);
+    for n in 2..16 {
+        orders.insert(json!({"tenant":n})).unwrap();
+    }
+    let path = format!("{D}/query/advisor");
+    let (_, report) = app.json("GET", &path, Value::Null).await;
+    assert_eq!(report["unused_indexes"][0]["index"], index, "{report}");
+    assert_eq!(
+        app.query("d", "FOR d IN orders FILTER d.tenant == 1 RETURN d.tenant")
+            .await,
+        vec![json!(1)]
+    );
+    let (_, report) = app.json("GET", &path, Value::Null).await;
+    assert_eq!(report["unused_indexes"], json!([]), "{report}");
 }

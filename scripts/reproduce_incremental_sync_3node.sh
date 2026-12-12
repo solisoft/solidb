@@ -6,27 +6,38 @@ export JWT_SECRET="test-secret-incremental-3node"
 export SOLIDB_ADMIN_PASSWORD="admin"
 
 # Cleanup any previous run
-pkill -f "solidb" || true
-rm -rf tmp/inc3_n1 tmp/inc3_n2 tmp/inc3_n3
-mkdir -p tmp/inc3_n1 tmp/inc3_n2 tmp/inc3_n3
+run_dir=$(mktemp -d)
+echo "Run directory: $run_dir"
+cleanup_nodes() {
+    local pid
+    for pid in $(jobs -pr); do
+        kill "$pid" 2>/dev/null || true
+    done
+    wait || true
+}
+trap cleanup_nodes EXIT
+trap 'exit 130' INT TERM
+openssl rand -hex 32 > "$run_dir/key"
+
+mkdir -p "$run_dir"/inc3_n1 "$run_dir"/inc3_n2 "$run_dir"/inc3_n3
 
 BIN=./target/debug/solidb
 
 # Start Node 1 (Bootstrap)
 echo "Starting Node 1..."
-RUST_LOG=debug $BIN --port 8061 --replication-port 9061 --data-dir ./tmp/inc3_n1 > tmp/inc3_n1.log 2>&1 &
+RUST_LOG=debug $BIN --keyfile "$run_dir/key" --port 8061 --replication-port 9061 --data-dir "$run_dir"/inc3_n1 > "$run_dir"/inc3_n1.log 2>&1 &
 PID1=$!
 sleep 5
 
 # Start Node 2 (Peer 1)
 echo "Starting Node 2..."
-RUST_LOG=debug $BIN --port 8062 --replication-port 9062 --peer 127.0.0.1:9061 --data-dir ./tmp/inc3_n2 > tmp/inc3_n2.log 2>&1 &
+RUST_LOG=debug $BIN --keyfile "$run_dir/key" --port 8062 --replication-port 9062 --peer 127.0.0.1:9061 --data-dir "$run_dir"/inc3_n2 > "$run_dir"/inc3_n2.log 2>&1 &
 PID2=$!
 sleep 5
 
 # Start Node 3 (Peer 2)
 echo "Starting Node 3..."
-RUST_LOG=debug $BIN --port 8063 --replication-port 9063 --peer 127.0.0.1:9061 --data-dir ./tmp/inc3_n3 > tmp/inc3_n3.log 2>&1 &
+RUST_LOG=debug $BIN --keyfile "$run_dir/key" --port 8063 --replication-port 9063 --peer 127.0.0.1:9061 --data-dir "$run_dir"/inc3_n3 > "$run_dir"/inc3_n3.log 2>&1 &
 PID3=$!
 sleep 5
 
@@ -82,7 +93,7 @@ done
 
 if [ "$N2_DONE" = false ] || [ "$N3_DONE" = false ]; then
     echo "FAILURE: Batch 1 replication timed out."
-    kill $PID1 $PID2 $PID3 || true
+
     exit 1
 fi
 
@@ -134,4 +145,3 @@ if [ "$N2_DONE" = false ] || [ "$N3_DONE" = false ]; then
 fi
 
 echo "Cleaning up..."
-kill $PID1 $PID2 $PID3 || true

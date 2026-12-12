@@ -6,10 +6,27 @@ export JWT_SECRET="test-secret-for-sharding-verification-12345"
 export SOLIDB_ADMIN_PASSWORD="admin"
 
 # Cleanup
-pkill -f "solidb" || true
+run_dir=$(mktemp -d)
+echo "Run directory: $run_dir"
+cleanup_nodes() {
+    local pid
+    for pid in $(jobs -pr); do
+        kill "$pid" 2>/dev/null || true
+    done
+    wait || true
+}
+requests=()
+wait_requests() {
+    local pid
+    for pid in "${requests[@]}"; do wait "$pid"; done
+    requests=()
+}
+trap cleanup_nodes EXIT
+trap 'exit 130' INT TERM
+openssl rand -hex 32 > "$run_dir/key"
 sleep 1
-rm -rf tmp/n1 tmp/n2 tmp/n3 || true
-mkdir -p tmp/n1 tmp/n2 tmp/n3
+
+mkdir -p "$run_dir"/n1 "$run_dir"/n2 "$run_dir"/n3
 
 echo "Compiling..."
 cargo build --quiet 2>/dev/null
@@ -18,13 +35,13 @@ BIN=./target/debug/solidb
 
 # Start 3-node cluster
 echo "Starting 3-node cluster..."
-$BIN --port 8001 --replication-port 9001 --data-dir ./tmp/n1 > tmp/n1.log 2>&1 &
+$BIN --keyfile "$run_dir/key" --port 8001 --replication-port 9001 --data-dir "$run_dir"/n1 > "$run_dir"/n1.log 2>&1 &
 PID1=$!
 sleep 2
-$BIN --port 8002 --replication-port 9002 --peer 127.0.0.1:9001 --data-dir ./tmp/n2 > tmp/n2.log 2>&1 &
+$BIN --keyfile "$run_dir/key" --port 8002 --replication-port 9002 --peer 127.0.0.1:9001 --data-dir "$run_dir"/n2 > "$run_dir"/n2.log 2>&1 &
 PID2=$!
 sleep 2
-$BIN --port 8003 --replication-port 9003 --peer 127.0.0.1:9001 --data-dir ./tmp/n3 > tmp/n3.log 2>&1 &
+$BIN --keyfile "$run_dir/key" --port 8003 --replication-port 9003 --peer 127.0.0.1:9001 --data-dir "$run_dir"/n3 > "$run_dir"/n3.log 2>&1 &
 PID3=$!
 sleep 10
 
@@ -48,10 +65,11 @@ for i in $(seq 1 100); do
     "http://localhost:8001/_api/database/_system/document/users" \
     -H "Content-Type: application/json" \
     -d "{\"_key\": \"doc$i\", \"value\": \"$PAYLOAD\"}" > /dev/null &
+  requests+=("$!")
   # Limit parallelism
-  if (( i % 20 == 0 )); then wait; fi
+  if (( i % 20 == 0 )); then wait_requests; fi
 done
-wait
+wait_requests
 
 echo "Inserting 100 documents into 'users2' (sharded RF=2)..."
 for i in $(seq 1 100); do
@@ -59,9 +77,10 @@ for i in $(seq 1 100); do
     "http://localhost:8001/_api/database/_system/document/users2" \
     -H "Content-Type: application/json" \
     -d "{\"_key\": \"doc$i\", \"value\": \"$PAYLOAD\"}" > /dev/null &
-  if (( i % 20 == 0 )); then wait; fi
+  requests+=("$!")
+  if (( i % 20 == 0 )); then wait_requests; fi
 done
-wait
+wait_requests
 
 sleep 10  # Wait for replication
 
@@ -71,16 +90,16 @@ echo "DISK USAGE PER NODE"
 echo "============================================="
 echo ""
 echo "Node 1 (coordinator):"
-du -sh tmp/n1
+du -sh "$run_dir"/n1
 echo ""
 echo "Node 2:"
-du -sh tmp/n2
+du -sh "$run_dir"/n2
 echo ""
 echo "Node 3:"
-du -sh tmp/n3
+du -sh "$run_dir"/n3
 
 # Cleanup
-kill $PID1 $PID2 $PID3 2>/dev/null || true
+
 
 echo ""
 echo "============================================="

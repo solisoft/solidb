@@ -256,7 +256,16 @@ impl Collection {
         }
     }
 
-    /// Get collection type
+    /// An immutable identity across renames and cache eviction.
+    pub fn backing_id(&self) -> DbResult<u64> {
+        match self.ks.id() {
+            KsId::Shared(id) => Ok(*id),
+            KsId::Legacy(_) => Err(DbError::OperationNotSupported(
+                "Materialized views require shared keyspaces".into(),
+            )),
+        }
+    }
+
     pub fn get_type(&self) -> String {
         self.collection_type.read().clone()
     }

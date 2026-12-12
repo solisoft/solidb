@@ -343,12 +343,7 @@ pub async fn insert_documents_batch(
 
     // Use upsert for physical shard collections (prevents duplicates during resharding)
     // Physical shards have names like "users_s0", "users_s1", etc.
-    let is_physical_shard = coll_name.contains("_s")
-        && coll_name
-            .chars()
-            .last()
-            .map(|c| c.is_ascii_digit())
-            .unwrap_or(false);
+    let is_physical_shard = solidb_types::shard::physical_shard_name(&coll_name);
 
     let insert_count = if is_physical_shard {
         // Convert documents to (key, doc) pairs for upsert

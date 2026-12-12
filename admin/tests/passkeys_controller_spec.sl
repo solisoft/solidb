@@ -43,6 +43,7 @@ describe("Passkeys") do
 
   describe("configuration") do
     test("takes the relying party and origins from SOLI_APP_HOSTS") do
+      assert_eq(AdminPasskeys.store_path(), "storage/test_" + db_name() + "_passkeys.json")
       assert_eq(AdminPasskeys.rp_id(), "admin.example.test")
       assert_eq(AdminPasskeys.origins(), ["https://admin.example.test"])
       assert(AdminPasskeys.configured?())

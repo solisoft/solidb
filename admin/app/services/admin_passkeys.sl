@@ -35,7 +35,7 @@ class AdminPasskeys
     return "solidb-admin-ui"
   end
 
-  # `{database}` in ADMIN_UI_PASSKEYS_FILE stands for SOLIDB_DATABASE: the
+  # Resolve `{database}` with db_name(), since getenv is process-wide. The
   # test runner gives each parallel worker its own database, and so its own
   # store -- a passkey one worker registers must not put the login gate in
   # front of another worker's requests.
@@ -43,7 +43,8 @@ class AdminPasskeys
     configured = getenv("ADMIN_UI_PASSKEYS_FILE").to_s.trim()
     return "storage/admin_passkeys.json" if configured.blank?
 
-    return configured.replace("{database}", (getenv("SOLIDB_DATABASE") ?? "default").trim())
+    return configured unless configured.contains("{database}")
+    return configured.replace("{database}", db_name())
   end
 
   static def app_hosts()

@@ -20,15 +20,7 @@ pub fn is_protected_collection(db_name: &str, coll_name: &str) -> bool {
 
 /// Check if a collection is a physical shard (ends with _sN where N is a number)
 /// Physical shards are implementation details and should be hidden from users
-#[inline]
-pub fn is_physical_shard_collection(name: &str) -> bool {
-    if let Some(pos) = name.rfind("_s") {
-        let suffix = &name[pos + 2..];
-        !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit())
-    } else {
-        false
-    }
-}
+pub use solidb_types::shard::physical_shard_name as is_physical_shard_collection;
 
 /// Sanitize a filename for use in Content-Disposition header to prevent header injection
 /// Removes/replaces: quotes, backslashes, newlines, carriage returns, and non-ASCII characters
@@ -95,6 +87,7 @@ pub struct AppStateInner {
     pub shard_coordinator: Option<Arc<crate::sharding::ShardCoordinator>>,
     pub startup_time: std::time::Instant,
     pub request_counter: Arc<std::sync::atomic::AtomicU64>,
+    pub(crate) advisor: super::advisor::Workload,
     pub query_counter: Arc<std::sync::atomic::AtomicU64>,
     pub write_counter: Arc<std::sync::atomic::AtomicU64>,
     pub system_monitor: Arc<std::sync::Mutex<sysinfo::System>>,

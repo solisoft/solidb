@@ -92,6 +92,13 @@ describe("QueryController") do
         assert_contains(res_body(response), "Advisor unavailable")
       else
         assert_contains(res_body(response), "orders [tenant, created]")
+        assert_contains(res_body(response), "Preview plan")
+        preview = post("/databases/admin_spec_slow/query/explain", {
+          "collection": "orders", "virtual_fields": "tenant,created",
+          "query": "FOR d IN orders FILTER d.tenant == @t SORT d.created LIMIT 5 RETURN d"
+        })
+        assert_eq(res_status(preview), 200)
+        assert_contains(res_body(preview), "Plan only")
         response = post("/databases/admin_spec_slow/query/slow/index",
                         { "collection": "orders", "fields": "tenant,created" })
         assert_eq(res_status(response), 200)

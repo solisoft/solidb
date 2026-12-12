@@ -52,7 +52,7 @@ pub struct SyncManager {
     /// Current sync state
     state: Arc<RwLock<SyncState>>,
     /// Channel for sync commands
-    command_tx: Option<mpsc::Sender<SyncCommand>>,
+    command_tx: RwLock<Option<mpsc::Sender<SyncCommand>>>,
     /// Is currently syncing?
     is_syncing: Arc<RwLock<bool>>,
     /// Is online?
@@ -106,7 +106,7 @@ impl SyncManager {
     pub fn new(local_store: LocalStore, client: HttpClient, config: SyncConfig) -> Self {
         let state = SyncState {
             last_sync_at: None,
-            pending_count: 0,
+            pending_count: local_store.get_pending_changes().map_or(0, |p| p.len()),
             session_id: None,
             active_collections: config.collections.clone(),
         };
@@ -116,16 +116,20 @@ impl SyncManager {
             client: Arc::new(client),
             config,
             state: Arc::new(RwLock::new(state)),
-            command_tx: None,
+            command_tx: RwLock::new(None),
             is_syncing: Arc::new(RwLock::new(false)),
             is_online: Arc::new(RwLock::new(true)),
         }
     }
 
     /// Start the sync manager with background task
-    pub async fn start(&mut self) -> mpsc::Sender<SyncCommand> {
+    pub async fn start(&self) -> mpsc::Sender<SyncCommand> {
+        let mut current = self.command_tx.write().await;
+        if let Some(tx) = current.as_ref().filter(|tx| !tx.is_closed()) {
+            return tx.clone();
+        }
         let (tx, mut rx) = mpsc::channel(100);
-        self.command_tx = Some(tx.clone());
+        *current = Some(tx.clone());
 
         let local_store = self.local_store.clone();
         let client = self.client.clone();
@@ -136,7 +140,7 @@ impl SyncManager {
 
         // Spawn background sync task
         tokio::spawn(async move {
-            let mut sync_interval = interval(Duration::from_secs(config.sync_interval_secs));
+            let mut sync_interval = interval(Duration::from_secs(config.sync_interval_secs.max(1)));
 
             loop {
                 tokio::select! {
@@ -159,7 +163,7 @@ impl SyncManager {
                                     if result.success {
                                         s.last_sync_at = Some(Utc::now().timestamp_millis());
                                     }
-                                    s.pending_count = 0;
+
                                 }
 
                                 *is_syncing.write().await = false;
@@ -237,61 +241,37 @@ impl SyncManager {
 
     /// Perform a sync operation
     async fn do_sync(
-        store: &mut LocalStore,
+        _store: &mut LocalStore,
         _client: &HttpClient,
         _config: &SyncConfig,
     ) -> Result<SyncResult, Box<dyn std::error::Error + Send + Sync>> {
-        let mut result = SyncResult {
-            success: false,
-            pulled: 0,
-            pushed: 0,
-            conflicts: 0,
-            errors: vec![],
-        };
-
-        // Step 1: Push pending changes to server
-        let pending = store.get_pending_changes()?;
-        if !pending.is_empty() {
-            debug!("Pushing {} pending changes", pending.len());
-
-            for change in pending {
-                // TODO: Actually push to server via HTTP API
-                // For now, simulate success
-                debug!(
-                    "Would push: {} {} in {}",
-                    change.operation, change.document_key, change.collection
-                );
-
-                // Remove from pending after successful push
-                store.remove_pending_change(change.id)?;
-                result.pushed += 1;
-            }
-        }
-
-        // Step 2: Pull changes from server
-        // TODO: Implement actual server pull
-        // For now, simulate success
-        debug!("Would pull changes from server");
-        result.pulled = 0;
-
-        // Step 3: Handle conflicts
-        // TODO: Check for conflicts and resolve
-        result.conflicts = 0;
-
-        result.success = result.errors.is_empty();
-        Ok(result)
+        // A pending change may only be removed after a durable server ACK.
+        // No transport currently implements this protocol.
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "Offline synchronization is unavailable. Pending changes retained.",
+        )
+        .into())
     }
 
-    /// Trigger a manual sync
-    pub async fn sync_now(&self) {
-        if let Some(tx) = &self.command_tx {
-            let _ = tx.send(SyncCommand::SyncNow).await;
-        }
+    pub async fn sync_now(&self) -> Result<SyncResult, Box<dyn std::error::Error + Send + Sync>> {
+        let mut store = self.local_store.lock().await;
+        Self::do_sync(&mut store, &self.client, &self.config).await
+    }
+
+    pub async fn pending_changes(
+        &self,
+    ) -> Result<Vec<super::store::PendingChange>, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(self.local_store.lock().await.get_pending_changes()?)
+    }
+
+    pub async fn online(&self) -> bool {
+        *self.is_online.read().await
     }
 
     /// Subscribe to a collection
     pub async fn subscribe(&self, collection: &str, filter: Option<&str>) {
-        if let Some(tx) = &self.command_tx {
+        if let Some(tx) = self.command_tx.read().await.clone() {
             let _ = tx
                 .send(SyncCommand::Subscribe {
                     collection: collection.to_string(),
@@ -303,7 +283,7 @@ impl SyncManager {
 
     /// Unsubscribe from a collection
     pub async fn unsubscribe(&self, collection: &str) {
-        if let Some(tx) = &self.command_tx {
+        if let Some(tx) = self.command_tx.read().await.clone() {
             let _ = tx
                 .send(SyncCommand::Unsubscribe {
                     collection: collection.to_string(),
@@ -314,9 +294,7 @@ impl SyncManager {
 
     /// Set online/offline status
     pub async fn set_online(&self, online: bool) {
-        if let Some(tx) = &self.command_tx {
-            let _ = tx.send(SyncCommand::SetOnline(online)).await;
-        }
+        *self.is_online.write().await = online;
     }
 
     /// Get current sync state
@@ -327,7 +305,7 @@ impl SyncManager {
 
     /// Stop the sync manager
     pub async fn stop(&self) {
-        if let Some(tx) = &self.command_tx {
+        if let Some(tx) = self.command_tx.write().await.take() {
             let _ = tx.send(SyncCommand::Stop).await;
         }
     }
@@ -595,7 +573,7 @@ mod tests {
     async fn commands_before_start_are_dropped_quietly() {
         let (_dir, m) = manager(manual());
         // No background task yet: each is a no-op, not a hang or a panic.
-        m.sync_now().await;
+        assert!(m.sync_now().await.is_err());
         m.subscribe("users", None).await;
         m.unsubscribe("users").await;
         m.set_online(false).await;
@@ -611,7 +589,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_background_task_subscribes_syncs_and_stops() {
-        let (_dir, mut m) = manager(manual());
+        let (_dir, m) = manager(manual());
         let tx = m.start().await;
 
         m.subscribe("users", Some("doc.age > 18")).await;
@@ -632,20 +610,16 @@ mod tests {
         until_store(&m, |s| s.get_subscriptions().unwrap().len() == 1).await;
         assert_eq!(m.state.read().await.active_collections, ["seeded", "users"]);
 
-        // A manual sync drains the queue and records when it succeeded.
+        // No transport means no acknowledgement, even for manual sync.
         m.save_document("users", "u1", &json!({"n": 1}))
             .await
             .unwrap();
         m.save_document("users", "u2", &json!({"n": 2}))
             .await
             .unwrap();
-        m.sync_now().await;
-        until_store(&m, |s| s.get_pending_changes().unwrap().is_empty()).await;
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while m.get_state().await.0.is_none() {
-            assert!(std::time::Instant::now() < deadline, "no sync recorded");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        assert!(m.sync_now().await.is_err());
+        assert_eq!(m.pending_changes().await.unwrap().len(), 2);
+        assert_eq!(m.get_state().await, (None, 2));
         // The documents themselves stay.
         assert_eq!(m.query_documents("users").await.unwrap().len(), 2);
 
@@ -666,29 +640,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_periodic_sync_pushes_pending_changes_while_online() {
+    async fn the_periodic_sync_retains_unacknowledged_changes() {
         let config = SyncConfig {
             sync_interval_secs: 1,
             auto_sync: true,
             ..SyncConfig::default()
         };
-        let (_dir, mut m) = manager(config);
+        let (_dir, m) = manager(config);
         m.save_document("users", "u1", &json!({"n": 1}))
             .await
             .unwrap();
         assert_eq!(m.get_state().await.1, 1);
         m.start().await;
-        // The first tick fires at once.
-        until_store(&m, |s| s.get_pending_changes().unwrap().is_empty()).await;
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            let (last, pending) = m.get_state().await;
-            if last.is_some() && pending == 0 {
-                break;
-            }
-            assert!(std::time::Instant::now() < deadline, "no periodic sync");
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        assert_eq!(m.get_state().await, (None, 1));
+        assert_eq!(m.pending_changes().await.unwrap().len(), 1);
         m.stop().await;
     }
 
@@ -701,7 +667,7 @@ mod tests {
         };
         let (_dir, m) = manager(config);
         *m.is_online.write().await = false;
-        let mut m = m;
+
         m.save_document("users", "u1", &json!({"n": 1}))
             .await
             .unwrap();

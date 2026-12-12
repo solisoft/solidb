@@ -348,6 +348,19 @@ pub fn allocate_keyspace(db: &DB, full_name: &str, batch: &mut KvBatch) -> DbRes
 /// its `_stats:type`, in one write. Caller holds [`catalog_lock`] and has
 /// checked that the name is free.
 pub fn create_shared(db: &Arc<DB>, full_name: &str, type_: &str) -> DbResult<Keyspace> {
+    let (keyspace, batch) = stage_shared(db, full_name, type_)?;
+    db.write(batch)
+        .map_err(|e| DbError::InternalError(format!("Failed to create collection: {e}")))?;
+    super::cf_ops::record_keyspace_create();
+    Ok(keyspace)
+}
+
+/// Also used by view creation, which publishes rows and definition in this batch.
+pub(crate) fn stage_shared(
+    db: &Arc<DB>,
+    full_name: &str,
+    type_: &str,
+) -> DbResult<(Keyspace, KvBatch)> {
     let meta_cf = db
         .cf_handle(META_CF)
         .ok_or_else(|| DbError::InternalError("_meta column family missing".to_string()))?;
@@ -370,10 +383,7 @@ pub fn create_shared(db: &Arc<DB>, full_name: &str, type_: &str) -> DbResult<Key
         batch.put_ks(&data, "_stats:type".as_bytes(), type_.as_bytes());
     }
 
-    db.write(batch)
-        .map_err(|e| DbError::InternalError(format!("Failed to create collection: {e}")))?;
-    super::cf_ops::record_keyspace_create();
-    Ok(keyspace)
+    Ok((keyspace, batch))
 }
 
 /// Queue `[lo, hi)` of the shared column family for background compaction,

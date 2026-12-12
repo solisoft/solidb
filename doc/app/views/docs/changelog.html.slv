@@ -13,6 +13,9 @@
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
     <div class="rounded-xl bg-white/5 border border-white/10 p-5 text-gray-400 text-sm">
+      <a href="/docs/api-monitoring#index-advisor" class="text-cyan-400">Autopilot</a> previews virtual indexes,
+      flags regressions and unused indexes, and can build and measure indexes within an explicit budget.
+      Failed materialized view refreshes retain their previous results. Database dumps carry view definitions.
       The admin and docs now require Soli 3.3.6. New
       <a href="/docs/views" class="text-cyan-400 hover:underline">materialized views</a>
       retain their SDBQL source. Admins can drop a view and its stored results together.

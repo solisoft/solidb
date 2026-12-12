@@ -1314,123 +1314,128 @@ impl SyncWorker {
         }
 
         // Skip physical shard collections - sharded data is partitioned, NOT replicated cluster-wide
-        let is_physical_shard = entry.collection.contains("_s")
-            && entry
-                .collection
-                .chars()
-                .last()
-                .map(|c| c.is_ascii_digit())
-                .unwrap_or(false);
-        if is_physical_shard {
+        if is_physical_shard(&entry.collection) {
             return Ok(());
         }
 
+        use crate::error::DbError;
+        let failure = |e: DbError| {
+            TransportError::IoError(std::io::Error::other(format!(
+                "Applying {:?} to {}.{}: {e}",
+                entry.operation, entry.database, entry.collection
+            )))
+        };
+        let dropped = |result: Result<(), DbError>| match result {
+            Ok(()) | Err(DbError::CollectionNotFound(_)) => Ok(()),
+            Err(e) => Err(failure(e)),
+        };
+        let created = |result: Result<(), DbError>| match result {
+            Ok(()) | Err(DbError::CollectionAlreadyExists(_)) => Ok(()),
+            Err(e) => Err(failure(e)),
+        };
         // Apply based on operation type
         match entry.operation {
             // Document writes are applied in batches (`apply_batch`), never
             // one by one here.
             Operation::Insert | Operation::Update | Operation::Delete => {}
             Operation::CreateDatabase => {
-                let _ = self.storage.create_database(entry.database.clone());
+                created(self.storage.create_database(entry.database.clone()))?
             }
-            Operation::DeleteDatabase => {
-                let _ = self.storage.delete_database(&entry.database);
-            }
+            Operation::DeleteDatabase => dropped(self.storage.delete_database(&entry.database))?,
             Operation::RenameDatabase => {
-                if let Some(to) = renamed_to(entry.document_data.as_deref()) {
-                    let _ = self.storage.rename_database(&entry.database, &to);
+                let to = renamed_to(entry.document_data.as_deref()).ok_or_else(|| {
+                    TransportError::DecodeError("Missing database rename target".into())
+                })?;
+                if let Err(e) = self.storage.rename_database(&entry.database, &to) {
+                    let names = self.storage.list_databases();
+                    if names.contains(&entry.database) || !names.contains(&to) {
+                        return Err(failure(e));
+                    }
                 }
             }
             Operation::CreateCollection => {
-                if let Ok(db) = self.storage.get_database(&entry.database) {
-                    // Parse metadata from entry.document_data
-                    let metadata: Option<serde_json::Value> = entry
-                        .document_data
-                        .as_ref()
-                        .and_then(|d| serde_json::from_slice(d).ok());
+                let db = self
+                    .storage
+                    .get_database(&entry.database)
+                    .map_err(failure)?;
+                // Parse metadata from entry.document_data
+                let metadata: Option<serde_json::Value> = entry
+                    .document_data
+                    .as_ref()
+                    .and_then(|d| serde_json::from_slice(d).ok());
 
-                    // Extract collection type from metadata
-                    let collection_type = metadata
-                        .as_ref()
-                        .and_then(|m| m.get("type"))
-                        .and_then(|t| t.as_str())
-                        .map(|s| s.to_string());
+                // Extract collection type from metadata
+                let collection_type = metadata
+                    .as_ref()
+                    .and_then(|m| m.get("type"))
+                    .and_then(|t| t.as_str())
+                    .map(|s| s.to_string());
 
-                    // Create the collection with type
-                    if let Ok(()) = db.create_collection(entry.collection.clone(), collection_type)
-                    {
-                        // Apply shard configuration if present
-                        if let Some(ref meta) = metadata {
-                            if let Some(shard_config_obj) = meta.get("shardConfig") {
-                                if !shard_config_obj.is_null() {
-                                    if let Ok(coll) = db.system_collection(&entry.collection) {
-                                        // Parse shard config (CollectionShardConfig uses u16)
-                                        let num_shards = shard_config_obj
-                                            .get("num_shards")
-                                            .and_then(|v| v.as_u64())
-                                            .unwrap_or(1)
-                                            as u16;
-                                        let shard_key = shard_config_obj
-                                            .get("shard_key")
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("_key")
-                                            .to_string();
-                                        let replication_factor = shard_config_obj
-                                            .get("replication_factor")
-                                            .and_then(|v| v.as_u64())
-                                            .unwrap_or(1)
-                                            as u16;
+                // Create the collection with type
+                created(db.create_collection(entry.collection.clone(), collection_type))?;
+                if let Some(shard_config_obj) = metadata
+                    .as_ref()
+                    .and_then(|meta| meta.get("shardConfig"))
+                    .filter(|v| !v.is_null())
+                {
+                    let coll = db.system_collection(&entry.collection).map_err(failure)?;
+                    // Parse shard config (CollectionShardConfig uses u16)
+                    let num_shards = shard_config_obj
+                        .get("num_shards")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(1) as u16;
+                    let shard_key = shard_config_obj
+                        .get("shard_key")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("_key")
+                        .to_string();
+                    let replication_factor = shard_config_obj
+                        .get("replication_factor")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(1) as u16;
 
-                                        let shard_config =
-                                            crate::sharding::coordinator::CollectionShardConfig {
-                                                num_shards,
-                                                shard_key,
-                                                replication_factor,
-                                                zones: shard_config_obj.get("zones").and_then(
-                                                    |v| serde_json::from_value(v.clone()).ok(),
-                                                ),
-                                            };
+                    let shard_config = crate::sharding::coordinator::CollectionShardConfig {
+                        num_shards,
+                        shard_key,
+                        replication_factor,
+                        zones: shard_config_obj
+                            .get("zones")
+                            .and_then(|v| serde_json::from_value(v.clone()).ok()),
+                    };
 
-                                        let _ = coll.set_shard_config(&shard_config);
-                                        debug!(
-                                            "Replicated collection {} with shard config: {:?}",
-                                            entry.collection, shard_config
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    coll.set_shard_config(&shard_config).map_err(failure)?;
+                    debug!(
+                        "Replicated collection {} with shard config: {:?}",
+                        entry.collection, shard_config
+                    );
                 }
             }
             Operation::DeleteCollection => {
-                if let Ok(db) = self.storage.get_database(&entry.database) {
-                    let _ = crate::storage::foreign_keys::unchecked(|| {
+                dropped(self.storage.get_database(&entry.database).and_then(|db| {
+                    crate::storage::foreign_keys::unchecked(|| {
                         db.delete_collection(&entry.collection)
-                    });
-                }
+                    })
+                }))?;
             }
             Operation::TruncateCollection => {
-                if let Ok(db) = self.storage.get_database(&entry.database) {
-                    if let Ok(coll) = db.system_collection(&entry.collection) {
-                        // Check if sharded and truncate physical shards first
-                        if let Some(shard_config) = coll.get_shard_config() {
-                            if shard_config.num_shards > 0 {
-                                for shard_id in 0..shard_config.num_shards {
-                                    let physical_name =
-                                        format!("{}_s{}", entry.collection, shard_id);
-                                    if let Ok(shard_coll) = db.system_collection(&physical_name) {
-                                        let _ = crate::storage::foreign_keys::unchecked(|| {
-                                            shard_coll.truncate()
-                                        });
-                                    }
-                                }
+                let db = self
+                    .storage
+                    .get_database(&entry.database)
+                    .map_err(failure)?;
+                let coll = db.system_collection(&entry.collection).map_err(failure)?;
+                if let Some(config) = coll.get_shard_config() {
+                    for id in 0..config.num_shards {
+                        match db.system_collection(&format!("{}_s{id}", entry.collection)) {
+                            Ok(shard) => {
+                                crate::storage::foreign_keys::unchecked(|| shard.truncate())
+                                    .map_err(failure)?;
                             }
+                            Err(DbError::CollectionNotFound(_)) => {} // not hosted on this node
+                            Err(e) => return Err(failure(e)),
                         }
-                        // Truncate the logical collection
-                        let _ = crate::storage::foreign_keys::unchecked(|| coll.truncate());
                     }
                 }
+                crate::storage::foreign_keys::unchecked(|| coll.truncate()).map_err(failure)?;
             }
             Operation::PutBlobChunk | Operation::DeleteBlob => {
                 // Intentionally a no-op: blob chunks do not travel through the
@@ -2593,15 +2598,7 @@ fn is_node_local(collection: &str) -> bool {
     collection == "_env"
 }
 
-/// A shard's own collection (`users_s0`): partitioned, not replicated
-/// cluster-wide.
-fn is_physical_shard(collection: &str) -> bool {
-    collection.contains("_s")
-        && collection
-            .chars()
-            .last()
-            .is_some_and(|c| c.is_ascii_digit())
-}
+use solidb_types::shard::physical_shard_name as is_physical_shard;
 
 /// The most writes of one transaction a pull reads past its limit to send
 /// them together; a larger one goes in several batches, one by one.

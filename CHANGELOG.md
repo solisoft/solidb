@@ -2,8 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Preview a persistent index with `virtualIndex` on HTTP Explain. The advisor reports latency regressions, unused index candidates and results of opt-in background builds. See [Monitoring](doc/app/views/docs/api-monitoring.html.slv) for thresholds, limits and budget accounting.
+
 ### Fixed
 
+- A materialized view is bound to its backing keyspace. Creation and refresh publish in atomic local batches. Logical database backups carry view definitions. Restore stops on failed replacements.
+- Replication recognizes canonical shard suffixes and reports failed catalog operations. Cursor batches must be positive.
+- The Rust HTTP client drains cursors and attaches its active transaction to document and query calls. Offline sync reports an unsupported transport and preserves queued changes.
 - The admin and doc apps now require Soli 3.3.6. Blob downloads send one `nosniff` header. Admin tests use the configured test host and credentials, check individual cookies, and cover Lua-enabled and Lua-disabled servers.
 - Newly created materialized views keep the defining SDBQL text for display. The admin drops them through `DELETE /_api/database/{db}/materialized-view/{name}` (Admin) without requesting direct writes to the protected `_views` collection.
 

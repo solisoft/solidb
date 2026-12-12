@@ -16,7 +16,7 @@ LABEL org.opencontainers.image.description="A lightweight, high-performance mult
 LABEL org.opencontainers.image.url="https://github.com/solisoft/solidb"
 LABEL org.opencontainers.image.source="https://github.com/solisoft/solidb"
 LABEL org.opencontainers.image.vendor="Solisoft"
-LABEL org.opencontainers.image.licenses="MIT"
+LABEL org.opencontainers.image.licenses="LicenseRef-O-Saasy"
 
 # Install runtime dependencies
 # libssl3 is no longer needed: TLS is rustls, statically linked into the binary.

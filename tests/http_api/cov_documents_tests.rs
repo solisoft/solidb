@@ -26,7 +26,7 @@ async fn node_to_node_document_endpoints_answer_only_a_peer() {
         keyfile: true,
         ..Default::default()
     });
-    app.db("d", &["c", "c_s0"]).await;
+    app.db("d", &["c", "c_s0", "order_sales2026"]).await;
     app.insert("d", "c", &[json!({"_key": "a", "v": 1})]).await;
 
     app.assert_rows(vec![
@@ -36,6 +36,8 @@ async fn node_to_node_document_endpoints_answer_only_a_peer() {
         post(&format!("{D}/document/c/_batch"), json!([{"_key": "b"}, {"_key": "b2"}]), 200, r#""inserted":2"#).internal(),
         post(&format!("{D}/document/c_s0/_batch"), json!([{"_key": "x", "v": 1}, {"_key": "x", "v": 2}, {"v": 3}]), 200, r#""success":true"#).internal(),
         get(&format!("{D}/document/c_s0/x"), 200, r#""v":2"#),
+        // A name containing "_s" and ending in digits is not enough to skip key generation.
+        post(&format!("{D}/document/order_sales2026/_batch"), json!([{"v":3}]), 200, r#""inserted":1"#).internal(),
         // A migration batch is stored the same way.
         post(&format!("{D}/document/c/_batch"), json!([{"_key": "m1"}]), 200, r#""inserted":1"#).internal().h("X-Migration", "1"),
         get(&format!("{D}/document/c/m1"), 200, r#""_key":"m1""#),

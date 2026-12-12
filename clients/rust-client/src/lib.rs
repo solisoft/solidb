@@ -59,4 +59,4 @@ pub use sync::{LocalStore, PendingChange, SyncCommand, SyncConfig, SyncManager, 
 
 // Re-export mobile types when building for mobile
 #[cfg(feature = "mobile")]
-pub use mobile_ffi::{SyncConfig as MobileSyncConfig, SyncManager as MobileSyncManager};
+pub use mobile_ffi::{SyncConfig as MobileSyncConfig, SyncManager as MobileSyncManager, UniFfiTag};

@@ -279,12 +279,11 @@ pub async fn delete_materialized_view(
     if definition.get("type").as_ref().and_then(|v| v.as_str()) != Some("materialized") {
         return Err(DbError::CollectionNotFound(name));
     }
-    // A foreign key can veto a drop. Leave the definition intact on failure.
-    // If the backing collection was already removed, clean up its stale row.
-    match delete_collection(State(state), Path((db.clone(), name.clone())), headers).await {
-        Ok(_) | Err(DbError::CollectionNotFound(_)) => {}
-        Err(error) => return Err(error),
-    }
+    let id = definition
+        .get("backing_id")
+        .and_then(|v| v.as_u64())
+        .ok_or_else(|| DbError::ConflictError("Cannot verify legacy view ownership".into()))?;
+    drop_collection(state, db.clone(), name.clone(), headers, Some(id)).await?;
     views.delete(&name)?;
     query_cache::invalidate_collection(&db, "_views");
     Ok(StatusCode::NO_CONTENT)
@@ -295,6 +294,16 @@ pub async fn delete_collection(
     Path((db_name, coll_name)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<StatusCode, DbError> {
+    drop_collection(state, db_name, coll_name, headers, None).await
+}
+
+async fn drop_collection(
+    state: AppState,
+    db_name: String,
+    coll_name: String,
+    headers: HeaderMap,
+    expected: Option<u64>,
+) -> Result<StatusCode, DbError> {
     // Protect system collections
     if is_protected_collection(&db_name, &coll_name) {
         return Err(DbError::BadRequest(format!(
@@ -304,6 +313,30 @@ pub async fn delete_collection(
     }
 
     let database = state.storage.get_database(&db_name)?;
+
+    if let Some(id) = expected {
+        let target = database.system_collection(&coll_name)?;
+        if target.backing_id()? != id || target.is_sharded() {
+            return Err(DbError::ConflictError(
+                "View backing collection has changed".into(),
+            ));
+        }
+    } else {
+        match database
+            .system_collection("_views")
+            .and_then(|v| v.get(&coll_name))
+        {
+            Ok(view)
+                if view.get("type").as_ref().and_then(|v| v.as_str()) == Some("materialized") =>
+            {
+                return Err(DbError::ConflictError(
+                    "Use the materialized-view endpoint to delete this collection".into(),
+                ))
+            }
+            Ok(_) | Err(DbError::DocumentNotFound(_) | DbError::CollectionNotFound(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
 
     // Check if this is a direct shard delete request (internal)
     let is_shard_direct = headers.contains_key("X-Shard-Direct");
@@ -329,7 +362,10 @@ pub async fn delete_collection(
                 // Delete physical shards locally
                 for shard_id in 0..shard_config.num_shards {
                     let physical_name = format!("{}_s{}", coll_name, shard_id);
-                    let _ = database.delete_collection(&physical_name);
+                    match database.delete_collection(&physical_name) {
+                        Ok(()) | Err(DbError::CollectionNotFound(_)) => {}
+                        Err(e) => return Err(e),
+                    }
                 }
 
                 // Delete physical shards on remote nodes
@@ -341,20 +377,30 @@ pub async fn delete_collection(
                         let physical_name = format!("{}_s{}", coll_name, shard_id);
 
                         for (_node_id, addr) in &remote_nodes {
-                            let url = format!(
-                                "{}://{}/_api/database/{}/collection/{}",
-                                crate::cluster::http::cluster_scheme(),
+                            let url = crate::cluster::http::peer_url(
                                 addr,
-                                db_name,
-                                physical_name
+                                &format!("/_api/database/{db_name}/collection/{physical_name}"),
                             );
-                            let _ = client
+                            let response = client
                                 .delete(&url)
                                 .header("X-Shard-Direct", "true")
                                 .header("X-Cluster-Secret", &secret)
                                 .timeout(std::time::Duration::from_secs(10))
                                 .send()
-                                .await;
+                                .await
+                                .map_err(|e| {
+                                    DbError::InternalError(format!(
+                                        "Failed to delete {physical_name}: {e}"
+                                    ))
+                                })?;
+                            if !response.status().is_success()
+                                && response.status() != StatusCode::NOT_FOUND
+                            {
+                                return Err(DbError::InternalError(format!(
+                                    "Failed to delete {physical_name}: {}",
+                                    response.status()
+                                )));
+                            }
                         }
                     }
                 }
@@ -363,7 +409,7 @@ pub async fn delete_collection(
     }
 
     // Delete the logical collection
-    database.delete_collection(&coll_name)?;
+    database.delete_collection_if_current(&coll_name, expected)?;
 
     // Invalidate query cache for this collection
     query_cache::get_query_cache().invalidate_collection(&coll_name);
