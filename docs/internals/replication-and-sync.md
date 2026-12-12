@@ -350,3 +350,7 @@ local default. Upgrade all peers before using this full sync protocol.
 ## Enabling sharding
 
 Rebalancing moves documents between physical shards. A local collection with existing rows cannot switch routing without a separate migration. The initial local emptiness check holds all key locks. A transaction that staged an insert before routing changed must also recheck under its write locks at commit.
+
+## Replication test coverage
+
+The replication test coordinates a continuous reader with the replay task. Before each group of one commit marker and two writes, the reader acknowledges a fresh query. Every sample must total 200 and the final balance must reflect the last transfer. This removes a dependency on scheduler speed without reducing concurrency or the required sample count.

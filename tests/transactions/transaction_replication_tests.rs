@@ -555,7 +555,7 @@ async fn a_commit_is_announced_and_a_peer_applies_it_whole() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_reader_on_a_peer_never_sees_half_a_transaction() {
     use solidb::sync::{create_command_channel, ConnectionPool, SyncConfig, SyncState, SyncWorker};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{channel, TryRecvError};
     let app = App::new();
     app.ok(
         "POST",
@@ -628,17 +628,27 @@ async fn a_reader_on_a_peer_never_sees_half_a_transaction() {
         .await
         .unwrap();
 
-    let done = Arc::new(AtomicBool::new(false));
+    // Keep reading during replay, and require a fresh sample between
+    // transfers regardless of how the OS schedules the two threads.
+    let (sample, requests) = channel::<tokio::sync::oneshot::Sender<()>>();
     let reader = {
-        let (peer, done) = (peer.clone(), done.clone());
+        let peer = peer.clone();
         std::thread::spawn(move || {
             let q = solidb::sdbql::parse("RETURN SUM(FOR d IN accounts RETURN d.balance)").unwrap();
             let mut sums = Vec::new();
-            while !done.load(Ordering::Relaxed) {
+            loop {
+                let request = match requests.try_recv() {
+                    Ok(request) => Some(request),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => break,
+                };
                 let got = solidb::sdbql::QueryExecutor::with_database(&peer, "_system".to_string())
                     .execute(&q)
                     .unwrap();
                 sums.push(got[0].clone());
+                if let Some(request) = request {
+                    request.send(()).unwrap();
+                }
             }
             sums
         })
@@ -651,10 +661,12 @@ async fn a_reader_on_a_peer_never_sees_half_a_transaction() {
         "a marker and two writes a transaction"
     );
     for group in transfers.chunks(3) {
+        let (ack, sampled) = tokio::sync::oneshot::channel();
+        sample.send(ack).unwrap();
+        sampled.await.unwrap();
         worker.replay(group.to_vec(), 0, None).await.unwrap();
-        tokio::task::yield_now().await;
     }
-    done.store(true, Ordering::Relaxed);
+    drop(sample);
     let sums = reader.join().unwrap();
     // Reads in between the transactions, not only after them.
     assert!(sums.len() >= 50, "only {} reads", sums.len());
