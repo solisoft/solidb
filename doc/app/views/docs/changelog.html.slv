@@ -20,6 +20,7 @@
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="data-integrity-and-operations" class="mt-8 mb-3 scroll-mt-24">Data integrity and operations</h3>
     <ul>
+      <li><strong>Lua transactions read their own writes.</strong> Within a db:transaction callback, get returns pending inserts and updates. After a pending deletion it returns nil. Other callers see the committed data until the callback commits.</li>
       <li><strong>Independent cursor pages.</strong> Two identical reads can share cached results. Each response still has its own continuation ID when more rows remain. Use the ID from the same response to fetch the next page.</li>
       <li><strong>Transactions and recreated collections.</strong> A pending write cannot follow a collection name into a replacement. If a collection is dropped and recreated before commit, the transaction fails with HTTP 409. Verify the new collection before retrying.</li>
       <li><strong>Routing and rollback.</strong> SQL uses the shard coordinator. SQL and document reads honor X-Transaction-ID, including pending writes. Malformed transaction headers return HTTP 400. Cached and transactional cursors honor batchSize.</li>

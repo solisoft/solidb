@@ -208,6 +208,9 @@ async fn transactions_commit_and_roll_back() {
                 acct:insert({ _key = "b", bal = 5 })
                 local upd = acct:update("a", { bal = 7 })
                 acct:delete("gone")
+                assert(acct:get("b").bal == 5)
+                assert(acct:get("a").bal == 7)
+                assert(acct:get("gone") == nil)
                 return { seen = seen.bal, none = none == nil, upd = upd ~= nil, tx_db = tx._db }
             end)
             "#,

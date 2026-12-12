@@ -88,3 +88,7 @@ See also `SOLIDB_TX_LOCK_WAIT_MS`, `SOLIDB_TX_GROUP_COMMIT`, and
 ## Transactions and recreated collections
 
 A staged document mutation pins the original keyspace in a ReadSet. Lower isolation levels keep these identities separate from their query reads. Both direct and grouped commit compare the pinned state with the resolved collection before publishing the batch. This relies on the distinct keyspace IDs of the shared layout.
+
+## Lua transactions read their own writes
+
+Lua collection handles resolve the live transaction before each get. The same get_tx_view path as the document API checks the pending operation list before reading storage.

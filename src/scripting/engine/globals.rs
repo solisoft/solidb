@@ -1384,6 +1384,7 @@ fn setup_db_transaction_method(
                         let db_get = db_name.clone();
                         let coll_get = coll_name.clone();
                         let tx_id_get = tx_id;
+                        let tx_mgr_get = tx_manager.clone();
                         let get_fn =
                             lua.create_function(move |lua, (_, key): (LuaValue, String)| {
                                 let full_coll_name = format!("{}:{}", db_get, coll_get);
@@ -1391,8 +1392,10 @@ fn setup_db_transaction_method(
                                     .get_collection(&full_coll_name)
                                     .map_err(mlua::Error::external)?;
 
-                                let lock_mgr = lock_mgr_get.clone();
-                                match collection.get_tx(tx_id_get, &lock_mgr, &key) {
+                                let handle =
+                                    tx_mgr_get.get(tx_id_get).map_err(mlua::Error::external)?;
+                                let tx = handle.read().unwrap();
+                                match collection.get_tx_view(&tx, &lock_mgr_get, &key) {
                                     Ok(Some(doc)) => json_to_lua(lua, &doc.to_value()),
                                     Ok(None) => Ok(LuaValue::Nil),
                                     Err(e) => Err(mlua::Error::external(e)),
