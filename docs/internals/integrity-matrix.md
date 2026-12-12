@@ -62,3 +62,12 @@ the evidence until exercised.
   set of 91 SQL comparisons included negative numbers, zeroes and repeated
   nulls. Seed 121203 passed the fault harness. JavaScript, Go and Python client
   suites and the rendered Compose configuration passed. No new discrepancy.
+- Clean pass 3. The final targeted Rust matrix ran 37 targets with 4,963
+  passed, zero failed and 19 ignored by the harness. Seed 121204 ran six
+  process-kill cycles per durability mode, corruption and five isolation paths
+  successfully. Eighty JavaScript transaction races across pool sizes 1, 2,
+  4 and 8 each allowed one begin among six contenders. Clippy passed for the
+  server, storage, cluster and SDBQL. The server and backup tools passed
+  cargo check with only engine-solistore enabled. Ten Kubernetes manifests
+  parsed and embedded shell commands passed syntax checks. No cluster was
+  deployed. No new issue was confirmed in the last three passes.
