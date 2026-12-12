@@ -26,6 +26,9 @@ on:
     paths:
       - "**/Cargo.lock"
       - ".cargo/audit.toml"
+      - ".cargo/advisory-review.toml"
+      - "deny.toml"
+      - ".github/scripts/check_waivers.py"
       - ".github/workflows/audit.yml"
 
 permissions:
@@ -55,6 +58,10 @@ jobs:
         run: |
           status=0
           : > report.md
+          if ! python3 .github/scripts/check_waivers.py; then
+            echo "Review RustSec exceptions and their deadline." >> report.md
+            status=1
+          fi
           for lock in $(git ls-files '*Cargo.lock' | sort); do
             echo "::group::$lock"
             if cargo audit --deny warnings --file "$lock" > out.txt 2>&1; then

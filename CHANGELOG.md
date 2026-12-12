@@ -5,6 +5,7 @@
 ### Release security
 
 - **[Workflow permissions.](https://solidb.solisoft.net/docs/security#workflow-permissions)** CI requests read access to repository contents by default. Only release creation, binary upload and publication request write access to contents.
+- **[RustSec exceptions.](https://solidb.solisoft.net/docs/security#rustsec-exceptions)** The audit checks the owner, review deadline and scope of each accepted exception. Five unused cargo-deny entries were removed.
 
 ### Fixed
 

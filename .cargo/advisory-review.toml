@@ -1,0 +1,24 @@
+# The owner and review deadline cover every exception below.
+# Removal conditions and dependency paths live beside the IDs in .cargo/audit.toml.
+owner = "SoliDB maintainers"
+review_by = 2027-03-12
+
+[scope]
+# Observed by both scanners on the workspace.
+shared = ["RUSTSEC-2025-0141", "RUSTSEC-2026-0543", "RUSTSEC-2026-0555"]
+
+# Lockfile warnings for build tools and transitive dependencies that the
+# workspace cargo-deny run does not flag. Do not copy these into deny.toml.
+lockfile_only = [
+  "RUSTSEC-2023-0089", "RUSTSEC-2024-0436", "RUSTSEC-2026-0374",
+  "RUSTSEC-2026-0574", "RUSTSEC-2026-0575", "RUSTSEC-2026-0576",
+  "RUSTSEC-2026-0577", "RUSTSEC-2026-0578", "RUSTSEC-2026-0579",
+  "RUSTSEC-2026-0580", "RUSTSEC-2026-0581", "RUSTSEC-2026-0582",
+  "RUSTSEC-2026-0002", "RUSTSEC-2026-0253", "RUSTSEC-2026-0097",
+]
+
+# These must never be waived for release binaries.
+benchmark_only = [
+  "RUSTSEC-2025-0012", "RUSTSEC-2026-0542", "RUSTSEC-2024-0384",
+  "RUSTSEC-2025-0134", "RUSTSEC-2026-0559",
+]
