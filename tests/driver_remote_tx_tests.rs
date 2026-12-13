@@ -29,6 +29,7 @@ const PASSWORD: &str = "driver-remote-tx-password";
 const DB: &str = "bank";
 
 struct TestNode {
+    addr: String,
     storage: Arc<StorageEngine>,
     manager: Arc<ClusterManager>,
     coord: Arc<ShardCoordinator>,
@@ -125,6 +126,7 @@ async fn start() -> Vec<TestNode> {
             .unwrap();
         });
         nodes.push(TestNode {
+            addr: addresses[i].clone(),
             storage,
             manager,
             coord,
@@ -233,7 +235,7 @@ fn doc(node: &TestNode, key: &str) -> Option<Value> {
 fn no_majority(r: &Response) -> bool {
     matches!(r, Response::Error {
         error: DriverError::TransactionError(m),
-    } if m.contains("stored on the writer node") && m.contains("no majority"))
+    } if m.starts_with("COMMIT_UNKNOWN: ") && m.contains("stored on the writer node") && m.contains("no majority"))
 }
 
 fn tx_id(r: Response) -> String {
@@ -259,28 +261,7 @@ async fn a_transaction_on_the_other_node_runs_on_the_writer() {
         other => panic!("{other:?}"),
     }
 
-    // Elect: both nodes run the election rounds, n0 stands first.
-    for node in &nodes {
-        let manager = node.manager.clone();
-        tokio::spawn(async move {
-            loop {
-                manager.election_tick(SECRET).await;
-                tokio::time::sleep(solidb::cluster::election::TICK).await;
-            }
-        });
-    }
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let w0 = nodes[0].manager.writer();
-        let w1 = nodes[1].manager.writer();
-        if matches!(&w1, solidb::cluster::election::Writer::Node(n) if n == "n0")
-            && matches!(&w0, solidb::cluster::election::Writer::Node(n) if n == "n0")
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "no writer: {w0:?} / {w1:?}");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    elect(&nodes).await;
 
     // A document already on the writer, for the refusals below.
     nodes[0]
@@ -390,4 +371,69 @@ async fn a_transaction_on_the_other_node_runs_on_the_writer() {
     assert!(no_majority(&r), "{r:?}");
     assert_eq!(doc(&nodes[0], "dave").unwrap()["balance"], 7);
     assert_eq!(doc(&nodes[0], "alice").unwrap()["balance"], 93);
+}
+
+async fn elect(nodes: &[TestNode]) {
+    // Elect: both nodes run the election rounds, n0 stands first.
+    for node in nodes {
+        let manager = node.manager.clone();
+        tokio::spawn(async move {
+            loop {
+                manager.election_tick(SECRET).await;
+                tokio::time::sleep(solidb::cluster::election::TICK).await;
+            }
+        });
+    }
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let w0 = nodes[0].manager.writer();
+        let w1 = nodes[1].manager.writer();
+        if matches!(&w1, solidb::cluster::election::Writer::Node(n) if n == "n0")
+            && matches!(&w0, solidb::cluster::election::Writer::Node(n) if n == "n0")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "no writer: {w0:?} / {w1:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forwarded_http_commit_distinguishes_local_success_from_majority() {
+    let nodes = start().await;
+    elect(&nodes).await;
+    let client = reqwest::Client::new();
+    let post = |path: String, body: Value| {
+        client
+            .post(format!(
+                "http://{}/_api/database/{DB}/transaction/{path}",
+                nodes[1].addr
+            ))
+            .basic_auth("admin", Some(PASSWORD))
+            .json(&body)
+            .send()
+    };
+    let begin: Value = post("begin".into(), json!({"isolation_level":"serializable"}))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let tx = begin["id"].as_str().unwrap_or_else(|| panic!("{begin}"));
+    assert_eq!(begin["isolationLevel"], "Serializable");
+    let staged = post(
+        format!("{tx}/query"),
+        json!({"query":"INSERT {_key:'op1',balance:7} INTO accounts"}),
+    )
+    .await
+    .unwrap();
+    assert!(staged.status().is_success(), "{:?}", staged.text().await);
+    let response = post(format!("{tx}/commit"), json!({})).await.unwrap();
+    let status = response.status();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(status.as_u16(), 504, "{body}");
+    assert_eq!(body["commitOutcome"], "unknown");
+    assert_eq!(body["localCommitted"], true);
+    assert_eq!(doc(&nodes[0], "op1").unwrap()["balance"], 7);
+    assert_eq!(doc(&nodes[1], "op1"), None);
 }

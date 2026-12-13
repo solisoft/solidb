@@ -3,6 +3,7 @@
 use axum::{
     extract::{Path, State},
     http::StatusCode,
+    response::IntoResponse,
     Json,
 };
 use serde::{Deserialize, Serialize};
@@ -13,9 +14,20 @@ use crate::error::DbError;
 use crate::storage::query_cache;
 use crate::transaction::{IsolationLevel, TransactionId};
 
+fn isolation_string<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
+}
+
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BeginTransactionRequest {
-    #[serde(rename = "isolationLevel", default)]
+    #[serde(
+        rename = "isolationLevel",
+        alias = "isolation_level",
+        alias = "isolation",
+        default,
+        deserialize_with = "isolation_string"
+    )]
     pub isolation_level: Option<String>,
 }
 
@@ -76,27 +88,81 @@ pub struct CommitTransactionResponse {
     pub status: String,
 }
 
+/// A negative HTTP response alone cannot say whether the write landed.
+/// Only a failure known to precede the local commit is a refusal.
+pub(super) fn commit_failure(
+    id: &str,
+    error: DbError,
+    local: Option<bool>,
+) -> (StatusCode, Json<Value>) {
+    let kind = format!("{error:?}")
+        .split(['(', ' '])
+        .next()
+        .unwrap_or("Error")
+        .to_owned();
+    let message = error.to_string();
+    let status = error.into_response().status();
+    let outcome = if local == Some(false) {
+        "rejected"
+    } else {
+        "unknown"
+    };
+    (
+        status,
+        Json(
+            serde_json::json!({"id":id,"error":message,"type":kind,"code":status.as_u16(),"commitOutcome":outcome,"localCommitted":local}),
+        ),
+    )
+}
+
+pub(crate) fn commit_rejected(error: &DbError) -> bool {
+    matches!(
+        error,
+        DbError::TransactionConflict(_)
+            | DbError::ConflictError(_)
+            | DbError::SchemaValidationError(_)
+            | DbError::TransactionTimeout(_)
+    )
+}
+
 pub async fn commit_transaction(
     State(state): State<AppState>,
     Path((_db_name, tx_id_str)): Path<(String, String)>,
-) -> Result<([(&'static str, String); 1], Json<CommitTransactionResponse>), DbError> {
+) -> Result<impl IntoResponse, (StatusCode, Json<Value>)> {
     // Parse transaction ID
     let tx_id_value: u64 = tx_id_str
         .strip_prefix("tx:")
         .unwrap_or(&tx_id_str)
         .parse()
-        .map_err(|_| DbError::InvalidDocument("Invalid transaction ID".to_string()))?;
+        .map_err(|_| {
+            commit_failure(
+                &tx_id_str,
+                DbError::InvalidDocument("Invalid transaction ID".into()),
+                Some(false),
+            )
+        })?;
     let tx_id = TransactionId::from_u64(tx_id_value);
 
     // Commit transaction. It re-reads every touched document and ends in a
-    // synced RocksDB write, so keep it off the async workers.
+    // local storage write, so keep it off the async workers.
     // In a cluster only the writer commits, and only while its lease holds
     // (card #1081): checked here, as late as the commit allows.
-    crate::server::writer_election::ensure_writer(state.cluster_manager.as_ref())?;
+    crate::server::writer_election::ensure_writer(state.cluster_manager.as_ref())
+        .map_err(|e| commit_failure(&tx_id_str, e, Some(false)))?;
     let storage = state.storage.clone();
     tokio::task::spawn_blocking(move || storage.commit_transaction(tx_id))
         .await
-        .map_err(|e| DbError::InternalError(format!("Commit task failed: {}", e)))??;
+        .map_err(|e| {
+            commit_failure(
+                &tx_id_str,
+                DbError::InternalError(format!("Commit task failed: {e}")),
+                None,
+            )
+        })?
+        .map_err(|e| {
+            let local = commit_rejected(&e).then_some(false);
+            commit_failure(&tx_id_str, e, local)
+        })?;
 
     // Invalidate query cache since committed data is now visible
     query_cache::get_query_cache().invalidate_all();
@@ -119,16 +185,16 @@ pub async fn commit_transaction(
         position,
         &state.cluster_secret(),
     )
-    .await?;
+    .await
+    .map_err(|e| commit_failure(&tx_id_str, e, Some(true)))?;
     Ok((
         [(
             crate::server::tx_forward::LOG_SEQUENCE_HEADER,
             sequence.to_string(),
         )],
-        Json(CommitTransactionResponse {
-            id: tx_id.to_string(),
-            status: "committed".to_string(),
-        }),
+        Json(
+            serde_json::json!({"id":tx_id.to_string(),"status":"committed","commitOutcome":"confirmed","localCommitted":true}),
+        ),
     ))
 }
 

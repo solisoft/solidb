@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- [Writer failover measurements](https://solidb.solisoft.net/docs/transactions#failover-measurements) cover a process kill, inbound link loss and a paused writer.
+
+- [Transaction replies](https://solidb.solisoft.net/docs/api-transactions#commit-outcomes) distinguish confirmation, refusal and uncertainty after local commit. HTTP begin validates isolation options and accepts isolation_level and isolation.
+
 - [Optional string counts](https://solidb.solisoft.net/docs/sdbql/performance#string-counts) speed up repeated equality counts on low-cardinality fields at extra write cost.
 
 - [Server build identity](https://solidb.solisoft.net/docs/getting-started#build-identity) includes the Git revision and source state when available.

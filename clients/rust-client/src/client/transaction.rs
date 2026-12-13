@@ -65,8 +65,13 @@ impl SoliDBClient {
         let response = self
             .send_command_on(tx.connection, Command::CommitTransaction { tx_id: tx.id })
             .await?;
-        Self::extract_data(response)?;
-        Ok(())
+        match response {
+            crate::protocol::Response::Ok { .. } => Ok(()),
+            crate::protocol::Response::Error { error } => Err(error),
+            _ => Err(DriverError::ProtocolError(
+                "unexpected commit response".into(),
+            )),
+        }
     }
 
     /// Roll back the open transaction: nothing it staged is applied.

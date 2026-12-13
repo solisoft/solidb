@@ -51,6 +51,15 @@ pub async fn rollback(handler: &mut DriverHandler, tx_id: String) -> Response {
     handle_rollback_transaction(handler, tx_id)
 }
 
+fn commit_error(e: crate::error::DbError) -> Response {
+    let tag = if crate::server::transaction_handlers::commit_rejected(&e) {
+        "COMMIT_REJECTED"
+    } else {
+        "COMMIT_UNKNOWN"
+    };
+    Response::error(DriverError::TransactionError(format!("{tag}: {e}")))
+}
+
 pub fn handle_commit_transaction(handler: &mut DriverHandler, tx_id: String) -> Response {
     match handler.transactions.remove(&tx_id) {
         Some(tx) => {
@@ -65,7 +74,7 @@ pub fn handle_commit_transaction(handler: &mut DriverHandler, tx_id: String) -> 
                     }
                     Response::ok_empty()
                 }
-                Err(e) => Response::error(DriverError::TransactionError(e.to_string())),
+                Err(e) => commit_error(e),
             }
         }
         None => Response::error(DriverError::TransactionError(
@@ -82,13 +91,17 @@ pub async fn handle_commit(handler: &mut DriverHandler, tx_id: String) -> Respon
         return super::tx_remote::commit(handler, remote, tx_id).await;
     }
     if let Err(e) = super::tx_remote::may_commit_here(handler) {
-        return Response::error(e);
+        return Response::error(DriverError::TransactionError(format!(
+            "COMMIT_REJECTED: {e}"
+        )));
     }
     let response = commit_here(handler, tx_id).await;
     if matches!(response, Response::Ok { .. }) {
         // Acknowledged once a majority holds it (card #1086).
         if let Err(e) = super::tx_remote::await_majority(handler).await {
-            return Response::error(e);
+            return Response::error(DriverError::TransactionError(format!(
+                "COMMIT_UNKNOWN: {e}"
+            )));
         }
     }
     response
@@ -111,7 +124,7 @@ async fn commit_here(handler: &mut DriverHandler, tx_id: String) -> Response {
             }
             Response::ok_empty()
         }
-        Err(e) => Response::error(DriverError::TransactionError(e.to_string())),
+        Err(e) => commit_error(e),
     }
 }
 

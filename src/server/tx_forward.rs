@@ -50,19 +50,29 @@ pub async fn tx_writer_forward(
     let Some(manager) = state.cluster_manager.clone() else {
         return next.run(req).await;
     };
+    let commit_id = req
+        .uri()
+        .path()
+        .strip_suffix("/commit")
+        .and_then(|path| path.rsplit('/').next())
+        .map(str::to_owned);
+    let refused = |e: crate::error::DbError| match &commit_id {
+        Some(id) => super::transaction_handlers::commit_failure(id, e, Some(false)).into_response(),
+        None => e.into_response(),
+    };
     // Passed on already: never passed on again, so two nodes that disagree
     // for a moment do not bounce it. It runs here only if this node is the
     // writer; a writer whose lease has gone answers 503 (card #1081).
     if req.headers().contains_key(ON_BEHALF_OF_HEADER) {
         return match super::writer_election::ensure_writer(Some(&manager)) {
             Ok(()) => next.run(req).await,
-            Err(e) => e.into_response(),
+            Err(e) => refused(e),
         };
     }
     let writer = match manager.writer() {
         crate::cluster::election::Writer::Alone => return next.run(req).await,
         crate::cluster::election::Writer::Unknown => {
-            return super::writer_election::no_writer().into_response()
+            return refused(super::writer_election::no_writer())
         }
         crate::cluster::election::Writer::Node(writer) => writer,
     };
@@ -79,7 +89,9 @@ pub async fn tx_writer_forward(
         return next.run(req).await;
     }
     let Some(address) = manager.get_node_api_address(&writer) else {
-        return unavailable(&writer, "its address is unknown");
+        return refused(crate::error::DbError::Unavailable(format!(
+            "writer {writer}: its address is unknown"
+        )));
     };
     let Some(claims) = req.extensions().get::<Claims>().cloned() else {
         return next.run(req).await;
@@ -111,9 +123,20 @@ pub async fn tx_writer_forward(
             request = request.header(name, value);
         }
     }
+    let lost = |why: &str| match &commit_id {
+        Some(id) => super::transaction_handlers::commit_failure(
+            id,
+            crate::error::DbError::Unavailable(format!(
+                "commit response from {writer} unavailable: {why}"
+            )),
+            None,
+        )
+        .into_response(),
+        None => unavailable(&writer, why),
+    };
     let answer = match request.send().await {
         Ok(answer) => answer,
-        Err(e) => return unavailable(&writer, &e.to_string()),
+        Err(e) => return lost(&e.to_string()),
     };
     let status = answer.status();
     let content_type = answer.headers().get("content-type").cloned();
@@ -124,7 +147,7 @@ pub async fn tx_writer_forward(
         .and_then(|v| v.parse::<u64>().ok());
     let bytes = match answer.bytes().await {
         Ok(bytes) => bytes,
-        Err(e) => return unavailable(&writer, &e.to_string()),
+        Err(e) => return lost(&e.to_string()),
     };
 
     // Read your writes: the commit is answered once they are here.

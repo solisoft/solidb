@@ -96,3 +96,22 @@ Lua collection handles resolve the live transaction before each get. The same ge
 ## Transactional document reads
 
 A shared transaction lock alone cannot detect an ordinary document write. After consulting staged operations, get_tx_view reads through the transaction tracker. The point check compares the stored revision or absence at commit. Read Committed retains its existing behavior.
+
+### Reproducing the December 2026 failover measurements
+
+Build the CI-profile server and release fault harness. Use an unused loopback
+port range and a fresh directory. The run used development sources after
+3.7.0. See the transactions page under Writer failover tests for results.
+
+```sh
+out=$(mktemp -d)
+faults/target/release/solidb-faults cluster --engine solistore \
+  --scenarios writer-crash,writer-cut,writer-freeze --nodes 3 --clients 4 \
+  --warmup-secs 3 --settle-secs 5 --port 21783 --seed 123 \
+  --bin target/ci/solidb --data "$out/nodes" --out "$out/report.jsonl"
+```
+
+The ledger check permits an unanswered transfer to be present or absent.
+The HTTP reconciliation test uses a stable operation key and a lost reply.
+It covers one writer. The cluster run checks confirmed transfers after
+election, without replaying uncertain operations.

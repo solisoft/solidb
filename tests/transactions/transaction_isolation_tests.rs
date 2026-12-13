@@ -303,16 +303,60 @@ async fn read_then_update_in_two_statements_is_not_a_lost_update() {
 /// A key read as absent is a read too.
 #[tokio::test]
 async fn a_document_read_as_absent_that_appeared_fails_the_commit() {
+    for (level, expected) in [
+        ("repeatable_read", "RepeatableRead"),
+        ("serializable", "Serializable"),
+    ] {
+        for field in ["isolationLevel", "isolation_level", "isolation"] {
+            let app = App::new().await;
+            let (status, out) = app
+                .call(
+                    "POST",
+                    &format!("/_api/database/{DB}/transaction/begin"),
+                    json!({(field):level}),
+                )
+                .await;
+            assert!(status.is_success(), "{out}");
+            assert_eq!(out["isolationLevel"], expected);
+            let tx = out["id"].as_str().unwrap().to_string();
+            let read = "FOR d IN doctors FILTER d._key == 'dave' RETURN d";
+            assert_eq!(app.rows(&tx, read).await, json!([]));
+            app.rows(&tx, "INSERT {no: 'dave'} INTO log RETURN 1").await;
+
+            let (status, _) = app.cursor("INSERT {_key: 'dave'} INTO doctors").await;
+            assert!(status.is_success());
+
+            let (status, body) = app
+                .call(
+                    "POST",
+                    &format!("/_api/database/{DB}/transaction/{tx}/commit"),
+                    json!({}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(body["commitOutcome"], "rejected");
+            assert_eq!(body["localCommitted"], false);
+        }
+    }
+}
+
+#[tokio::test]
+async fn isolation_only_defaults_for_an_absent_option() {
     let app = App::new().await;
-    let tx = app.begin("serializable").await;
-    let read = "FOR d IN doctors FILTER d._key == 'dave' RETURN d";
-    assert_eq!(app.rows(&tx, read).await, json!([]));
-    app.rows(&tx, "INSERT {no: 'dave'} INTO log RETURN 1").await;
-
-    let (status, _) = app.cursor("INSERT {_key: 'dave'} INTO doctors").await;
+    let url = format!("/_api/database/{DB}/transaction/begin");
+    let (status, out) = app.call("POST", &url, json!({})).await;
     assert!(status.is_success());
-
-    assert_eq!(app.commit(&tx).await, StatusCode::CONFLICT);
+    assert_eq!(out["isolationLevel"], "ReadCommitted");
+    for body in [
+        json!({"isolation_level":"unknown"}),
+        json!({"isolation_level":null}),
+        json!({"isolationLevel":false}),
+        json!({"isolationLevell":"serializable"}),
+        json!({"isolationLevel":"serializable","isolation_level":"read_committed"}),
+    ] {
+        let (status, _) = app.call("POST", &url, body.clone()).await;
+        assert!(status.is_client_error(), "{body}: {status}");
+    }
 }
 
 /// A document that appears in a range the transaction read (a phantom).
@@ -981,4 +1025,26 @@ async fn document_reads_validate_revisions_and_absences_against_plain_writes() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn lost_commit_reply_can_be_reconciled_by_operation_key() {
+    let app = App::new().await;
+    let tx = app.begin("serializable").await;
+    app.rows(&tx, "INSERT {_key:'op-1'} INTO log RETURN 1")
+        .await;
+    app.rows(&tx, "FOR d IN doctors FILTER d._key == 'alice' UPDATE d WITH {shifts:d.shifts+1} IN doctors RETURN 1").await;
+    let url = format!("/_api/database/{DB}/transaction/{tx}/commit");
+    let (status, reply) = app.call("POST", &url, json!({})).await;
+    assert!(status.is_success(), "{reply}");
+    assert_eq!(reply["commitOutcome"], "confirmed");
+    assert_eq!(reply["localCommitted"], true);
+    let (status, again) = app.call("POST", &url, json!({})).await;
+    assert!(!status.is_success());
+    assert_eq!(again["commitOutcome"], "unknown", "{again}");
+    assert!(again["localCommitted"].is_null());
+    let (_, out) = app
+        .cursor("RETURN [DOCUMENT('log/op-1')._key,DOCUMENT('doctors/alice').shifts]")
+        .await;
+    assert_eq!(out["result"], json!([["op-1", 1]]));
 }

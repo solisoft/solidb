@@ -60,3 +60,42 @@ pub use sync::{LocalStore, PendingChange, SyncCommand, SyncConfig, SyncManager, 
 // Re-export mobile types when building for mobile
 #[cfg(feature = "mobile")]
 pub use mobile_ffi::{SyncConfig as MobileSyncConfig, SyncManager as MobileSyncManager, UniFfiTag};
+
+/// Interpret a commit result without mistaking a lost reply for a rollback.
+/// Only an explicit pre-commit refusal proves this attempt was rejected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommitOutcome {
+    Confirmed,
+    Rejected,
+    Unknown,
+}
+impl CommitOutcome {
+    pub fn from_result(result: &Result<(), DriverError>) -> Self {
+        match result {
+            Ok(()) => Self::Confirmed,
+            Err(DriverError::TransactionError(m)) if m.starts_with("COMMIT_REJECTED: ") => {
+                Self::Rejected
+            }
+            Err(_) => Self::Unknown,
+        }
+    }
+}
+
+#[test]
+fn commit_outcomes_are_conservative() {
+    use CommitOutcome::*;
+    assert_eq!(CommitOutcome::from_result(&Ok(())), Confirmed);
+    assert_eq!(
+        CommitOutcome::from_result(&Err(DriverError::TransactionError(
+            "COMMIT_REJECTED: lease".into()
+        ))),
+        Rejected
+    );
+    for e in [
+        DriverError::TransactionError("COMMIT_UNKNOWN: timeout".into()),
+        DriverError::ConnectionError("lost".into()),
+        DriverError::TransactionError("transaction not found".into()),
+    ] {
+        assert_eq!(CommitOutcome::from_result(&Err(e)), Unknown);
+    }
+}

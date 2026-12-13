@@ -181,6 +181,17 @@ impl HttpClient {
                 .text()
                 .await
                 .unwrap_or_else(|_| "Unknown error".to_string());
+            if path.ends_with("/commit") && path.contains("/transaction/") {
+                let body = serde_json::from_str::<Value>(&error_text).unwrap_or_default();
+                let tag = if body["commitOutcome"] == "rejected" {
+                    "COMMIT_REJECTED"
+                } else {
+                    "COMMIT_UNKNOWN"
+                };
+                return Err(DriverError::TransactionError(format!(
+                    "{tag}: HTTP {status} {error_text}"
+                )));
+            }
             return Err(DriverError::ServerError(format!(
                 "HTTP {} {}: {}",
                 status, path, error_text
@@ -437,13 +448,21 @@ impl HttpClient {
                 return Err(DriverError::ProtocolError("Transaction mismatch".into()));
             }
         }
-        self.request::<Value>(
-            "POST",
-            &format!("/_api/database/{}/transaction/{}/commit", db, tx_id),
-            None,
-        )
-        .await?;
+        // A cancelled or lost reply must not keep routing future queries
+        // through a transaction that may already have been consumed.
         *active = None;
+        let reply = self
+            .request::<Value>(
+                "POST",
+                &format!("/_api/database/{}/transaction/{}/commit", db, tx_id),
+                None,
+            )
+            .await?;
+        if reply["status"] != "committed" {
+            return Err(DriverError::TransactionError(
+                "COMMIT_UNKNOWN: incomplete commit reply".into(),
+            ));
+        }
         Ok(())
     }
 

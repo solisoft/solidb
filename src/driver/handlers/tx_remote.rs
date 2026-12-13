@@ -160,7 +160,14 @@ async fn call(
     segments: &[&str],
     body: Option<Value>,
 ) -> Result<(Value, Option<u64>), DriverError> {
+    let committing = matches!(segments, ["transaction", _, "commit"]);
     let unreachable = |why: String| {
+        if committing {
+            return DriverError::TransactionError(format!(
+                "COMMIT_UNKNOWN: writer {}: {why}",
+                writer.node
+            ));
+        }
         DriverError::TransactionError(format!(
             "transactions run on the writer node {}, which cannot be reached: {why}",
             writer.node
@@ -194,6 +201,11 @@ async fn call(
     let text = answer.text().await.unwrap_or_default();
     let value: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if status.is_success() {
+        if committing && value["status"] != "committed" {
+            return Err(DriverError::TransactionError(
+                "COMMIT_UNKNOWN: incomplete writer response".into(),
+            ));
+        }
         return Ok((value, sequence));
     }
     let message = value
@@ -201,6 +213,14 @@ async fn call(
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or(text);
+    if committing {
+        let tag = if value["commitOutcome"] == "rejected" {
+            "COMMIT_REJECTED"
+        } else {
+            "COMMIT_UNKNOWN"
+        };
+        return Err(DriverError::TransactionError(format!("{tag}: {message}")));
+    }
     Err(match status.as_u16() {
         401 | 403 => DriverError::AuthError(message),
         _ => DriverError::TransactionError(message),
@@ -357,7 +377,11 @@ pub(crate) async fn commit(
 ) -> Response {
     let writer = match writer_of(handler, &remote) {
         Ok(writer) => writer,
-        Err(e) => return Response::error(e),
+        Err(e) => {
+            return Response::error(DriverError::TransactionError(format!(
+                "COMMIT_REJECTED: {e}"
+            )))
+        }
     };
     match call(
         handler,

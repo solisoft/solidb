@@ -43,7 +43,7 @@
                        <tr>
                          <td class="p-3 text-fuchsia-400 font-mono">isolationLevel</td>
                          <td class="p-3 font-mono">string</td>
-                         <td class="p-3">Isolation level: <code class="bg-gray-800 px-1 rounded">read_committed</code> (default), <code class="bg-gray-800 px-1 rounded">read_uncommitted</code>, <code class="bg-gray-800 px-1 rounded">repeatable_read</code>, <code class="bg-gray-800 px-1 rounded">serializable</code>.</td>
+                         <td class="p-3">Use one spelling only. The server accepts <code>isolation_level</code> and <code>isolation</code> as aliases. Only omission selects the default. Unknown fields, duplicate options, null and unsupported levels fail the request. Allowed values include <code> class="bg-gray-800 px-1 rounded">read_committed</code> (default), <code class="bg-gray-800 px-1 rounded">read_uncommitted</code>, <code class="bg-gray-800 px-1 rounded">repeatable_read</code>, <code class="bg-gray-800 px-1 rounded">serializable</code>.</td>
                          <td class="p-3">No</td>
                        </tr>
                      </tbody>
@@ -83,10 +83,22 @@
                       <span class="text-gray-500 text-[10px] uppercase tracking-wider">application/json</span>
                    </div>
                    {
-                     "tx_id": "transaction_123",
+                     "id": "tx:1796063111677313115",
                      "status": "committed",
-                     "operations_count": 5
+                     "commitOutcome": "confirmed",
+                     "localCommitted": true
                    }
+                 </div>
+                 <div id="commit-outcomes" class="mt-4 scroll-mt-24">
+                   <h4>How to handle a commit reply</h4>
+                   <ul class="list-disc pl-5">
+                     <li><code>confirmed</code> means the commit succeeded. In a cluster the writer obtained a majority.</li>
+                     <li><code>rejected</code> with <code>localCommitted=false</code> means this attempt failed before commit. This says nothing about an earlier unanswered attempt.</li>
+                     <li><code>unknown</code> means the final result is uncertain. A majority timeout returns HTTP 504 with <code>localCommitted=true</code>. The writer applied the transaction but it can still be set aside after election. A lost response can leave the local result null.</li>
+                   </ul>
+                   <p>Keep a stable operation ID as a unique document key in a ledger written in the same transaction. After a lost reply or writer change, wait for the elected writer to settle and check that key there. If present, use the stored result. If the outcome is still uncertain, defer replay. Reuse the key for any new attempt and abort on a duplicate. This cannot deduplicate external side effects.</p>
+                   <p>In the Rust client use <code>CommitOutcome::from_result(&amp;result)</code> on the commit result. The native driver marks refusals with <code>COMMIT_REJECTED:</code> and uncertain outcomes with <code>COMMIT_UNKNOWN:</code>. Treat transport failures and unclassified errors as unknown.</p>
+                   <p>Ordinary writes outside transactions have no such majority guarantee. Local fsync does not protect against losing a disk before replication.</p>
                  </div>
                </div>
             </div>
