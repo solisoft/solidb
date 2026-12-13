@@ -1,6 +1,7 @@
 [package]
 name = "solidb-sdbql"
 version = "3.8.0"
+rust-version = "1.94"
 # Part of the solidb workspace, never published on its own: lets cargo-deny
 # accept its path dependencies (`allow-wildcard-paths` holds for unpublished
 # crates only).

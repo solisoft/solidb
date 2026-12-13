@@ -34,6 +34,7 @@
     <p>Before using the new materialized view operations, upgrade all cluster nodes.
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="sdbql-38" class="mt-8 mb-3 scroll-mt-24">SDBQL 3.8.0</h3>
+    <p>Rolling rank calculations compile on the supported minimum Rust version (1.94).</p>
     <p><a href="/docs/sdbql/performance#index-snapshots">Consistent index reads</a> keep ordered pages, compound ranges, multikey matches and indexed LATEST BY on one storage snapshot while loading documents.</p>
     <p>Regression tests compare indexed reads with stored documents across writes, restarts and migrations. Page totals are checked under row policies and inside transactions.</p>
     <p><a href="/docs/sdbql/limit#index-pages">Indexed pages</a> can skip documents before an offset and compute <a href="/docs/sdbql/functions/full_count">FULL_COUNT()</a> in the same ascending index walk.</p>

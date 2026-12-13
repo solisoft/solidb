@@ -38,7 +38,8 @@ impl Ranks {
             } else {
                 self.tree[i] -= 1
             }
-            i += i.isolate_lowest_one();
+            // Advance by the lowest set bit on Rust 1.94.
+            i += i & i.wrapping_neg();
         }
     }
 
