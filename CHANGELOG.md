@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has), [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep), [UNSET](https://solidb.solisoft.net/docs/sdbql/functions/unset), path updates, merges and [VECTOR_DISTANCE](https://solidb.solisoft.net/docs/sdbql/functions/vector_distance) and [VECTOR_SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/vector_similarity) can read shared inputs without copying the entire JSON value for each row.
+
 - [DATE_ADD_BUSINESS_DAYS](https://solidb.solisoft.net/docs/sdbql/functions/date_add_business_days) rejects all offsets outside ±100,000, including the minimum signed 64-bit integer. Long shifts skip whole weeks while accounting for holidays and custom weekends.
 
 - [SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/similarity) and [NGRAM_MATCH](https://solidb.solisoft.net/docs/sdbql/functions/ngram_match) now count Unicode characters when the normalized text is shorter than one n-gram. Different short strings such as `猫` and `狗` now score zero. Both functions reuse slices of the normalized text.

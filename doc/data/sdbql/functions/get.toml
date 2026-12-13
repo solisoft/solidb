@@ -14,6 +14,7 @@ When a segment finds nothing (a missing key, a position past the end, a step int
 '''
 
 notes = '''
+- Direct calls can read a shared document by reference. Only the selected result needs to be copied.
 - `default` is for a path that does not exist. A value that is there and is `null` comes back as `null`: `GET({phone: null}, "phone", "none")` is `null`. To replace nulls as well, wrap the call in [[NOT_NULL]].
 - A `null` value gives `default`.
 - Positions are counted from the start only: `"tags.-1"` finds nothing. [[VALUE]] takes negative positions.

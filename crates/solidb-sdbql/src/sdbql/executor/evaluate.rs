@@ -73,6 +73,81 @@ impl<'a> QueryExecutor<'a> {
         Ok(Value::Number(u64::from(rolled).into()))
     }
 
+    fn vector_pair<T: std::borrow::Borrow<Value>>(
+        name: &str,
+        evaluated_args: &[T],
+    ) -> DbResult<Value> {
+        match name {
+            // VECTOR_SIMILARITY(v1, v2) - cosine similarity between two vectors
+            "VECTOR_SIMILARITY" => {
+                if evaluated_args.len() != 2 {
+                    return Err(DbError::ExecutionError(
+                        "VECTOR_SIMILARITY requires 2 arguments: vector1, vector2".to_string(),
+                    ));
+                }
+                let v1 = Self::extract_vector_arg(evaluated_args[0].borrow(), "VECTOR_SIMILARITY")?;
+                let v2 = Self::extract_vector_arg(evaluated_args[1].borrow(), "VECTOR_SIMILARITY")?;
+                check_same_dimension(&v1, &v2, "VECTOR_SIMILARITY")?;
+                Ok(Value::Number(number_from_f64(
+                    cosine_similarity(&v1, &v2) as f64
+                )))
+            }
+
+            // VECTOR_DISTANCE(v1, v2 [, metric]) - distance between two vectors.
+            // metric: "euclidean" (default, alias "l2"), "cosine" (1 - cosine
+            // similarity; aliases "cosine_distance", "cosineSimilarity"), or
+            // "dot" (the dot product; aliases "dot_product", "inner_product").
+            "VECTOR_DISTANCE" => {
+                if evaluated_args.len() != 2 && evaluated_args.len() != 3 {
+                    return Err(DbError::ExecutionError(
+                        "VECTOR_DISTANCE requires 2 or 3 arguments".to_string(),
+                    ));
+                }
+                let v1 = Self::extract_vector_arg(evaluated_args[0].borrow(), "VECTOR_DISTANCE")?;
+                let v2 = Self::extract_vector_arg(evaluated_args[1].borrow(), "VECTOR_DISTANCE")?;
+                // Zipping vectors of different lengths silently truncated the
+                // longer one.
+                check_same_dimension(&v1, &v2, "VECTOR_DISTANCE")?;
+                let metric = match evaluated_args.get(2).map(|v| v.borrow()) {
+                    None | Some(Value::Null) => "euclidean".to_string(),
+                    Some(Value::String(m)) => m.to_ascii_lowercase(),
+                    Some(other) => {
+                        return Err(DbError::ExecutionError(format!(
+                            "VECTOR_DISTANCE: metric must be a string, got {}",
+                            other
+                        )))
+                    }
+                };
+                let distance = match metric.as_str() {
+                    "euclidean" | "l2" => v1
+                        .iter()
+                        .zip(v2.iter())
+                        .map(|(a, b)| (a - b) * (a - b))
+                        .sum::<f32>()
+                        .sqrt(),
+                    "cosine" | "cosine_distance" | "cosinesimilarity" => {
+                        let (m1, m2) = (magnitude(&v1), magnitude(&v2));
+                        if m1 == 0.0 || m2 == 0.0 {
+                            0.0
+                        } else {
+                            1.0 - dot(&v1, &v2) / (m1 * m2)
+                        }
+                    }
+                    "dot" | "dot_product" | "inner_product" => dot(&v1, &v2),
+                    other => {
+                        return Err(DbError::ExecutionError(format!(
+                        "VECTOR_DISTANCE: unknown metric '{}' (expected euclidean, cosine or dot)",
+                        other
+                    )))
+                    }
+                };
+                Ok(Value::Number(number_from_f64(distance as f64)))
+            }
+
+            _ => unreachable!(),
+        }
+    }
+
     /// Evaluate a function call
     pub(super) fn evaluate_function(
         &self,
@@ -186,6 +261,46 @@ impl<'a> QueryExecutor<'a> {
             _ => {}
         }
 
+        // Borrow fields, literals and bind variables independently. Evaluate
+        // computed arguments once, in order, even when a default is unused.
+        if (2..=3).contains(&args.len())
+            && matches!(
+                name,
+                "GET"
+                    | "HAS"
+                    | "KEEP"
+                    | "UNSET"
+                    | "SET_PATH"
+                    | "UNSET_PATH"
+                    | "MERGE"
+                    | "DEEP_MERGE"
+                    | "MERGE_RECURSIVE"
+                    | "VECTOR_SIMILARITY"
+                    | "VECTOR_DISTANCE"
+            )
+        {
+            use std::borrow::Cow;
+            let value = |expr| match self.resolve_ref(expr, ctx) {
+                Some(v) => Ok(Cow::Borrowed(v)),
+                None => self.evaluate_expr_with_context(expr, ctx).map(Cow::Owned),
+            };
+            let pair = [value(&args[0])?, value(&args[1])?];
+            let triple;
+            let values = if args.len() == 3 {
+                let [a, b] = pair;
+                triple = [a, b, value(&args[2])?];
+                &triple[..]
+            } else {
+                &pair[..]
+            };
+            return match name {
+                "VECTOR_SIMILARITY" | "VECTOR_DISTANCE" => Self::vector_pair(name, values),
+                _ => super::builtins::misc::object_call(name, values)?.ok_or_else(|| {
+                    DbError::ExecutionError(format!("unknown object function {name}"))
+                }),
+            };
+        }
+
         // One argument already in the context (a variable, a field path, a
         // literal, a bind var) is passed by reference: `LENGTH(cs)` over a
         // shared 1,079-document LET used to copy it on every call (1.1 s for
@@ -294,6 +409,7 @@ impl<'a> QueryExecutor<'a> {
         ctx: &Context,
     ) -> DbResult<Value> {
         match name {
+            "VECTOR_SIMILARITY" | "VECTOR_DISTANCE" => Self::vector_pair(name, &evaluated_args),
             // VECTOR_INDEX_STATS(collection, index_name) - get vector index statistics
             "VECTOR_INDEX_STATS" => {
                 if evaluated_args.len() != 2 {
@@ -371,21 +487,6 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Object(result))
             }
 
-            // VECTOR_SIMILARITY(v1, v2) - cosine similarity between two vectors
-            "VECTOR_SIMILARITY" => {
-                if evaluated_args.len() != 2 {
-                    return Err(DbError::ExecutionError(
-                        "VECTOR_SIMILARITY requires 2 arguments: vector1, vector2".to_string(),
-                    ));
-                }
-                let v1 = Self::extract_vector_arg(&evaluated_args[0], "VECTOR_SIMILARITY")?;
-                let v2 = Self::extract_vector_arg(&evaluated_args[1], "VECTOR_SIMILARITY")?;
-                check_same_dimension(&v1, &v2, "VECTOR_SIMILARITY")?;
-                Ok(Value::Number(number_from_f64(
-                    cosine_similarity(&v1, &v2) as f64
-                )))
-            }
-
             // VECTOR_NORMALIZE(v) - normalize a vector to unit length
             "VECTOR_NORMALIZE" => {
                 if evaluated_args.len() != 1 {
@@ -405,57 +506,6 @@ impl<'a> QueryExecutor<'a> {
                         .collect();
                     Ok(Value::Array(normalized))
                 }
-            }
-
-            // VECTOR_DISTANCE(v1, v2 [, metric]) - distance between two vectors.
-            // metric: "euclidean" (default, alias "l2"), "cosine" (1 - cosine
-            // similarity; aliases "cosine_distance", "cosineSimilarity"), or
-            // "dot" (the dot product; aliases "dot_product", "inner_product").
-            "VECTOR_DISTANCE" => {
-                if evaluated_args.len() != 2 && evaluated_args.len() != 3 {
-                    return Err(DbError::ExecutionError(
-                        "VECTOR_DISTANCE requires 2 or 3 arguments".to_string(),
-                    ));
-                }
-                let v1 = Self::extract_vector_arg(&evaluated_args[0], "VECTOR_DISTANCE")?;
-                let v2 = Self::extract_vector_arg(&evaluated_args[1], "VECTOR_DISTANCE")?;
-                // Zipping vectors of different lengths silently truncated the
-                // longer one.
-                check_same_dimension(&v1, &v2, "VECTOR_DISTANCE")?;
-                let metric = match evaluated_args.get(2) {
-                    None | Some(Value::Null) => "euclidean".to_string(),
-                    Some(Value::String(m)) => m.to_ascii_lowercase(),
-                    Some(other) => {
-                        return Err(DbError::ExecutionError(format!(
-                            "VECTOR_DISTANCE: metric must be a string, got {}",
-                            other
-                        )))
-                    }
-                };
-                let distance = match metric.as_str() {
-                    "euclidean" | "l2" => v1
-                        .iter()
-                        .zip(v2.iter())
-                        .map(|(a, b)| (a - b) * (a - b))
-                        .sum::<f32>()
-                        .sqrt(),
-                    "cosine" | "cosine_distance" | "cosinesimilarity" => {
-                        let (m1, m2) = (magnitude(&v1), magnitude(&v2));
-                        if m1 == 0.0 || m2 == 0.0 {
-                            0.0
-                        } else {
-                            1.0 - dot(&v1, &v2) / (m1 * m2)
-                        }
-                    }
-                    "dot" | "dot_product" | "inner_product" => dot(&v1, &v2),
-                    other => {
-                        return Err(DbError::ExecutionError(format!(
-                        "VECTOR_DISTANCE: unknown metric '{}' (expected euclidean, cosine or dot)",
-                        other
-                    )))
-                    }
-                };
-                Ok(Value::Number(number_from_f64(distance as f64)))
             }
 
             // NEAR(collection, center, radiusMeters, field)

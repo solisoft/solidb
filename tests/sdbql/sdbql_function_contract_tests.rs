@@ -531,6 +531,10 @@ fn array_functions_answer_their_contract() {
 fn object_and_misc_functions_answer_their_contract() {
     let (engine, _tmp) = engine();
     let rows: Vec<(&str, Expect)> = vec![
+        ("FOR d IN [{a:{b:2},k:'a'}] RETURN [GET(d, CONCAT(d.k,'.b'),9), HAS(d,d.k), KEEP(d,d.k), UNSET(d,d.k)]", ok(json!([2,true,{"a":{"b":2}},{"k":"a"}]))),
+        ("LET d = {a:{b:1}} RETURN [DEEP_MERGE(d,{a:{c:2}}), GET(d,'a.c',7), d]", ok(json!([{"a":{"b":1,"c":2}},7,{"a":{"b":1}}]))),
+        ("FOR d IN [{v:[3,4]}] RETURN [VECTOR_DISTANCE(d.v,[0,0],'l2'),VECTOR_SIMILARITY(d.v,d.v)]", ok(json!([5,1]))),
+        ("FOR d IN [{a:1}] RETURN GET(d,'a',ASSERT(false,'evaluated default'))", err("evaluated default")),
         // The lazy forms are evaluated before the call; APPLY and CALL reach
         // the eager ones with evaluated arguments.
         ("RETURN [CALL('COALESCE', null, 2), CALL('NOT_NULL', null, null)]", ok(json!([2, null]))),

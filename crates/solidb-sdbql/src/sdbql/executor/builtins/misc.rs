@@ -10,9 +10,183 @@ use serde_json::{Map, Value};
 /// Same ceiling RANGE has always had.
 const MAX_RANGE: usize = 1_000_000;
 
+/// Accept owned values from CALL and borrowed arguments from direct calls.
+/// The single-array form of MERGE is expanded by the caller.
+pub(crate) fn object_call<T: std::borrow::Borrow<Value>>(
+    name: &str,
+    args: &[T],
+) -> DbResult<Option<Value>> {
+    match name {
+        "KEEP" => {
+            if args.len() < 2 {
+                return Err(DbError::ExecutionError(
+                    "KEEP requires at least 2 arguments: object, key1, key2, ... or object, [keys]"
+                        .to_string(),
+                ));
+            }
+            let obj = match args[0].borrow() {
+                Value::Null => return Ok(Some(Value::Null)),
+                Value::Object(obj) => obj,
+                _ => {
+                    return Err(DbError::ExecutionError(
+                        "KEEP: first argument must be an object".to_string(),
+                    ));
+                }
+            };
+            let mut result = Map::new();
+            for key in key_args("KEEP", &args[1..])? {
+                if let Some(v) = obj.get(key) {
+                    result.insert(key.to_string(), v.clone());
+                }
+            }
+            Ok(Some(Value::Object(result)))
+        }
+        "UNSET" => {
+            if args.len() < 2 {
+                return Err(DbError::ExecutionError(
+                    "UNSET requires at least 2 arguments: object, key1, key2, ... or object, [keys]"
+                        .to_string(),
+                ));
+            }
+            let obj = match args[0].borrow() {
+                Value::Null => return Ok(Some(Value::Null)),
+                Value::Object(obj) => obj,
+                _ => {
+                    return Err(DbError::ExecutionError(
+                        "UNSET: first argument must be an object".to_string(),
+                    ));
+                }
+            };
+            let drop: std::collections::HashSet<&str> =
+                key_args("UNSET", &args[1..])?.into_iter().collect();
+            let result: Map<String, Value> = obj
+                .iter()
+                .filter(|(k, _)| !drop.contains(k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            Ok(Some(Value::Object(result)))
+        }
+        "GET" => {
+            if args.len() < 2 || args.len() > 3 {
+                return Err(DbError::ExecutionError(
+                    "GET requires 2-3 arguments: object, path, [default]".to_string(),
+                ));
+            }
+            if args[0].borrow().is_null() {
+                return Ok(Some(
+                    args.get(2)
+                        .map(|v| v.borrow().clone())
+                        .unwrap_or(Value::Null),
+                ));
+            }
+            let path = args[1]
+                .borrow()
+                .as_str()
+                .ok_or_else(|| DbError::ExecutionError("GET: path must be a string".to_string()))?;
+            Ok(Some(
+                lookup_path(args[0].borrow(), path)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        args.get(2)
+                            .map(|v| v.borrow().clone())
+                            .unwrap_or(Value::Null)
+                    }),
+            ))
+        }
+        "SET_PATH" => {
+            check_args(name, args, 3)?;
+            let parts = path_parts(name, args[1].borrow())?;
+            let mut root = args[0].borrow().clone();
+            set_path(&mut root, &parts, args[2].borrow().clone())?;
+            Ok(Some(root))
+        }
+        "UNSET_PATH" => {
+            check_args(name, args, 2)?;
+            let parts = path_parts(name, args[1].borrow())?;
+            let mut root = args[0].borrow().clone();
+            unset_path(&mut root, &parts);
+            Ok(Some(root))
+        }
+        "MERGE" => {
+            let mut result = Map::new();
+            for doc in args {
+                match doc.borrow() {
+                    Value::Object(obj) => {
+                        for (key, value) in obj {
+                            result.insert(key.clone(), value.clone());
+                        }
+                    }
+                    Value::Null => {}
+                    other => {
+                        return Err(DbError::ExecutionError(format!(
+                            "MERGE: all arguments must be objects, got: {}",
+                            type_name(other)
+                        )));
+                    }
+                }
+            }
+            Ok(Some(Value::Object(result)))
+        }
+        "DEEP_MERGE" | "MERGE_RECURSIVE" => {
+            let mut result = Value::Object(Map::new());
+            for doc in args {
+                match doc.borrow() {
+                    Value::Null => {}
+                    doc @ Value::Object(_) if result.as_object().is_some_and(Map::is_empty) => {
+                        result = doc.clone()
+                    }
+                    doc @ Value::Object(_) => deep_merge_into(&mut result, doc),
+                    _ => {
+                        return Err(DbError::ExecutionError(format!(
+                            "{name}: all arguments must be objects"
+                        )));
+                    }
+                }
+            }
+            Ok(Some(result))
+        }
+        "HAS" => {
+            if args.len() != 2 {
+                return Err(DbError::ExecutionError(
+                    "HAS requires 2 arguments: object, key".to_string(),
+                ));
+            }
+            // A dotted path or an array of segments, as GET and SET_PATH
+            // take; a value that is null is there (card #1135). A key that
+            // is itself dotted is found first, as before.
+            let parts =
+                match args[1].borrow() {
+                    Value::String(key) => {
+                        let direct = match args[0].borrow() {
+                            Value::Object(obj) => obj.contains_key(key.as_str()),
+                            Value::Array(arr) => arr.iter().any(|item| {
+                                item.as_object()
+                                    .is_some_and(|o| o.contains_key(key.as_str()))
+                            }),
+                            _ => false,
+                        };
+                        if direct || !key.contains('.') {
+                            return Ok(Some(Value::Bool(direct)));
+                        }
+                        path_parts(name, args[1].borrow())?
+                    }
+                    Value::Array(_) => path_parts(name, args[1].borrow())?,
+                    _ => return Err(DbError::ExecutionError(
+                        "HAS: second argument must be a key, a dotted path or an array of segments"
+                            .to_string(),
+                    )),
+                };
+            Ok(Some(Value::Bool(path_exists(args[0].borrow(), &parts))))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Evaluate misc functions
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     match name {
+        "GET" | "HAS" | "KEEP" | "UNSET" | "SET_PATH" | "UNSET_PATH" => object_call(name, args),
+        "MERGE" | "DEEP_MERGE" | "MERGE_RECURSIVE" => object_call(name, merge_inputs(name, args)?),
         "TYPEOF" | "TYPE_OF" | "TYPENAME" => {
             check_args(name, args, 1)?;
             let type_name = match &args[0] {
@@ -180,55 +354,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             }
             Ok(Some(Value::Array(values)))
         }
-        "KEEP" => {
-            if args.len() < 2 {
-                return Err(DbError::ExecutionError(
-                    "KEEP requires at least 2 arguments: object, key1, key2, ... or object, [keys]"
-                        .to_string(),
-                ));
-            }
-            let obj = match &args[0] {
-                Value::Null => return Ok(Some(Value::Null)),
-                Value::Object(obj) => obj,
-                _ => {
-                    return Err(DbError::ExecutionError(
-                        "KEEP: first argument must be an object".to_string(),
-                    ));
-                }
-            };
-            let mut result = Map::new();
-            for key in key_args("KEEP", &args[1..])? {
-                if let Some(v) = obj.get(key) {
-                    result.insert(key.to_string(), v.clone());
-                }
-            }
-            Ok(Some(Value::Object(result)))
-        }
-        "UNSET" => {
-            if args.len() < 2 {
-                return Err(DbError::ExecutionError(
-                    "UNSET requires at least 2 arguments: object, key1, key2, ... or object, [keys]"
-                        .to_string(),
-                ));
-            }
-            let obj = match &args[0] {
-                Value::Null => return Ok(Some(Value::Null)),
-                Value::Object(obj) => obj,
-                _ => {
-                    return Err(DbError::ExecutionError(
-                        "UNSET: first argument must be an object".to_string(),
-                    ));
-                }
-            };
-            let drop: std::collections::HashSet<&str> =
-                key_args("UNSET", &args[1..])?.into_iter().collect();
-            let result: Map<String, Value> = obj
-                .iter()
-                .filter(|(k, _)| !drop.contains(k.as_str()))
-                .map(|(k, v)| (k.clone(), v.clone()))
-                .collect();
-            Ok(Some(Value::Object(result)))
-        }
         "REDACT" => {
             if args.len() != 2 {
                 return Err(DbError::ExecutionError(
@@ -301,73 +426,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 other => other.clone(),
             }))
         }
-        "GET" => {
-            if args.len() < 2 || args.len() > 3 {
-                return Err(DbError::ExecutionError(
-                    "GET requires 2-3 arguments: object, path, [default]".to_string(),
-                ));
-            }
-            if args[0].is_null() {
-                return Ok(Some(args.get(2).cloned().unwrap_or(Value::Null)));
-            }
-            let path = args[1]
-                .as_str()
-                .ok_or_else(|| DbError::ExecutionError("GET: path must be a string".to_string()))?;
-            Ok(Some(lookup_path(&args[0], path).cloned().unwrap_or_else(
-                || args.get(2).cloned().unwrap_or(Value::Null),
-            )))
-        }
-        "SET_PATH" => {
-            check_args(name, args, 3)?;
-            let parts = path_parts(name, &args[1])?;
-            let mut root = args[0].clone();
-            set_path(&mut root, &parts, args[2].clone())?;
-            Ok(Some(root))
-        }
-        "UNSET_PATH" => {
-            check_args(name, args, 2)?;
-            let parts = path_parts(name, &args[1])?;
-            let mut root = args[0].clone();
-            unset_path(&mut root, &parts);
-            Ok(Some(root))
-        }
-        "MERGE" => {
-            let docs = merge_inputs(name, args)?;
-            let mut result = Map::new();
-            for doc in docs {
-                match doc {
-                    Value::Object(obj) => {
-                        for (key, value) in obj {
-                            result.insert(key.clone(), value.clone());
-                        }
-                    }
-                    Value::Null => {}
-                    other => {
-                        return Err(DbError::ExecutionError(format!(
-                            "MERGE: all arguments must be objects, got: {}",
-                            type_name(other)
-                        )));
-                    }
-                }
-            }
-            Ok(Some(Value::Object(result)))
-        }
-        "DEEP_MERGE" | "MERGE_RECURSIVE" => {
-            let docs = merge_inputs(name, args)?;
-            let mut result = Value::Object(Map::new());
-            for doc in docs {
-                match doc {
-                    Value::Null => {}
-                    Value::Object(_) => deep_merge_into(&mut result, doc),
-                    _ => {
-                        return Err(DbError::ExecutionError(format!(
-                            "{name}: all arguments must be objects"
-                        )));
-                    }
-                }
-            }
-            Ok(Some(result))
-        }
         "ENTRIES" => {
             check_args(name, args, 1)?;
             if args[0].is_null() {
@@ -406,39 +464,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 obj.insert(key.to_string(), val);
             }
             Ok(Some(Value::Object(obj)))
-        }
-        "HAS" => {
-            if args.len() != 2 {
-                return Err(DbError::ExecutionError(
-                    "HAS requires 2 arguments: object, key".to_string(),
-                ));
-            }
-            // A dotted path or an array of segments, as GET and SET_PATH
-            // take; a value that is null is there (card #1135). A key that
-            // is itself dotted is found first, as before.
-            let parts =
-                match &args[1] {
-                    Value::String(key) => {
-                        let direct = match &args[0] {
-                            Value::Object(obj) => obj.contains_key(key.as_str()),
-                            Value::Array(arr) => arr.iter().any(|item| {
-                                item.as_object()
-                                    .is_some_and(|o| o.contains_key(key.as_str()))
-                            }),
-                            _ => false,
-                        };
-                        if direct || !key.contains('.') {
-                            return Ok(Some(Value::Bool(direct)));
-                        }
-                        path_parts(name, &args[1])?
-                    }
-                    Value::Array(_) => path_parts(name, &args[1])?,
-                    _ => return Err(DbError::ExecutionError(
-                        "HAS: second argument must be a key, a dotted path or an array of segments"
-                            .to_string(),
-                    )),
-                };
-            Ok(Some(Value::Bool(path_exists(&args[0], &parts))))
         }
         "MATCHES" => {
             if args.len() < 2 || args.len() > 3 {
@@ -595,7 +620,10 @@ fn opt_flag(fname: &str, what: &str, v: Option<&Value>) -> DbResult<bool> {
 /// Attribute-name arguments: any mix of strings and arrays of strings, as
 /// in AQL's `KEEP(doc, "a", "b")` and `KEEP(doc, ["a", "b"])`. Anything else
 /// is an error, so a redaction can never silently drop nothing.
-fn key_args<'a>(fname: &str, args: &'a [Value]) -> DbResult<Vec<&'a str>> {
+fn key_args<'a, T: std::borrow::Borrow<Value>>(
+    fname: &str,
+    args: &'a [T],
+) -> DbResult<Vec<&'a str>> {
     let bad = || {
         DbError::ExecutionError(format!(
             "{fname}: attribute names must be strings or arrays of strings"
@@ -603,7 +631,7 @@ fn key_args<'a>(fname: &str, args: &'a [Value]) -> DbResult<Vec<&'a str>> {
     };
     let mut keys = Vec::new();
     for a in args {
-        match a {
+        match a.borrow() {
             Value::String(s) => keys.push(s.as_str()),
             Value::Array(items) => {
                 for it in items {
@@ -1225,7 +1253,7 @@ fn json_type_name(v: &Value) -> &'static str {
     }
 }
 
-fn check_args(name: &str, args: &[Value], expected: usize) -> DbResult<()> {
+fn check_args<T>(name: &str, args: &[T], expected: usize) -> DbResult<()> {
     if args.len() != expected {
         return Err(DbError::ExecutionError(format!(
             "{} requires {} argument(s)",
