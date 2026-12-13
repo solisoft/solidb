@@ -17,7 +17,7 @@ notes = '''
 - A trigram counts once however often it occurs: `SIMILARITY("aaaa", "aaaaaaaa")` is `1`.
 - Text of one or two characters is kept whole as its only "trigram", so two short strings score `1` when equal and `0` otherwise, and `SIMILARITY("ab", "abc")` is `0`.
 - Two strings with nothing left after the clean-up (empty, or punctuation only) score `1`; one of them against real text scores `0`.
-- Two strings of one or two characters that hold non-ASCII characters can score `1` whatever they hold: `SIMILARITY("éé", "àà")` and `SIMILARITY("日本", "中国")` are both `1`. It happens when the text is shorter than three characters but takes three bytes or more: such a string yields no trigram at all, and two empty sets count as equal.
+- Length is measured in Unicode characters. For example, `SIMILARITY("日本", "中国")` scores `0`.
 - The order of the arguments does not change the answer.
 - No index serves it: it is computed for every document that reaches it.
 '''
@@ -100,7 +100,7 @@ result = '''
 
 [[examples]]
 title = "Very short text is all or nothing"
-text = "Three-letter words have one trigram each, and two-letter words none. The last pair shows the edge described in the notes."
+text = "Short words contribute one whole gram, including accented text."
 query = '''
 RETURN [
   SIMILARITY("abc", "abd"),
@@ -110,5 +110,5 @@ RETURN [
 ]
 '''
 result = '''
-[0.0, 0.0, 1.0, 1.0]
+[0.0, 0.0, 1.0, 0.0]
 '''

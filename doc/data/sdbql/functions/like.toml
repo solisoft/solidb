@@ -21,7 +21,7 @@ notes = '''
 - There are no character classes: `[abc]` in a pattern is those five characters. For classes, alternatives or repetition, use [[REGEX_TEST]].
 - Ignoring case compares character by character: `"straße"` does not match `"STRASSE"`. Accents always count; pass both sides through [[UNACCENT]] to ignore them.
 - In a [[filter]], `LIKE(doc.field, "%term%")` reads a [trigram index](/docs/indexes) on the field when the pattern holds at least three literal characters in a row, with or without `caseInsensitive`. Without that index every document is read. The function form does not use a regular index for a prefix; `doc.field LIKE "abc%"` and [[STARTS_WITH]] do.
-- A pattern is compiled once and kept in a cache shared by all queries. A very long pattern, around a thousand characters, fails with `Regex pattern too long`.
+- Simple case-sensitive patterns such as `"A%"` can use a direct string comparison. Other patterns use a shared regular expression cache. Very long patterns can fail with `Regex pattern too long`.
 '''
 
 [[params]]

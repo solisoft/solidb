@@ -389,30 +389,57 @@ pub fn like_trigrams(pattern: &str) -> std::collections::BTreeSet<String> {
 /// Default n-gram size for fulltext indexing
 pub const NGRAM_SIZE: usize = 3;
 
-/// Generate n-grams from a string
-pub fn generate_ngrams(text: &str, n: usize) -> Vec<String> {
-    let normalized = normalize_text(text);
-    if normalized.len() < n {
-        return vec![normalized];
-    }
-
-    normalized
-        .chars()
-        .collect::<Vec<_>>()
-        .windows(n)
-        .map(|window| window.iter().collect())
-        .collect()
+/// UTF-8 windows with scalar boundaries. Even the empty normalized string
+/// and a string shorter than n each represent one whole gram.
+fn gram_slices(text: &str, n: usize) -> impl Iterator<Item = &str> {
+    let n = n.max(1);
+    let starts = text.char_indices().map(|(i, _)| i);
+    let mut ends = starts.clone().skip(n).chain(std::iter::once(text.len()));
+    let first = ends.next().unwrap();
+    std::iter::once(&text[..first]).chain(
+        starts
+            .skip(1)
+            .zip(ends)
+            .map(move |(start, end)| &text[start..end]),
+    )
 }
 
-/// Normalize text for indexing (lowercase, remove punctuation)
+/// Generate owned n-grams for callers that retain them.
+pub fn generate_ngrams(text: &str, n: usize) -> Vec<String> {
+    let normalized = normalize_text(text);
+    gram_slices(&normalized, n).map(str::to_owned).collect()
+}
+
+/// Jaccard score for SDBQL. Borrow windows from the two normalized strings
+/// so repeated grams require no allocation.
+pub fn text_ngram_similarity(a: &str, b: &str, n: usize) -> f64 {
+    let a = normalize_text(a);
+    let b = normalize_text(b);
+    if a == b {
+        return 1.0;
+    }
+    let left: HashSet<_> = gram_slices(&a, n).collect();
+    let right: HashSet<_> = gram_slices(&b, n).collect();
+    let common = left.intersection(&right).count();
+    common as f64 / (left.len() + right.len() - common) as f64
+}
+
+/// Lowercase the whole string first to preserve contextual Unicode casing.
 pub fn normalize_text(text: &str) -> String {
-    text.to_lowercase()
-        .chars()
-        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for c in text.to_lowercase().chars() {
+        if c.is_alphanumeric() {
+            if space {
+                out.push(' ');
+            }
+            space = false;
+            out.push(c);
+        } else if c.is_whitespace() {
+            space = !out.is_empty();
+        }
+    }
+    out
 }
 
 /// Tokenize text into words
@@ -581,7 +608,7 @@ pub fn ngram_similarity(ngrams1: &[String], ngrams2: &[String]) -> f64 {
     let set2: HashSet<_> = ngrams2.iter().collect();
 
     let intersection = set1.intersection(&set2).count();
-    let union = set1.union(&set2).count();
+    let union = set1.len() + set2.len() - intersection;
 
     intersection as f64 / union as f64
 }
@@ -960,6 +987,40 @@ mod tests {
         assert!(
             !Index::new("s".into(), vec!["a".into()], IndexType::Hash, false).holds(&[Value::Null])
         );
+    }
+
+    #[test]
+    fn short_grams_use_characters_and_jaccard_matches_owned_sets() {
+        assert_eq!(generate_ngrams("éé", 3), ["éé"]);
+        assert_eq!(generate_ngrams("猫", 3), ["猫"]);
+        assert_eq!(generate_ngrams("𐐨a猫猫", 2), ["𐐨a", "a猫", "猫猫"]);
+        assert_eq!(normalize_text("  ΟΣ!  -É.é\t 雪  "), "ος éé 雪");
+        let inputs = [
+            "", "  ", "a", "b", "猫", "狗", "éé", "àà", "ééé", "a a", "aaaaa", "ÉÉ!  a", "a猫b狗",
+        ];
+        for n in 1..=16 {
+            for a in inputs {
+                for b in inputs {
+                    let owned = |s: &str| {
+                        let s = normalize_text(s);
+                        let chars: Vec<_> = s.chars().collect();
+                        if chars.len() < n {
+                            vec![s]
+                        } else {
+                            chars
+                                .windows(n)
+                                .map(|w| w.iter().collect::<String>())
+                                .collect()
+                        }
+                    };
+                    assert_eq!(
+                        text_ngram_similarity(a, b, n),
+                        ngram_similarity(&owned(a), &owned(b)),
+                        "{a:?} {b:?} {n}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

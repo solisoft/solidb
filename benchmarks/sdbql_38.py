@@ -1,6 +1,6 @@
 """Compare local SoliDB binaries or equivalent list queries.
 
-python3 benchmarks/sdbql_38.py [--lambdas] BEFORE AFTER
+python3 benchmarks/sdbql_38.py [--lambdas | --strings] BEFORE AFTER
 python3 benchmarks/sdbql_38.py --lists BINARY
 python3 benchmarks/sdbql_38.py --scale BINARY
 python3 benchmarks/sdbql_38.py --latest BINARY
@@ -217,6 +217,33 @@ def levenshtein(sql, post, measure):
             print(f"{name:9} {rows:6} rows, {predicate:30} {elapsed:9.3f} ms", flush=True)
 
 
+def strings(sql, post, measure):
+    rng = random.Random(44)
+    expressions = ["w.s", "LIKE(w.s,'A%')", "FIND_FIRST(w.s,'a')", "FIND_LAST(w.s,'a')",
+                   "ENCODE_URI(w.s)", "CAMEL_CASE(w.s)", "KEBAB_CASE(w.s)", "SNAKE_CASE(w.s)",
+                   "JARO_WINKLER(w.s,@q)", "SIMILARITY(w.s,@q)", "NGRAM_MATCH(w.s,@q,0.7,3)",
+                   "NGRAM_SIMILARITY(w.s,@q,3)", "NGRAM_POSITIONAL_SIMILARITY(w.s,@q,3)"]
+    for size in (32, 128):
+        for label, letters in [("ASCII", string.ascii_lowercase), ("Unicode", "abcéœûßδ水🤔áëşá")]:
+            collection = f"{label}{size}"
+            post("/bench/collection", name=collection)
+
+            def word():
+                return "".join("A" + "".join(rng.choices(letters, k=6)) + " " for _ in range(size // 8))
+
+            docs = [{"s": word(), "n": i + 10} for i in range(1000)]
+            target = word()
+            if sql(f"FOR item IN @docs INSERT item INTO {collection}", docs=docs)["inserted"] != len(docs):
+                raise ValueError("Incomplete string fixture")
+            for expr in expressions:
+                binds = {"q": target} if "@q" in expr else {}
+                sql(f"FOR w IN {collection} LIMIT 1 RETURN {expr}", **binds)
+                query = f"FOR w IN {collection} FILTER {expr} != null COLLECT WITH COUNT INTO cnt RETURN cnt"
+                result, _ = measure(f"{collection} {expr.split('(')[0]}", query, **binds)
+                if result != [len(docs)]:
+                    raise ValueError(f"{expr} skipped rows")
+
+
 def suite(binary, directory, results, mode):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -265,6 +292,9 @@ def suite(binary, directory, results, mode):
         else:
             raise TimeoutError("Server did not start")
         post("", name="bench")
+        if mode == "--strings":
+            strings(sql, post, measure)
+            return times
         if mode == "--levenshtein":
             return levenshtein(sql, post, measure)
         if mode == "--counts":
@@ -334,7 +364,7 @@ def suite(binary, directory, results, mode):
 
 if __name__ == "__main__":
     single = ("--levenshtein", "--counts", "--lists", "--scale", "--latest", "--pages")
-    mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas") else None
+    mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas", "--strings") else None
     if mode in single:
         with tempfile.TemporaryDirectory() as tmp:
             suite(sys.argv[2], tmp, {}, mode)

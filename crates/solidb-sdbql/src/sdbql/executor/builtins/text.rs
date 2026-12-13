@@ -19,27 +19,8 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             None => Value::Null,
         },
         "JARO_WINKLER" => jaro_winkler(args)?,
-        "SNAKE_CASE" | "KEBAB_CASE" => match one_text(name, args)? {
-            Some(text) => {
-                Value::String(words(text).join(if name == "SNAKE_CASE" { "_" } else { "-" }))
-            }
-            None => Value::Null,
-        },
-        "CAMEL_CASE" => match one_text(name, args)? {
-            Some(text) => {
-                let mut out = String::with_capacity(text.len());
-                for (i, word) in words(text).iter().enumerate() {
-                    let mut chars = word.chars();
-                    match chars.next() {
-                        Some(first) if i > 0 => {
-                            out.extend(first.to_uppercase());
-                            out.push_str(chars.as_str());
-                        }
-                        _ => out.push_str(word),
-                    }
-                }
-                Value::String(out)
-            }
+        "SNAKE_CASE" | "KEBAB_CASE" | "CAMEL_CASE" => match one_text(name, args)? {
+            Some(text) => Value::String(identifier_case(text, name)),
             None => Value::Null,
         },
         "FORMAT" => format(args)?,
@@ -569,14 +550,35 @@ fn jaro(a: &[char], b: &[char]) -> f64 {
     }
     // Two characters match when equal and no further apart than this.
     let reach = (a.len().max(b.len()) / 2).saturating_sub(1);
+    // Lower bounds increase monotonically. For each character keep the
+    // earliest unused position, skipping positions that left the window.
+    let mut latin = [b.len(); 256];
+    let mut other = std::collections::HashMap::new();
+    let mut next = vec![b.len(); b.len()];
+    for (j, &c) in b.iter().enumerate().rev() {
+        let head = match latin.get_mut(c as usize) {
+            Some(head) => head,
+            None => other.entry(c).or_insert(b.len()),
+        };
+        next[j] = std::mem::replace(head, j);
+    }
     let mut taken = vec![false; b.len()];
-    let mut matched = Vec::with_capacity(a.len());
-    for (i, c) in a.iter().enumerate() {
+    let mut matched = Vec::with_capacity(a.len().min(b.len()));
+    for (i, &c) in a.iter().enumerate() {
+        let Some(head) = latin.get_mut(c as usize).or_else(|| other.get_mut(&c)) else {
+            continue;
+        };
         let lo = i.saturating_sub(reach);
-        let hi = (i + reach + 1).min(b.len());
-        if let Some(j) = (lo..hi).find(|j| !taken[*j] && b[*j] == *c) {
-            taken[j] = true;
-            matched.push(*c);
+        if lo >= b.len() {
+            break;
+        }
+        while *head < lo {
+            *head = next[*head];
+        }
+        if *head < (i + reach + 1).min(b.len()) {
+            taken[*head] = true;
+            matched.push(c);
+            *head = next[*head];
         }
     }
     if matched.is_empty() {
@@ -646,31 +648,37 @@ fn jaro_winkler(args: &[Value]) -> DbResult<Value> {
 /// is neither a letter nor a digit, before a capital that follows a small
 /// letter or a digit (`fooBar`, `sha256Hash`), and before the last capital
 /// of a run that a small letter follows (`HTTPServer` is `http`, `server`).
-fn words(text: &str) -> Vec<String> {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = Vec::new();
-    let mut word = String::new();
-    for (i, c) in chars.iter().enumerate() {
+fn identifier_case(text: &str, name: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut previous: Option<char> = None;
+    while let Some(c) = chars.next() {
         if !c.is_alphanumeric() {
-            if !word.is_empty() {
-                out.push(std::mem::take(&mut word));
-            }
+            previous = None;
             continue;
         }
-        if c.is_uppercase() && !word.is_empty() {
-            let before = chars[i - 1];
-            let small_after = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
-            if before.is_lowercase()
-                || before.is_numeric()
-                || (before.is_uppercase() && small_after)
-            {
-                out.push(std::mem::take(&mut word));
+        let boundary = previous.is_none_or(|before| {
+            c.is_uppercase()
+                && (before.is_lowercase()
+                    || before.is_numeric()
+                    || (before.is_uppercase() && chars.peek().is_some_and(|c| c.is_lowercase())))
+        });
+        let mut lower = c.to_lowercase();
+        if boundary && !out.is_empty() {
+            match name {
+                "SNAKE_CASE" => out.push('_'),
+                "KEBAB_CASE" => out.push('-'),
+                // The old two-pass form capitalized only the first scalar
+                // of the lowercase word, even if a mapping expands.
+                _ => {
+                    if let Some(first) = lower.next() {
+                        out.extend(first.to_uppercase())
+                    }
+                }
             }
         }
-        word.extend(c.to_lowercase());
-    }
-    if !word.is_empty() {
-        out.push(word);
+        out.extend(lower);
+        previous = Some(c);
     }
     out
 }
@@ -1641,6 +1649,72 @@ mod tests {
         call("JARO_WINKLER", &[json!(a), json!(b)])
             .as_f64()
             .unwrap()
+    }
+
+    #[test]
+    fn jaro_matches_greedy_window_search() {
+        fn reference(a: &[char], b: &[char]) -> f64 {
+            if a.is_empty() && b.is_empty() {
+                return 1.0;
+            }
+            if a.is_empty() || b.is_empty() {
+                return 0.0;
+            }
+            // Two characters match when equal and no further apart than this.
+            let reach = (a.len().max(b.len()) / 2).saturating_sub(1);
+            let mut taken = vec![false; b.len()];
+            let mut matched = Vec::with_capacity(a.len());
+            for (i, c) in a.iter().enumerate() {
+                let lo = i.saturating_sub(reach);
+                let hi = (i + reach + 1).min(b.len());
+                if let Some(j) = (lo..hi).find(|j| !taken[*j] && b[*j] == *c) {
+                    taken[j] = true;
+                    matched.push(*c);
+                }
+            }
+            if matched.is_empty() {
+                return 0.0;
+            }
+            let others = b.iter().zip(&taken).filter(|(_, t)| **t).map(|(c, _)| *c);
+            let swapped = matched
+                .iter()
+                .zip(others)
+                .filter(|(x, y)| **x != *y)
+                .count()
+                / 2;
+            let m = matched.len() as f64;
+            (m / a.len() as f64 + m / b.len() as f64 + (m - swapped as f64) / m) / 3.0
+        }
+
+        let mut seed = 777_u32;
+        let mut word = |n| {
+            (0..n)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    ['a', 'a', 'é', '猫', '🍐', 'b', 'a', 'c'][(seed >> 29) as usize]
+                })
+                .collect::<Vec<_>>()
+        };
+        for n in 0..96 {
+            for m in [0, 1, 7, n, 127] {
+                let (a, b) = (word(n), word(m));
+                assert_eq!(jaro(&a, &b), reference(&a, &b));
+                assert_eq!(jaro(&b, &a), reference(&b, &a));
+            }
+        }
+    }
+
+    #[test]
+    fn identifier_expanding_case_and_acronyms() {
+        assert_eq!(
+            identifier_case("HTMLParser_İx-ßa", "CAMEL_CASE"),
+            "htmlParserI\u{307}xSSa"
+        );
+        assert_eq!(
+            identifier_case("HTTPServer2ID", "SNAKE_CASE"),
+            "http_server2_id"
+        );
+        assert_eq!(identifier_case("  ab_猫--Τι ", "KEBAB_CASE"), "ab-猫-τι");
     }
 
     #[test]

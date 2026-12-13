@@ -820,8 +820,7 @@ impl<'a> QueryExecutor<'a> {
                             ))
                         })?,
                 } as usize;
-                use crate::storage::{generate_ngrams, ngram_similarity};
-                let sim = ngram_similarity(&generate_ngrams(a, n), &generate_ngrams(b, n));
+                let sim = crate::storage::text_ngram_similarity(a, b, n);
                 if !is_match {
                     return Ok(Value::Number(number_from_f64(sim)));
                 }
@@ -903,11 +902,8 @@ impl<'a> QueryExecutor<'a> {
                     )
                 })?;
 
-                use crate::storage::{generate_ngrams, ngram_similarity, NGRAM_SIZE};
-                let ngrams_a = generate_ngrams(s1, NGRAM_SIZE);
-                let ngrams_b = generate_ngrams(s2, NGRAM_SIZE);
-                let similarity = ngram_similarity(&ngrams_a, &ngrams_b);
-
+                let similarity =
+                    crate::storage::text_ngram_similarity(s1, s2, crate::storage::NGRAM_SIZE);
                 Ok(Value::Number(
                     serde_json::Number::from_f64(similarity)
                         .unwrap_or_else(|| serde_json::Number::from(0)),

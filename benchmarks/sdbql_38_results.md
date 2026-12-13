@@ -133,3 +133,36 @@ documents. Equal lengths rule out rejection by length alone. Most pairs
 differ early, which favours the threshold test. In the last case every
 Unicode pair differs at both ends by exactly two substitutions, so every
 row matches. The benchmark checks each result count. No index is involved.
+
+## String functions after 3.8.0
+
+13 December 2026. Run `python3 benchmarks/sdbql_38.py --strings BEFORE AFTER`.
+The baseline is `e7c223e1`. Both binaries use the optimized CI profile.
+Each cell gives server milliseconds before and after for 1,000 documents.
+The query counts non-null results with the result cache off. The control
+reads the string field alone. The count checks that all rows participated.
+Separate unit tests compare scores with scalar implementations.
+
+Four runs per binary alternate order. Each run uses a fresh database and
+reports the median of nine samples after one warm-up. The table gives the
+median across runs. Inputs use seed 44 and blocks of eight characters
+starting with A and ending with a space. LIKE tests the matching prefix
+`A%`. Search uses lowercase `a` without bounds. Scores compare against a
+separate generated target with gram size 3 where applicable. Small changes
+on sub-millisecond queries can be timing noise.
+
+| Function | ASCII 32 | Unicode 32 | ASCII 128 | Unicode 128 |
+|---|---:|---:|---:|---:|
+| Control | 0.106 → 0.110 (0.96x) | 0.212 → 0.210 (1.01x) | 0.118 → 0.112 (1.05x) | 0.507 → 0.492 (1.03x) |
+| LIKE | 0.584 → 0.536 (1.09x) | 0.745 → 0.640 (1.16x) | 0.735 → 0.526 (1.40x) | 1.629 → 1.110 (1.47x) |
+| FIND_FIRST | 0.563 → 0.532 (1.06x) | 0.780 → 0.688 (1.13x) | 0.675 → 0.537 (1.26x) | 1.497 → 1.290 (1.16x) |
+| FIND_LAST | 0.546 → 0.527 (1.04x) | 0.776 → 0.674 (1.15x) | 0.688 → 0.546 (1.26x) | 1.675 → 1.160 (1.44x) |
+| ENCODE_URI | 0.509 → 0.477 (1.07x) | 1.517 → 0.810 (1.87x) | 0.827 → 0.648 (1.28x) | 4.288 → 2.140 (2.00x) |
+| CAMEL_CASE | 0.956 → 0.814 (1.17x) | 1.964 → 1.359 (1.44x) | 2.739 → 2.430 (1.13x) | 6.009 → 4.542 (1.32x) |
+| KEBAB_CASE | 0.937 → 0.743 (1.26x) | 1.782 → 1.281 (1.39x) | 2.378 → 2.105 (1.13x) | 5.611 → 4.073 (1.38x) |
+| SNAKE_CASE | 0.895 → 0.742 (1.21x) | 2.043 → 1.274 (1.60x) | 2.321 → 1.983 (1.17x) | 5.511 → 4.202 (1.31x) |
+| JARO_WINKLER | 1.964 → 1.365 (1.44x) | 2.436 → 1.585 (1.54x) | 11.039 → 2.180 (5.06x) | 10.558 → 3.625 (2.91x) |
+| SIMILARITY | 4.142 → 3.479 (1.19x) | 6.175 → 4.317 (1.43x) | 14.107 → 10.509 (1.34x) | 21.712 → 15.305 (1.42x) |
+| NGRAM_MATCH | 4.216 → 3.632 (1.16x) | 6.253 → 4.448 (1.41x) | 14.414 → 10.519 (1.37x) | 21.726 → 15.660 (1.39x) |
+| NGRAM_SIMILARITY | 4.329 → 2.493 (1.74x) | 4.412 → 2.700 (1.63x) | 64.299 → 6.991 (9.20x) | 64.533 → 8.243 (7.83x) |
+| NGRAM_POSITIONAL_SIMILARITY | 6.029 → 3.795 (1.59x) | 6.308 → 4.074 (1.55x) | 87.282 → 43.468 (2.01x) | 88.210 → 44.367 (1.99x) |

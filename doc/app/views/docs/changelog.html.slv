@@ -17,6 +17,8 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p><a href="/docs/sdbql/functions/similarity">SIMILARITY</a> and <a href="/docs/sdbql/functions/ngram_match">NGRAM_MATCH</a> now count Unicode characters when the normalized text is shorter than one n-gram. Different short strings such as <code>猫</code> and <code>狗</code> now score zero. Both functions reuse slices of the normalized text.</p>
+    <p><a href="/docs/sdbql/functions/ngram_similarity">NGRAM_SIMILARITY</a> compares up to 64 positions per word. <a href="/docs/sdbql/functions/ngram_positional_similarity">NGRAM_POSITIONAL_SIMILARITY</a> reuses matches across overlapping windows. <a href="/docs/sdbql/functions/jaro_winkler">JARO_WINKLER</a> indexes character positions. Simple <a href="/docs/sdbql/functions/like">LIKE</a> patterns, unbounded searches with <a href="/docs/sdbql/functions/find_first">FIND_FIRST</a> and <a href="/docs/sdbql/functions/find_last">FIND_LAST</a>, <a href="/docs/sdbql/functions/encode_uri">ENCODE_URI</a> and identifier case conversions also avoid repeated work.</p>
     <p><a href="/docs/sdbql/functions/levenshtein">LEVENSHTEIN</a> compares 64 characters per block.
       <a href="/docs/sdbql/functions/levenshtein_match">LEVENSHTEIN_MATCH</a>,
       <a href="/docs/sdbql/functions/fuzzy_match">FUZZY_MATCH</a>, <code>~=</code> and fuzzy full-text checks can stop early for small edit thresholds.</p>

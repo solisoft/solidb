@@ -313,6 +313,7 @@ fn evaluate_functions_answer_their_contract() {
         ("RETURN IN_RANGE(1, 2)", err("IN_RANGE requires 3-5 arguments")),
         ("RETURN IN_RANGE(5, 1, 10, 'yes')", err("includeLow / includeHigh must be booleans")),
         ("RETURN [IN_RANGE(5, 1, 10), IN_RANGE(1, 1, 10, false), IN_RANGE(10, 1, 10, true, false), IN_RANGE(10, 1, 10, null, null), IN_RANGE('b', 'a', 'c')]", ok(json!([true, false, false, true, true]))),
+        ("RETURN [SIMILARITY('猫','狗'), NGRAM_MATCH('猫','狗',0.7,3), SIMILARITY('éé','àà'), NGRAM_MATCH('éé','ÉÉ')]", ok(json!([0.0,false,0.0,true]))),
         // SIMILARITY, FUZZY_MATCH
         ("RETURN SIMILARITY('a')", err("SIMILARITY requires 2 arguments")),
         ("RETURN SIMILARITY(1, 'a')", err("SIMILARITY: first argument must be a string")),

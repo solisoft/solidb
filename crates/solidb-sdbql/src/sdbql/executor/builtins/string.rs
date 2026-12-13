@@ -168,6 +168,14 @@ fn nth_char_byte(s: &str, n: usize) -> usize {
 /// window `[start, end]` (both inclusive, AQL), or -1. Negative bounds count
 /// from the end of the string (a SoliDB extension).
 fn find_in(hay: &str, needle: &str, start: Option<i64>, end: Option<i64>, last: bool) -> i64 {
+    if start.is_none() && end.is_none() {
+        let found = if last {
+            hay.rfind(needle)
+        } else {
+            hay.find(needle)
+        };
+        return found.map_or(-1, |byte| char_index_at_byte(hay, byte) as i64);
+    }
     let n = hay.chars().count() as i64;
     let resolve = |v: i64| if v < 0 { (n + v).max(0) } else { v };
     let s = start.map(resolve).unwrap_or(0);
@@ -439,8 +447,10 @@ fn encode_uri_component(s: &str) -> String {
                 out.push(b as char);
             }
             _ => {
-                use std::fmt::Write;
-                let _ = write!(out, "%{:02X}", b);
+                const HEX: &[u8; 16] = b"0123456789ABCDEF";
+                out.push('%');
+                out.push(HEX[(b >> 4) as usize] as char);
+                out.push(HEX[(b & 15) as usize] as char);
             }
         }
     }
@@ -535,52 +545,97 @@ fn ipv4_from_number(v: &Value) -> Option<String> {
 /// share of equal positions and divides by the larger n-gram count. A string
 /// shorter than `n` is a single n-gram.
 pub fn ngram_similarity(input: &str, target: &str, n: usize, positional: bool) -> f64 {
-    fn grams(s: &[char], n: usize) -> Vec<&[char]> {
-        if s.is_empty() {
-            Vec::new()
-        } else if s.len() < n {
-            vec![s]
-        } else {
-            s.windows(n).collect()
-        }
+    if input == target {
+        return 1.0;
+    }
+    if input.is_empty()
+        || target.is_empty()
+        || [input, target]
+            .iter()
+            .any(|s| s.chars().nth(MAX_NGRAM_INPUT_CHARS).is_some())
+    {
+        return 0.0;
     }
     let a: Vec<char> = input.chars().collect();
     let b: Vec<char> = target.chars().collect();
-    if a.len() > MAX_NGRAM_INPUT_CHARS || b.len() > MAX_NGRAM_INPUT_CHARS {
-        return if a == b { 1.0 } else { 0.0 };
-    }
-    let ga = grams(&a, n);
-    let gb = grams(&b, n);
-    if ga.is_empty() || gb.is_empty() {
-        return if ga.is_empty() && gb.is_empty() {
-            1.0
-        } else {
-            0.0
-        };
-    }
-    let mut prev = vec![0.0f64; gb.len() + 1];
-    let mut cur = vec![0.0f64; gb.len() + 1];
-    for x in &ga {
-        cur[0] = 0.0;
-        for (j, y) in gb.iter().enumerate() {
-            let score = if positional {
-                let same = x.iter().zip(y.iter()).filter(|(p, q)| p == q).count();
-                same as f64 / x.len().max(y.len()) as f64
-            } else if x == y {
-                1.0
-            } else {
-                0.0
-            };
-            cur[j + 1] = prev[j + 1].max(cur[j]).max(prev[j] + score);
-        }
-        std::mem::swap(&mut prev, &mut cur);
-    }
-    let denom = if positional {
-        ga.len().max(gb.len())
+    let n = n.max(1);
+    let rows = a.len().saturating_sub(n) + 1;
+    let cols = b.len().saturating_sub(n) + 1;
+    let denom = if positional { rows.max(cols) } else { cols };
+    let score = if positional && n > 1 {
+        positional_lcs(&a, &b, n)
+    } else if n > a.len().min(b.len()) {
+        // An undersized gram cannot match a full one. Equality was handled above.
+        0.0
     } else {
-        gb.len()
+        gram_lcs(&a, &b, n) as f64
     };
-    prev[gb.len()] / denom as f64
+    score / denom as f64
+}
+
+/// Bit-parallel LCS. Each set bit in the row marks a column where the
+/// running score increases. Subtraction moves these increments to the
+/// earliest possible matching column. Carries cross 64-bit boundaries.
+fn gram_lcs(a: &[char], b: &[char], n: usize) -> usize {
+    let (a, b) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+    let width = (b.len() - n + 1).div_ceil(64);
+    // One contiguous mask per distinct gram, at most 4096 * 64 words.
+    let mut offsets = std::collections::HashMap::with_capacity(b.len() - n + 1);
+    let mut masks = Vec::new();
+    for (j, gram) in b.windows(n).enumerate() {
+        let offset = *offsets.entry(gram).or_insert_with(|| {
+            let offset = masks.len();
+            masks.resize(offset + width, 0u64);
+            offset
+        });
+        masks[offset + j / 64] |= 1u64 << (j % 64);
+    }
+    let mut row = vec![0u64; width];
+    for gram in a.windows(n) {
+        let Some(&offset) = offsets.get(gram) else {
+            continue;
+        };
+        let mut shift = 1;
+        let mut borrow = false;
+        for (word, mask) in row.iter_mut().zip(&masks[offset..offset + width]) {
+            let matches = *word | mask;
+            let shifted = (*word << 1) | shift;
+            shift = *word >> 63;
+            let (diff, underflow) = matches.overflowing_sub(shifted);
+            let (diff, carry) = diff.overflowing_sub(u64::from(borrow));
+            borrow = underflow || carry;
+            *word = matches & !diff;
+        }
+    }
+    row.iter().map(|w| w.count_ones() as usize).sum()
+}
+
+/// Consecutive pairs of windows along a diagonal differ by just the
+/// departing and arriving characters. Reuse their match count and keep
+/// the original floating-point recurrence (including its rounding).
+fn positional_lcs(a: &[char], b: &[char], n: usize) -> f64 {
+    let (na, nb) = (n.min(a.len()), n.min(b.len()));
+    let cols = b.len() - nb + 1;
+    let scores: Vec<_> = (0..=na.min(nb))
+        .map(|k| k as f64 / na.max(nb) as f64)
+        .collect();
+    let mut row = vec![0.0_f64; cols];
+    let mut counts = vec![0usize; cols];
+    for (i, x) in a.windows(na).enumerate() {
+        let (mut diagonal, mut left, mut previous) = (0.0_f64, 0.0_f64, 0usize);
+        for (j, y) in b.windows(nb).enumerate() {
+            let same = if i == 0 || j == 0 {
+                x.iter().zip(y).filter(|(p, q)| p == q).count()
+            } else {
+                // Both sides have at least two windows, hence na == nb == n.
+                previous - usize::from(a[i - 1] == b[j - 1]) + usize::from(x[n - 1] == y[n - 1])
+            };
+            previous = std::mem::replace(&mut counts[j], same);
+            left = left.max(row[j]).max(diagonal + scores[same]);
+            diagonal = std::mem::replace(&mut row[j], left);
+        }
+    }
+    row[cols - 1]
 }
 
 /// Append `v` to a separator-joined string, skipping nulls (AQL
@@ -942,6 +997,13 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let text = text_of(&args[0]);
             let pattern = require_str(name, args, 1)?;
             let case_insensitive = args.get(2).and_then(Value::as_bool).unwrap_or(false);
+            // Reuse the operator's literal plans. Each pattern byte expands
+            // to at most two regex bytes plus the anchors and flags. Pass
+            // longer patterns through the original size check unchanged.
+            if !case_insensitive && pattern.len() <= 500 {
+                return super::super::helpers::like_match(&text, pattern)
+                    .map(|v| Some(Value::Bool(v)));
+            }
             let re = cached_regex_with(pattern, case_insensitive, RegexKind::Like)?;
             Ok(Some(Value::Bool(re.is_match(&text))))
         }
@@ -2355,6 +2417,81 @@ mod tests {
         assert_eq!(call("IPV4_FROM_NUMBER", &[json!(-1)]), Value::Null);
         assert_eq!(parse_ipv4("10.0.0"), None);
         assert_eq!(parse_ipv4("10.0.0.1.2"), None);
+    }
+
+    #[test]
+    fn gram_scores_match_scalar_recurrence() {
+        // Independent, full comparison of each window pair. Exercise
+        // repeated grams and borrows across multiple machine words.
+        fn scalar(a: &[char], b: &[char], n: usize, pos: bool) -> f64 {
+            let cols = b.len().saturating_sub(n) + 1;
+            let rows = a.len().saturating_sub(n) + 1;
+            let mut prev = vec![0.0_f64; cols + 1];
+            for x in a.windows(n.min(a.len())) {
+                let mut row = vec![0.0_f64; cols + 1];
+                for (j, y) in b.windows(n.min(b.len())).enumerate() {
+                    let weight = if pos {
+                        x.iter().zip(y).filter(|(l, r)| l == r).count() as f64
+                            / x.len().max(y.len()) as f64
+                    } else {
+                        f64::from(x == y)
+                    };
+                    row[j + 1] = prev[j + 1].max(row[j]).max(prev[j] + weight);
+                }
+                prev = row;
+            }
+            prev[cols] / (if pos { rows.max(cols) } else { cols }) as f64
+        }
+        let mut seed = 139_u32;
+        let mut word = |len| {
+            (0..len)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    ['a', 'b', 'é', '猫'][(seed >> 30) as usize]
+                })
+                .collect::<String>()
+        };
+        for len in [1, 3, 7, 63, 64, 65, 66, 127, 128, 129, 193] {
+            let a = word(len);
+            for b in [word(len + 2), word(2), format!("a{a}b"), "a".repeat(len)] {
+                for (x, y) in [(&a, &b), (&b, &a)] {
+                    let left: Vec<_> = x.chars().collect();
+                    let right: Vec<_> = y.chars().collect();
+                    for n in [1, 2, 3, 7, 16, 128, usize::MAX] {
+                        for pos in [false, true] {
+                            assert_eq!(
+                                ngram_similarity(x, y, n, pos),
+                                scalar(&left, &right, n, pos),
+                                "{len} {n} {pos}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        for pos in [false, true] {
+            assert_eq!(ngram_similarity("", "", 3, pos), 1.0);
+            assert_eq!(ngram_similarity(&"a".repeat(4097), "a", 1, pos), 0.0);
+        }
+    }
+
+    #[test]
+    fn direct_text_paths_preserve_unicode_and_limits() {
+        for text in ["", "a界b", "abc", "A\nB", "猫"] {
+            for pattern in ["", "%", "a%", "%b", "%界%", "_", "a%b", r"\%", "%%a%%"] {
+                let expected = safe_regex(&like_to_regex(pattern, false))
+                    .unwrap()
+                    .is_match(text);
+                assert_eq!(
+                    evaluate("LIKE", &[json!(text), json!(pattern)]).unwrap(),
+                    Some(json!(expected))
+                );
+            }
+        }
+        assert!(evaluate("LIKE", &[json!("x"), json!("a".repeat(1025))]).is_err());
+        assert_eq!(find_in("é猫a猫", "猫", None, None, true), 3);
+        assert_eq!(find_in("é猫", "", None, None, true), 2);
+        assert_eq!(encode_uri_component("é /🍐"), "%C3%A9%20%2F%F0%9F%8D%90");
     }
 
     #[test]

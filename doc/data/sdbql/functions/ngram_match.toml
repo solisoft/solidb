@@ -18,7 +18,7 @@ notes = '''
 - `threshold` must be a number from 0 to 1; `null` means the default `0.7`. Anything else, such as `70` or `"0.5"`, fails with `NGRAM_MATCH: threshold must be a number between 0 and 1`. A threshold of `0` matches any two strings.
 - `ngramSize` must be a whole number from 1 to 16; `null` means the default `3`. Anything else fails with `NGRAM_MATCH: ngramSize must be an integer between 1 and 16`.
 - To set `ngramSize` and keep the default threshold, pass `null` third: `NGRAM_MATCH(a, b, null, 2)`.
-- Text shorter than `ngramSize` is kept whole as its only n-gram, so two short strings match only when they are equal after the clean-up. Short non-ASCII text is the exception described for [[SIMILARITY]]: `NGRAM_MATCH("éé", "àà")` is `true`.
+- Text shorter than `ngramSize` contributes one whole n-gram. At a positive threshold, two such strings match only when equal after normalization. For example, `NGRAM_MATCH("éé", "àà")` is `false`.
 - Written directly in a [[filter]], those errors are not reported: every row is dropped and the query returns nothing. Run the call in a `RETURN` to see the message.
 - In AQL the fourth argument of `NGRAM_MATCH` names an analyzer. Here it is the size of the n-grams.
 - No index serves it: the test runs on every document that reaches it.

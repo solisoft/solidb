@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- [SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/similarity) and [NGRAM_MATCH](https://solidb.solisoft.net/docs/sdbql/functions/ngram_match) now count Unicode characters when the normalized text is shorter than one n-gram. Different short strings such as `猫` and `狗` now score zero. Both functions reuse slices of the normalized text.
+
+- [NGRAM_SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/ngram_similarity) compares up to 64 positions per word. [NGRAM_POSITIONAL_SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/ngram_positional_similarity) reuses matches across overlapping windows. [JARO_WINKLER](https://solidb.solisoft.net/docs/sdbql/functions/jaro_winkler) indexes character positions. Simple [LIKE](https://solidb.solisoft.net/docs/sdbql/functions/like) patterns, unbounded searches with [FIND_FIRST](https://solidb.solisoft.net/docs/sdbql/functions/find_first) and [FIND_LAST](https://solidb.solisoft.net/docs/sdbql/functions/find_last), [ENCODE_URI](https://solidb.solisoft.net/docs/sdbql/functions/encode_uri) and identifier case conversions also avoid repeated work.
+
 - [LEVENSHTEIN](https://solidb.solisoft.net/docs/sdbql/functions/levenshtein) compares 64 characters per block. [LEVENSHTEIN_MATCH](https://solidb.solisoft.net/docs/sdbql/functions/levenshtein_match), [FUZZY_MATCH](https://solidb.solisoft.net/docs/sdbql/functions/fuzzy_match), `~=` and fuzzy full-text checks can stop early for small edit thresholds.
 
 - The documentation site and admin console now select Soli 3.5.0 per project, including on hosts with an older launcher that supports exact versions.
