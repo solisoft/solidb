@@ -166,3 +166,49 @@ on sub-millisecond queries can be timing noise.
 | NGRAM_MATCH | 4.216 → 3.632 (1.16x) | 6.253 → 4.448 (1.41x) | 14.414 → 10.519 (1.37x) | 21.726 → 15.660 (1.39x) |
 | NGRAM_SIMILARITY | 4.329 → 2.493 (1.74x) | 4.412 → 2.700 (1.63x) | 64.299 → 6.991 (9.20x) | 64.533 → 8.243 (7.83x) |
 | NGRAM_POSITIONAL_SIMILARITY | 6.029 → 3.795 (1.59x) | 6.308 → 4.074 (1.55x) | 87.282 → 43.468 (2.01x) | 88.210 → 44.367 (1.99x) |
+
+## Non-string functions after 3.8.0
+
+13 December 2026. Compare the code at `f2dff778` and `00ff9aa6` with
+`python3 benchmarks/sdbql_38.py --functions BEFORE AFTER > results.csv`.
+Both local binaries use the optimized CI profile. Each of the 221 cases
+reports the median of four server timings per binary in alternating order.
+Each timing is the median of nine requests after a warm-up. Query caching
+is disabled. Timings include the query and scan overhead.
+
+- Shared parameters use one array or object across 1,000 sorted results.
+  The benchmark checks each result against a Python reference.
+- Stored arrays and objects use 100 rows with separate values per row.
+  Scalars use 1,000 rows. The timed scan counts non-null results. A separate
+  check compares a fixed document across runs for the original 204 cases.
+- The suffix denotes array length or object size. Small differences near
+  parity can be noise. The shared parameter results apply to repeated
+  lookups within one query. Reading stored fields has a different cost.
+
+| Case | Before (ms) | After (ms) | Speedup |
+|---|---:|---:|---:|
+| `shared1024 GET(@o,w.k)` | 24.669 | 0.980 | 25.16× |
+| `shared1024 HAS(@o,w.k)` | 24.758 | 0.978 | 25.30× |
+| `shared1024 CONTAINS_ANY(@a,[w.i])` | 69.202 | 0.899 | 76.94× |
+| `shared1024 CONTAINS_ALL(@a,[w.i])` | 69.283 | 0.910 | 76.14× |
+| `shared1024 INTERSECTION_COUNT(@a,[w.i])` | 46.140 | 0.908 | 50.81× |
+| `shared1024 w.i IN @a` | 0.759 | 0.687 | 1.10× |
+| `objects1024 GET(w.o,'k0')` | 15.718 | 13.157 | 1.20× |
+| `objects1024 DEEP_MERGE(w.o,{k0:7})` | 33.173 | 15.876 | 2.09× |
+| `lists1024 UNION(w.a,w.b)` | 19.969 | 10.376 | 1.92× |
+| `lists1024 INTERSECTION(w.a,w.b)` | 23.895 | 13.193 | 1.81× |
+| `lists1024 INTERSECTION_COUNT(w.a,w.b)` | 22.655 | 9.986 | 2.27× |
+| `lists1024 VECTOR_DISTANCE(w.a,w.b)` | 7.539 | 6.098 | 1.24× |
+| `lists1024 VECTOR_SIMILARITY(w.a,w.b)` | 7.609 | 6.250 | 1.22× |
+| `lists32 APPROX_COUNT_DISTINCT(w.a)` | 4.615 | 0.210 | 21.99× |
+| `lists1024 APPROX_COUNT_DISTINCT(w.a)` | 9.951 | 5.792 | 1.72× |
+| `scalar1 DATE_ADD_BUSINESS_DAYS(w.d,250)` | 3.362 | 0.844 | 3.98× |
+| `scalar1 DATE_ADD_BUSINESS_DAYS(w.d,5)` | 0.858 | 0.870 | 0.99× |
+| `scalar1 DATE_ADD_BUSINESS_DAYS(w.d,2500)` | 26.220 | 1.039 | 25.23× |
+
+Seven cases took over 10% longer in the full sweep. A separate repeat
+with the same fixtures, sample counts and two controls did not reproduce
+a slowdown above 10% for any of the seven. The repeat covered COUNT_DISTINCT,
+VARIANCE, CUMULATIVE_SUM, ZSCORE and EMA on 256 elements, DATE_FORMAT and
+direct access to the shared 1,024-key object. DATE_FORMAT remained 3.3%
+slower in that repeat. The table retains the full sweep measurements.

@@ -1,6 +1,6 @@
 """Compare local SoliDB binaries or equivalent list queries.
 
-python3 benchmarks/sdbql_38.py [--lambdas | --strings] BEFORE AFTER
+python3 benchmarks/sdbql_38.py [--lambdas | --strings | --functions] BEFORE AFTER
 python3 benchmarks/sdbql_38.py --lists BINARY
 python3 benchmarks/sdbql_38.py --scale BINARY
 python3 benchmarks/sdbql_38.py --latest BINARY
@@ -8,6 +8,7 @@ python3 benchmarks/sdbql_38.py --pages BINARY
 python3 benchmarks/sdbql_38.py --levenshtein BINARY
 """
 import base64
+import csv
 import json
 import os
 import random
@@ -292,6 +293,10 @@ def suite(binary, directory, results, mode):
         else:
             raise TimeoutError("Server did not start")
         post("", name="bench")
+        if mode == "--functions":
+            from sdbql_functions import functions
+            functions(sql, post, measure, results)
+            return times
         if mode == "--strings":
             strings(sql, post, measure)
             return times
@@ -364,7 +369,7 @@ def suite(binary, directory, results, mode):
 
 if __name__ == "__main__":
     single = ("--levenshtein", "--counts", "--lists", "--scale", "--latest", "--pages")
-    mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas", "--strings") else None
+    mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas", "--strings", "--functions") else None
     if mode in single:
         with tempfile.TemporaryDirectory() as tmp:
             suite(sys.argv[2], tmp, {}, mode)
@@ -376,6 +381,15 @@ if __name__ == "__main__":
         for index in order:
             with tempfile.TemporaryDirectory() as tmp:
                 runs[index].append(suite((before, after)[index], tmp, results, mode))
+    if mode == "--functions":
+        writer = csv.writer(sys.stdout)
+        writer.writerow(["case", "before_ms", "after_ms", "speedup", "before1", "before2",
+                         "before3", "before4", "after1", "after2", "after3", "after4"])
+        for case in runs[0][0]:
+            old, new = [[r[case] for r in series] for series in runs]
+            a, b = statistics.median(old), statistics.median(new)
+            writer.writerow([case, round(a, 6), round(b, 6), round(a / b, 3), *old, *new])
+        sys.exit(0)
     print("case, before_ms, after_ms, speedup")
     for case in runs[0][0]:
         a, b = [statistics.median(r[case] for r in series) for series in runs]
