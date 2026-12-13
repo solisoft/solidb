@@ -203,7 +203,7 @@ use tokio::time::Duration;
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[derive(Parser, Debug)]
-#[command(name = "solidb", version)]
+#[command(name = "solidb", version, long_version = concat!(env!("CARGO_PKG_VERSION")," (commit ",env!("SOLIDB_BUILD_REVISION"),", sources ",env!("SOLIDB_BUILD_STATE"),")"))]
 #[command(about = "SolidDB - A high-performance document database", long_about = None)]
 struct Args {
     #[command(subcommand)]

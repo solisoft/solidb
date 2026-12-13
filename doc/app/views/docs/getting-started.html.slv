@@ -38,6 +38,7 @@
           >
             Getting Started
           </h1>
+          <p id="build-identity">Run <code>solidb --version</code> to record the version, Git commit and build-time state of the server sources (src, crates, build.rs and Cargo manifests and lockfile). A build without Git metadata reports unknown. Use <code>solidb -V</code> for the short version.</p>
           <p class="text-xl text-gray-300 max-w-3xl leading-relaxed">
             Get up and running with SoliDB in minutes. Learn the basics of
             installation, connecting, and running your first queries.

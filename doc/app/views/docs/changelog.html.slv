@@ -16,6 +16,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p><a href="/docs/getting-started#build-identity">Server build identity</a> includes the Git revision and source state when available.</p>
     <p>Before using the new materialized view operations, upgrade all cluster nodes.
       Background index creation is optional and requires a database and a budget.</p>
     <h3 id="sdbql-38" class="mt-8 mb-3 scroll-mt-24">SDBQL 3.8.0 (in development)</h3>

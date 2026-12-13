@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [Server build identity](https://solidb.solisoft.net/docs/getting-started#build-identity) includes the Git revision and source state when available.
+
 ### SDBQL 3.8.0 (in development)
 - [Consistent index reads](https://solidb.solisoft.net/docs/sdbql/performance#index-snapshots) keep ordered pages, compound ranges, multikey matches and indexed LATEST BY on one storage snapshot while loading documents.
 - Regression tests now check indexed reads against materialized documents across random writes, restarts and index migrations. Page totals are checked under row policies and inside transactions.
