@@ -411,6 +411,12 @@ avoid that work:
 - Any `SORT` followed by a `LIMIT`: only the first `offset + count` rows are
   kept while sorting, the rest are never put in order.
 
+For a plain collection scan ordered by `_key` or `_id`, the engine can
+decode just the requested fields in either direction. For example,
+`FOR d IN orders SORT d._key DESC LIMIT 20 RETURN GET(d.details, "status")`
+can skip the other fields of `details`. Returning the entire document or
+computing the key from the row requires the corresponding full value.
+
 Several keys, an expression such as `LOWER(c.name)`, or a `FILTER` on a field
 the index does not hold bring the full sort back. [[explain]] names the index in `sort.index`
 when the rows are read in order. The sample data has no index on a plain

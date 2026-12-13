@@ -134,3 +134,22 @@ fn literal_object_reads_preserve_missing_null_array_and_fallback_semantics() {
         same(&engine, body);
     }
 }
+
+#[test]
+fn primary_order_preserves_projected_rows_and_page_boundaries() {
+    let (engine, _tmp) = engine();
+    for field in ["_key", "_id"] {
+        for direction in ["ASC", "DESC"] {
+            for page in ["", "LIMIT 0", "LIMIT 6, 12", "LIMIT 304, 9", "LIMIT 400, 5"] {
+                let body = format!(
+                    "SORT d.{field} {direction} {page} RETURN [d._key, d._id, d._rev, \
+                     GET(d,'listing.names.fr',d.status), HAS(d,'listing'), d.listing.kind]"
+                );
+                let projected = run(&engine, &format!("FOR d IN acts {body}")).unwrap();
+                // Reading the document as a value disables partial decoding.
+                let full = run(&engine, &format!("FOR w IN acts LET d = w {body}")).unwrap();
+                assert_eq!(projected, full, "{body}");
+            }
+        }
+    }
+}

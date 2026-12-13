@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [SORT](https://solidb.solisoft.net/docs/sdbql/sort) by primary key can decode only the requested fields in either direction, including pages with an offset and a limit.
+
 - Row scans and streaming COLLECT can decode just the requested members for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get) with a literal path, [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) with a simple literal key and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) with literal keys. Dynamic keys and reads of the complete object keep the full input.
 
 - [APPROX_COUNT_DISTINCT](https://solidb.solisoft.net/docs/sdbql/functions/approx_count_distinct) computes the same HyperLogLog estimate using a 2 KiB bitmap for small arrays and sparse groups. Stored sketches remain compatible.

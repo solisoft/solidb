@@ -1,6 +1,6 @@
 """Compare local SoliDB binaries or equivalent list queries.
 
-python3 benchmarks/sdbql_38.py [--lambdas | --strings | --functions] BEFORE AFTER
+python3 benchmarks/sdbql_38.py [--lambdas | --strings | --functions | --projection] BEFORE AFTER
 python3 benchmarks/sdbql_38.py --lists BINARY
 python3 benchmarks/sdbql_38.py --scale BINARY
 python3 benchmarks/sdbql_38.py --latest BINARY
@@ -293,6 +293,10 @@ def suite(binary, directory, results, mode):
         else:
             raise TimeoutError("Server did not start")
         post("", name="bench")
+        if mode == "--projection":
+            from sdbql_functions import projection
+            projection(sql, post, measure)
+            return times
         if mode == "--functions":
             from sdbql_functions import functions
             functions(sql, post, measure, results)
@@ -369,7 +373,7 @@ def suite(binary, directory, results, mode):
 
 if __name__ == "__main__":
     single = ("--levenshtein", "--counts", "--lists", "--scale", "--latest", "--pages")
-    mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas", "--strings", "--functions") else None
+    mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas", "--strings", "--functions", "--projection") else None
     if mode in single:
         with tempfile.TemporaryDirectory() as tmp:
             suite(sys.argv[2], tmp, {}, mode)
@@ -381,7 +385,7 @@ if __name__ == "__main__":
         for index in order:
             with tempfile.TemporaryDirectory() as tmp:
                 runs[index].append(suite((before, after)[index], tmp, results, mode))
-    if mode == "--functions":
+    if mode in ("--functions", "--projection"):
         writer = csv.writer(sys.stdout)
         writer.writerow(["case", "before_ms", "after_ms", "speedup", "before1", "before2",
                          "before3", "before4", "after1", "after2", "after3", "after4"])

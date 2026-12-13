@@ -2691,6 +2691,50 @@ impl Collection {
         Some(docs)
     }
 
+    /// Share the key range, direction and row limit with the full document walk.
+    fn primary_rows<T>(
+        &self,
+        ascending: bool,
+        limit: Option<usize>,
+        mut decode: impl FnMut(&[u8]) -> Option<T>,
+    ) -> Option<Vec<T>> {
+        let db = &self.db;
+        let cf = self.ks.handle(&self.db)?;
+        let prefix = DOC_PREFIX.as_bytes();
+
+        let iter = if ascending {
+            let mode = IterMode::From(prefix, Direction::Forward);
+            db.iterator_ks(&cf, mode)
+        } else {
+            // For descending, we seek past the end of the prefix
+            let mut seek_key = prefix.to_vec();
+            seek_key.push(0xFF);
+            let mode = IterMode::From(&seek_key, Direction::Reverse);
+            db.iterator_ks(&cf, mode)
+        };
+
+        let docs: Vec<T> = iter
+            .filter_map(|r| r.ok())
+            .take_while(|(k, _)| k.starts_with(prefix))
+            .filter_map(|(_, v)| decode(&v))
+            .take(limit.unwrap_or(usize::MAX))
+            .collect();
+
+        Some(docs)
+    }
+
+    /// Keep a projection in primary-key order, including descending pages.
+    pub fn primary_rows_projected(
+        &self,
+        ascending: bool,
+        limit: Option<usize>,
+        fields: &[String],
+    ) -> Option<Vec<Value>> {
+        self.primary_rows(ascending, limit, |v| {
+            crate::storage::serializer::deserialize_doc_projected(v, fields).ok()
+        })
+    }
+
     /// Get documents sorted by indexed field
     pub fn index_sorted(
         &self,
@@ -2700,29 +2744,7 @@ impl Collection {
     ) -> Option<Vec<Document>> {
         // Optimization for Primary Key Sort
         if field == "_id" || field == "_key" {
-            let db = &self.db;
-            let cf = self.ks.handle(&self.db)?;
-            let prefix = DOC_PREFIX.as_bytes();
-
-            let iter = if ascending {
-                let mode = IterMode::From(prefix, Direction::Forward);
-                db.iterator_ks(&cf, mode)
-            } else {
-                // For descending, we seek past the end of the prefix
-                let mut seek_key = prefix.to_vec();
-                seek_key.push(0xFF);
-                let mode = IterMode::From(&seek_key, Direction::Reverse);
-                db.iterator_ks(&cf, mode)
-            };
-
-            let docs: Vec<Document> = iter
-                .filter_map(|r| r.ok())
-                .take_while(|(k, _)| k.starts_with(prefix))
-                .filter_map(|(_, v)| deserialize_doc(&v).ok())
-                .take(limit.unwrap_or(usize::MAX))
-                .collect();
-
-            return Some(docs);
+            return self.primary_rows(ascending, limit, |v| deserialize_doc(v).ok());
         }
 
         let index = self.get_index_for_field(field)?;

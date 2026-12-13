@@ -605,7 +605,8 @@ impl<'a> QueryExecutor<'a> {
                                                     self.max_intermediate_rows() + 1,
                                                     |n| n.min(self.max_intermediate_rows() + 1),
                                                 ));
-                                            if let Some(docs) = self.complete_index_sorted(
+                                            if let Some(docs) = self.sorted_values(
+                                                for_clause,
                                                 &collection,
                                                 field,
                                                 *sort_asc,
@@ -619,7 +620,7 @@ impl<'a> QueryExecutor<'a> {
                                                     }
                                                     None => docs.len(),
                                                 };
-                                                let docs = &docs[start..end];
+                                                let docs = docs.skip(start).take(end - start);
 
                                                 // Collect trailing LET clauses (already
                                                 // validated above as the only non-FOR body
@@ -637,12 +638,11 @@ impl<'a> QueryExecutor<'a> {
                                                     query.return_clause
                                                 {
                                                     let results: DbResult<Vec<Value>> = docs
-                                                        .iter()
                                                         .map(|doc| {
                                                             let mut ctx = initial_bindings.clone();
                                                             ctx.insert(
                                                                 for_clause.variable.clone(),
-                                                                doc.to_value(),
+                                                                doc,
                                                             );
                                                             for let_clause in &lets {
                                                                 self.bind_let(
@@ -717,7 +717,8 @@ impl<'a> QueryExecutor<'a> {
                                     if let Ok(collection) =
                                         self.get_collection(&for_clause.collection)
                                     {
-                                        if let Some(docs) = self.complete_index_sorted(
+                                        if let Some(docs) = self.sorted_values(
+                                            for_clause,
                                             &collection,
                                             field,
                                             *sort_asc,
@@ -728,12 +729,11 @@ impl<'a> QueryExecutor<'a> {
                                                 query.return_clause
                                             {
                                                 let results: DbResult<Vec<Value>> = docs
-                                                    .iter()
                                                     .map(|doc| {
                                                         let mut ctx = initial_bindings.clone();
                                                         ctx.insert(
                                                             for_clause.variable.clone(),
-                                                            doc.to_value(),
+                                                            doc,
                                                         );
                                                         self.evaluate_expr_with_context(
                                                             &return_clause.expression,
@@ -743,7 +743,7 @@ impl<'a> QueryExecutor<'a> {
                                                     .collect();
                                                 results?
                                             } else {
-                                                docs.iter().map(|doc| doc.to_value()).collect()
+                                                docs.collect()
                                             };
                                             return Ok(QueryExecutionResult {
                                                 results,
@@ -1577,6 +1577,27 @@ impl QueryExecutor<'_> {
             }
         }
         Some(index.name)
+    }
+
+    /// The primary walk sees the stored bytes in order, so it can decode
+    /// just the requested paths. Keep the existing completeness checks for
+    /// secondary indexes and convert full documents only as rows are consumed.
+    fn sorted_values(
+        &self,
+        source: &ForClause,
+        collection: &crate::storage::Collection,
+        field: &str,
+        ascending: bool,
+        limit: Option<usize>,
+    ) -> Option<Box<dyn ExactSizeIterator<Item = Value>>> {
+        if matches!(field, "_key" | "_id") {
+            if let Some(fields) = self.scan_decode_projection_for(source) {
+                let rows = collection.primary_rows_projected(ascending, limit, &fields)?;
+                return Some(Box::new(rows.into_iter()));
+            }
+        }
+        let docs = self.complete_index_sorted(collection, field, ascending, limit)?;
+        Some(Box::new(docs.into_iter().map(|doc| doc.to_value())))
     }
 
     /// [`Collection::index_sorted`] when the rows it returns are exactly the

@@ -144,3 +144,31 @@ def functions(sql, post, measure, results):
     measure("scalar1 DATE_ADD_BUSINESS_DAYS(w.d,2500)",
             "FOR w IN tiny FILTER DATE_ADD_BUSINESS_DAYS(w.d,2500) != null "
             "COLLECT WITH COUNT INTO cnt RETURN cnt")
+
+
+def projection(sql, post, measure):
+    """Compare scans of nested objects with a direct field and a dynamic key."""
+    for size in (32, 256, 1024):
+        collection = f"objects{size}"
+        post("/bench/collection", name=collection)
+        docs = [{"_key": f"k{i:03}", "key": "k0", "o": {f"k{j}": i + j for j in range(size)}}
+                for i in range(100)]
+        if sql(f"FOR item IN @docs INSERT item INTO {collection}", docs=docs)["inserted"] != len(docs):
+            raise ValueError(f"Incomplete fixture for {collection}")
+        numbers = list(range(len(docs)))
+        for expr, expected in [
+            ("w.o.k0", numbers),
+            ("GET(w.o,'k0')", numbers),
+            ("GET(w,'o.k0')", numbers),
+            ("HAS(w.o,'k0')", [True] * len(docs)),
+            ("KEEP(w.o,'k0')", [{"k0": i} for i in numbers]),
+            ("GET(w.o,w.key)", numbers),
+        ]:
+            scan = f"FOR w IN {collection}"
+            rows, _ = measure(f"{collection} RETURN {expr}", f"{scan} SORT w._key RETURN {expr}")
+            if rows != expected:
+                raise ValueError(f"Incorrect projected rows for {expr}")
+            count, _ = measure(f"{collection} COUNT {expr}",
+                               f"{scan} FILTER {expr} != null COLLECT WITH COUNT INTO cnt RETURN cnt")
+            if count != [len(docs)]:
+                raise ValueError(f"Incorrect count for {expr}")

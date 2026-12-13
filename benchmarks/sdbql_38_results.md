@@ -212,3 +212,32 @@ a slowdown above 10% for any of the seven. The repeat covered COUNT_DISTINCT,
 VARIANCE, CUMULATIVE_SUM, ZSCORE and EMA on 256 elements, DATE_FORMAT and
 direct access to the shared 1,024-key object. DATE_FORMAT remained 3.3%
 slower in that repeat. The table retains the full sweep measurements.
+
+## Partial decoding of stored objects
+
+13 December 2026. Run `python3 benchmarks/sdbql_38.py --projection BEFORE AFTER`.
+The baseline is `f600ebac`. Both binaries use the optimized CI profile.
+Each case reads 100 documents with a nested object of 32, 256 or 1,024
+numeric fields. RETURN reads in ascending primary key order and checks
+every value against the fixture. COUNT uses a non-null filter and a
+streaming count. The dynamic lookup reads the key from a different
+field in each document, so its input object must remain available.
+
+Times are server milliseconds per query with caching disabled. Each
+binary runs four times in alternating order. Each figure is the median
+of four medians, with one warm-up followed by nine samples per run.
+
+| Case on 1,024 fields | Before (ms) | After (ms) | Speedup |
+|---|---:|---:|---:|
+| `RETURN w.o.k0` | 19.111 | 0.741 | 25.80× |
+| `COUNT w.o.k0` | 0.863 | 0.834 | 1.03× |
+| `RETURN GET(w.o,'k0')` | 19.409 | 0.770 | 25.20× |
+| `COUNT GET(w.o,'k0')` | 13.254 | 0.749 | 17.69× |
+| `RETURN GET(w,'o.k0')` | 19.067 | 0.760 | 25.08× |
+| `COUNT GET(w,'o.k0')` | 12.966 | 0.732 | 17.72× |
+| `RETURN HAS(w.o,'k0')` | 19.428 | 0.755 | 25.74× |
+| `COUNT HAS(w.o,'k0')` | 13.077 | 0.753 | 17.38× |
+| `RETURN KEEP(w.o,'k0')` | 18.995 | 0.767 | 24.78× |
+| `COUNT KEEP(w.o,'k0')` | 13.207 | 0.747 | 17.67× |
+| `RETURN GET(w.o,w.key)` | 18.909 | 16.662 | 1.14× |
+| `COUNT GET(w.o,w.key)` | 13.478 | 13.673 | 0.99× |
