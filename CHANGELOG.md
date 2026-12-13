@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [LEVENSHTEIN](https://solidb.solisoft.net/docs/sdbql/functions/levenshtein) compares 64 characters per block. [LEVENSHTEIN_MATCH](https://solidb.solisoft.net/docs/sdbql/functions/levenshtein_match), [FUZZY_MATCH](https://solidb.solisoft.net/docs/sdbql/functions/fuzzy_match), `~=` and fuzzy full-text checks can stop early for small edit thresholds.
+
 - The documentation site and admin console now select Soli 3.5.0 per project, including on hosts with an older launcher that supports exact versions.
 
 ## [3.8.0](https://github.com/solisoft/solidb/compare/v3.7.0...v3.8.0) (2026-12-13)

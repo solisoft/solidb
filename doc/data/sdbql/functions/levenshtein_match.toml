@@ -18,7 +18,8 @@ notes = '''
 - `distance` must be a whole number from 0 to 4. `5`, `-1`, `1.5`, `2.0`, `"2"` and `null` all fail with `LEVENSHTEIN_MATCH: distance must be an integer between 0 and 4`.
 - Written directly in a [[filter]], that error is not reported: every row is dropped and the query returns nothing. When a filter matches nothing at all, run the call in a `RETURN` to see whether it fails.
 - The three arguments are required. AQL's optional `transpositions`, `maxTerms` and `prefix` arguments are not supported: a fourth argument fails, and two swapped letters always count as 2 edits.
-- When the two lengths differ by more than `distance` the answer is `false` at once, without computing anything. Otherwise two inputs longer than 4096 characters fail with `inputs longer than 4096 characters are not supported`.
+- A length difference above `distance` gives `false` immediately. Otherwise either input above 4096 characters raises an error.
+- After trimming common ends, the comparison examines only positions within the edit budget and can stop as soon as every remaining path exceeds it. This helps most when many candidates differ early.
 - No index serves it: the test runs on every document that reaches the `FILTER`.
 '''
 

@@ -393,8 +393,7 @@ pub fn evaluate_binary_op(left: &Value, op: &BinaryOperator, right: &Value) -> D
             let (Some(l), Some(r)) = (left.as_str(), right.as_str()) else {
                 return Ok(Value::Bool(false));
             };
-            let distance = crate::storage::levenshtein_distance(l, r);
-            Ok(Value::Bool(distance <= 2)) // Default max distance of 2
+            Ok(Value::Bool(crate::storage::levenshtein_within(l, r, 2))) // Default max distance of 2
         }
 
         BinaryOperator::Spaceship => Ok(spaceship_value(left, right)),

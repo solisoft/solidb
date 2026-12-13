@@ -562,55 +562,11 @@ fn push_fold_char(out: &mut String, c: char) {
     }
 }
 
-/// Longest input, in characters, that Levenshtein distance is computed for
-/// (audit A3). The DP is O(a*b) in time; the old full matrix was also
-/// O(a*b) in memory, so `LEVENSHTEIN` of two 60k-char strings asked for ~29 GB.
-pub const LEVENSHTEIN_MAX_CHARS: usize = 4096;
-
-/// Levenshtein distance, or `None` when either input is longer than
-/// [`LEVENSHTEIN_MAX_CHARS`] characters. For callers that would rather
-/// report an error than get the saturated answer of [`levenshtein_distance`].
-pub fn levenshtein_distance_bounded(a: &str, b: &str) -> Option<usize> {
-    if a.chars().nth(LEVENSHTEIN_MAX_CHARS).is_some()
-        || b.chars().nth(LEVENSHTEIN_MAX_CHARS).is_some()
-    {
-        return None;
-    }
-    if a == b {
-        return Some(0);
-    }
-
-    let a_chars: Vec<char> = a.chars().collect();
-    let b_chars: Vec<char> = b.chars().collect();
-    if a_chars.is_empty() {
-        return Some(b_chars.len());
-    }
-    if b_chars.is_empty() {
-        return Some(a_chars.len());
-    }
-
-    // Two rows instead of the full (a+1)x(b+1) matrix.
-    let mut prev: Vec<usize> = (0..=b_chars.len()).collect();
-    let mut curr: Vec<usize> = vec![0; b_chars.len() + 1];
-    for (i, ca) in a_chars.iter().enumerate() {
-        curr[0] = i + 1;
-        for (j, cb) in b_chars.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
-        }
-        std::mem::swap(&mut prev, &mut curr);
-    }
-    Some(prev[b_chars.len()])
-}
-
-/// Calculate Levenshtein distance between two strings.
-///
-/// Inputs longer than [`LEVENSHTEIN_MAX_CHARS`] characters are not compared:
-/// the result is the longer length, the distance's upper bound, so fuzzy
-/// "distance <= n" checks simply fail for them.
-pub fn levenshtein_distance(a: &str, b: &str) -> usize {
-    levenshtein_distance_bounded(a, b).unwrap_or_else(|| a.chars().count().max(b.chars().count()))
-}
+mod levenshtein;
+pub use levenshtein::{
+    levenshtein_distance, levenshtein_distance_bounded, levenshtein_within,
+    levenshtein_within_bounded, LEVENSHTEIN_MAX_CHARS,
+};
 
 /// Calculate n-gram similarity (Jaccard coefficient)
 pub fn ngram_similarity(ngrams1: &[String], ngrams2: &[String]) -> f64 {
@@ -771,7 +727,7 @@ pub fn find_phrase(
         for (qi, (query_term, query_len, edits)) in needles.iter().enumerate() {
             let near = *edits > 0
                 && query_len.abs_diff(doc_len) <= *edits
-                && levenshtein_distance(query_term, doc_term) <= *edits;
+                && levenshtein_within(query_term, doc_term, *edits);
             if doc_term == query_term || near {
                 positions[qi].push(ti);
             }

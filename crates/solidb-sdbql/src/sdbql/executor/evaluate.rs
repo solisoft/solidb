@@ -778,13 +778,9 @@ impl<'a> QueryExecutor<'a> {
                                 .to_string(),
                         )
                     })? as usize;
-                // Cheap reject before the O(n·m) distance.
-                let (la, lb) = (text.chars().count(), target.chars().count());
-                if la.abs_diff(lb) > max {
-                    return Ok(Value::Bool(false));
-                }
-                let d = bounded_levenshtein(text, target, name)?;
-                Ok(Value::Bool(d <= max))
+                crate::storage::levenshtein_within_bounded(text, target, max)
+                    .map(Value::Bool)
+                    .ok_or_else(|| levenshtein_limit_error(name))
             }
 
             // NGRAM_MATCH(text, target, threshold?, ngramSize?) - Jaccard
@@ -942,8 +938,11 @@ impl<'a> QueryExecutor<'a> {
                     2 // Default max distance
                 };
 
-                let distance = crate::storage::levenshtein_distance(text, pattern);
-                Ok(Value::Bool(distance <= max_distance))
+                Ok(Value::Bool(crate::storage::levenshtein_within(
+                    text,
+                    pattern,
+                    max_distance,
+                )))
             }
 
             // BM25(field, query) - BM25-style relevance score for one field.
@@ -2026,13 +2025,15 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 /// Levenshtein distance, or an error past the input-length cap (it used to
 /// silently return the longer length).
 fn bounded_levenshtein(a: &str, b: &str, fname: &str) -> DbResult<usize> {
-    crate::storage::levenshtein_distance_bounded(a, b).ok_or_else(|| {
-        DbError::ExecutionError(format!(
-            "{}: inputs longer than {} characters are not supported",
-            fname,
-            crate::storage::LEVENSHTEIN_MAX_CHARS
-        ))
-    })
+    crate::storage::levenshtein_distance_bounded(a, b).ok_or_else(|| levenshtein_limit_error(fname))
+}
+
+fn levenshtein_limit_error(fname: &str) -> DbError {
+    DbError::ExecutionError(format!(
+        "{}: inputs longer than {} characters are not supported",
+        fname,
+        crate::storage::LEVENSHTEIN_MAX_CHARS
+    ))
 }
 
 /// Whether `TRY` may replace this error with its fallback.

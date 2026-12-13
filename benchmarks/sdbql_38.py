@@ -5,6 +5,7 @@ python3 benchmarks/sdbql_38.py --lists BINARY
 python3 benchmarks/sdbql_38.py --scale BINARY
 python3 benchmarks/sdbql_38.py --latest BINARY
 python3 benchmarks/sdbql_38.py --pages BINARY
+python3 benchmarks/sdbql_38.py --levenshtein BINARY
 """
 import base64
 import json
@@ -13,6 +14,7 @@ import random
 import secrets
 import socket
 import statistics
+import string
 import subprocess
 import sys
 import tempfile
@@ -187,6 +189,34 @@ def pages(sql, post):
               list(range(777, 50000, 1000)), unordered=True)
 
 
+def levenshtein(sql, post, measure):
+    """Fixed lengths rule out the cheap length-difference rejection."""
+    rng = random.Random(44)
+    cases = [(8, 100000), (16, 100000), (32, 100000), (64, 10000), (128, 10000)]
+    for n, rows in cases + [(32, 10000)]:
+        near = (n, rows) == (32, 10000)
+        name = f"words{n}" if not near else "near"
+        post("/bench/collection", name=name)
+        target = ("ébcdefgh" if near else "abcdefgh") * (n // 8)
+        for _ in range(rows // 5000):
+            if near:
+                # Two substitutions at opposite ends defeat affix trimming.
+                docs = [{"s": "x" + target[1:-1] + "🍐"} for _ in range(5000)]
+            else:
+                docs = [{"s": "".join(rng.choices(string.ascii_lowercase, k=n))}
+                        for _ in range(5000)]
+                docs[0]["s"] = target[:-1] + "z"
+            data = sql(f"FOR item IN @docs INSERT item INTO {name}", docs=docs)
+            if data["inserted"] != len(docs):
+                raise ValueError("Incomplete word collection")
+        for predicate in ("LEVENSHTEIN(w.s,@q) <= 2", "LEVENSHTEIN_MATCH(w.s,@q,2)"):
+            query = f"FOR w IN {name} FILTER {predicate} COLLECT WITH COUNT INTO cnt RETURN cnt"
+            result, elapsed = measure(f"{name} {predicate}", query, q=target)
+            if result != [rows if near else rows // 5000]:
+                raise ValueError("Unexpected edit-distance matches")
+            print(f"{name:9} {rows:6} rows, {predicate:30} {elapsed:9.3f} ms", flush=True)
+
+
 def suite(binary, directory, results, mode):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -217,6 +247,7 @@ def suite(binary, directory, results, mode):
                 raise ValueError(f"{name}: cached or inconsistent result")
             samples.append(data["executionTimeMs"])
         times[name] = statistics.median(samples[1:])
+        return results[name], times[name]
 
     server = subprocess.Popen(
         [binary, "--host", "127.0.0.1", "--port", port, "--data-dir", directory],
@@ -234,6 +265,8 @@ def suite(binary, directory, results, mode):
         else:
             raise TimeoutError("Server did not start")
         post("", name="bench")
+        if mode == "--levenshtein":
+            return levenshtein(sql, post, measure)
         if mode == "--counts":
             for name in ("plain", "counted"):
                 post("/bench/collection", name=name)
@@ -300,8 +333,9 @@ def suite(binary, directory, results, mode):
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1] if sys.argv[1:2] in (["--counts"], ["--lists"], ["--lambdas"], ["--scale"], ["--latest"], ["--pages"]) else None
-    if mode in ("--counts", "--lists", "--scale", "--latest", "--pages"):
+    single = ("--levenshtein", "--counts", "--lists", "--scale", "--latest", "--pages")
+    mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas") else None
+    if mode in single:
         with tempfile.TemporaryDirectory() as tmp:
             suite(sys.argv[2], tmp, {}, mode)
         sys.exit(0)

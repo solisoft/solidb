@@ -16,7 +16,8 @@ notes = '''
 - `text` or `pattern` that is `null` or not a string is an error: `FUZZY_MATCH: first argument must be a string`. In a `RETURN` or a `LET` it stops the query. Written directly in a [[filter]] it is not reported: the row is dropped, and it is dropped under `NOT FUZZY_MATCH(…)` as well, so a document without the field is in neither result.
 - The `~=` operator and [[LEVENSHTEIN_MATCH]] give `false` for such values, in any clause.
 - A `max_distance` that is not a whole number of 0 or more is not refused: it is replaced by 2. That covers `-1`, `1.5`, `"1"`, `null`, and also `0.0`, which does not mean an exact match as `0` does.
-- An input longer than 4096 characters never matches, not even an identical one, and no error is raised.
+- Above 4096 characters the distance defaults to the length of the longer string, even for equal strings. The comparison succeeds only if the threshold covers that length.
+- Thresholds up to 4 use the same early stopping as [[LEVENSHTEIN_MATCH]]. Larger thresholds can require the exact distance.
 - Two swapped letters are 2 edits.
 - No index serves it: the test runs on every document that reaches the `FILTER`.
 '''

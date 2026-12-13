@@ -18,7 +18,7 @@ notes = '''
 - To get `null` for such rows instead, wrap the call: `TRY(LEVENSHTEIN(c.email, @typed))`. [[LEVENSHTEIN_MATCH]] answers `false` for them.
 - Lengths are counted in characters, not bytes: `é` for `e` is one edit.
 - There is no transposition rule (this is not Damerau-Levenshtein): `form` and `from` are 2 apart.
-- An input longer than 4096 characters fails with `inputs longer than 4096 characters are not supported`. The time taken grows with the product of the two lengths.
+- An input longer than 4096 characters fails with `inputs longer than 4096 characters are not supported`. After removing shared prefixes and suffixes, SoliDB compares up to 64 characters of the shorter string at once with bit vectors. For a yes/no test within four edits, use [[LEVENSHTEIN_MATCH]].
 - No index serves it. In a [[filter]] it is computed for every document that reaches it, and `EXPLAIN` reports a full scan.
 - `LEVENSHTEIN_DISTANCE` is the name AQL gives the same function.
 '''

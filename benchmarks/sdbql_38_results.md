@@ -108,3 +108,28 @@ taking 364.5 and 426.4 ms respectively. The script checks staged changes,
 rollback, commit, both values and a missing value after an update
 and a deletion. This measures a warm counter maintained from empty. It
 does not measure restart cost or predict latency on an existing XL20 dataset.
+
+### Edit distance after v3.8.0
+
+Run `python3 benchmarks/sdbql_38.py --levenshtein BINARY` for each build.
+Both binaries were compiled locally with `cargo build --profile ci --locked --bin solidb`
+on an AMD Ryzen 7 255. The baseline uses the v3.8.0 tag. The other build
+includes the bit-vector and banded algorithms. Each cell reports the median
+of two runs in alternating order (before, after, after, before). Each run
+takes the median of nine server timings after one warm-up, with result
+caching disabled. These are full scans with a count, in milliseconds.
+
+| Characters | Documents | LEVENSHTEIN <= 2 (ms) | Speedup | LEVENSHTEIN_MATCH (threshold 2, ms) | Speedup |
+|---:|---:|---:|---:|---:|---:|
+| 8 | 100,000 | 77.76 → 40.78 | 1.91× | 79.55 → 46.15 | 1.72× |
+| 16 | 100,000 | 117.52 → 43.01 | 2.73× | 121.57 → 45.74 | 2.66× |
+| 32 | 100,000 | 227.17 → 49.08 | 4.63× | 230.96 → 47.52 | 4.86× |
+| 64 | 10,000 | 61.80 → 5.86 | 10.54× | 63.64 → 4.93 | 12.90× |
+| 128 | 10,000 | 207.44 → 11.24 | 18.45× | 207.90 → 5.02 | 41.42× |
+| 32 Unicode | 10,000 | 23.67 → 7.80 | 3.03× | 25.54 → 9.59 | 2.66× |
+
+The first five cases use random ASCII strings with one match per 5,000
+documents. Equal lengths rule out rejection by length alone. Most pairs
+differ early, which favours the threshold test. In the last case every
+Unicode pair differs at both ends by exactly two substitutions, so every
+row matches. The benchmark checks each result count. No index is involved.

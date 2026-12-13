@@ -2,7 +2,7 @@ use super::*;
 use crate::error::{DbError, DbResult};
 use crate::storage::index::{
     calculate_idf, extract_field_value, find_phrase, fuzzy_edits_for, generate_ngrams,
-    levenshtein_distance, tokenize_folded, tokenize_spans, FulltextMatch, BM25_B, BM25_K1,
+    levenshtein_within, tokenize_folded, tokenize_spans, FulltextMatch, BM25_B, BM25_K1,
 };
 use crate::storage::kv::KvBatch;
 use serde_json::Value;
@@ -638,7 +638,7 @@ impl Collection {
                                 true
                             } else if edits > 0
                                 && q_len.abs_diff(d_term.chars().count()) <= edits
-                                && levenshtein_distance(q_term, d_term) <= edits
+                                && levenshtein_within(q_term, d_term, edits)
                             {
                                 fuzzy += 1;
                                 true

@@ -296,6 +296,12 @@ fn evaluate_functions_answer_their_contract() {
         ("RETURN LEVENSHTEIN_MATCH('a', 'abcdef', 2)", ok(json!(false))),
         ("RETURN LEVENSHTEIN_MATCH('abc', 'abd', 1)", ok(json!(true))),
         ("RETURN LEVENSHTEIN_MATCH('abc', 'xyz', 1)", ok(json!(false))),
+        ("RETURN LEVENSHTEIN_MATCH('café🍐', 'cafe🍎', 2)", ok(json!(true))),
+        ("RETURN LEVENSHTEIN_MATCH('café🍐', 'cafe🍎', 1)", ok(json!(false))),
+        ("RETURN LEVENSHTEIN_MATCH('form', 'from', 1)", ok(json!(false))),
+        ("RETURN LEVENSHTEIN_MATCH(CONCAT_SEPARATOR('', (FOR i IN 1..4097 RETURN 'a')), 'a', 2)", ok(json!(false))),
+        ("LET s = CONCAT_SEPARATOR('', (FOR i IN 1..4097 RETURN 'a')) RETURN LEVENSHTEIN_MATCH(s, s, 0)", err("characters are not supported")),
+        ("LET s = CONCAT_SEPARATOR('', (FOR i IN 1..4097 RETURN 'a')) RETURN [FUZZY_MATCH(s, s), FUZZY_MATCH(s, s, 4097), s ~= s]", ok(json!([false,true,false]))),
         // NGRAM_MATCH
         ("RETURN NGRAM_MATCH('a')", err("NGRAM_MATCH requires 2-4 arguments")),
         ("RETURN NGRAM_MATCH(1, 'a')", ok(json!(false))),
