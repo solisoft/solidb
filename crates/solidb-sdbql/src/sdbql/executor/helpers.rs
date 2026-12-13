@@ -561,7 +561,7 @@ pub fn hash_str(s: &str) -> u64 {
     h.finish()
 }
 
-fn write_value_hash(v: &Value, h: &mut impl Hasher) {
+pub(super) fn write_value_hash(v: &Value, h: &mut impl Hasher) {
     match v {
         Value::Null => 0u8.hash(h),
         Value::Bool(b) => {

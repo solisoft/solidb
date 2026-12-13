@@ -32,8 +32,7 @@ notes = '''
 - In a text, case and accents count, the empty text `""` is found in every text, and each value is searched on its own: `CONTAINS_ALL("abc", ["ab", "bc"])` is `true` although the two pieces overlap.
 - It does not say that the two arrays hold the same values: `CONTAINS_ALL([1, 2, 3], [1])` is `true`. For that, ask both ways: `CONTAINS_ALL(a, b) AND CONTAINS_ALL(b, a)`.
 - To know which values are missing, `MINUS(values, haystack)` returns them; see [[MINUS]].
-- No index serves `CONTAINS_ALL` in a `FILTER`: every document of the collection is read.
-- A few values are compared one by one. When `LENGTH(haystack) * LENGTH(values)` is above 64, the members of `haystack` are hashed once per call and each value is looked up, so the cost grows with the two lengths added, not multiplied.
+- With an array bind parameter as the haystack, a direct call can reuse the membership set across rows. Otherwise, one or two requested values are compared directly. Larger searches can build a temporary hash set.
 - It takes exactly two arguments: `CONTAINS_ALL requires 2 arguments: an array or a text, and the values to look for`.
 '''
 

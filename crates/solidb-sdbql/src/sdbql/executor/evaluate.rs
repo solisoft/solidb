@@ -261,23 +261,37 @@ impl<'a> QueryExecutor<'a> {
             _ => {}
         }
 
+        let set_call = matches!(
+            name,
+            "UNION"
+                | "UNION_DISTINCT"
+                | "UNION_COUNT"
+                | "INTERSECTION"
+                | "INTERSECTION_COUNT"
+                | "MINUS"
+                | "DIFFERENCE"
+                | "REMOVE_VALUES"
+                | "CONTAINS_ANY"
+                | "CONTAINS_ALL"
+        );
         // Borrow fields, literals and bind variables independently. Evaluate
         // computed arguments once, in order, even when a default is unused.
         if (2..=3).contains(&args.len())
-            && matches!(
-                name,
-                "GET"
-                    | "HAS"
-                    | "KEEP"
-                    | "UNSET"
-                    | "SET_PATH"
-                    | "UNSET_PATH"
-                    | "MERGE"
-                    | "DEEP_MERGE"
-                    | "MERGE_RECURSIVE"
-                    | "VECTOR_SIMILARITY"
-                    | "VECTOR_DISTANCE"
-            )
+            && (set_call
+                || matches!(
+                    name,
+                    "GET"
+                        | "HAS"
+                        | "KEEP"
+                        | "UNSET"
+                        | "SET_PATH"
+                        | "UNSET_PATH"
+                        | "MERGE"
+                        | "DEEP_MERGE"
+                        | "MERGE_RECURSIVE"
+                        | "VECTOR_SIMILARITY"
+                        | "VECTOR_DISTANCE"
+                ))
         {
             use std::borrow::Cow;
             let value = |expr| match self.resolve_ref(expr, ctx) {
@@ -293,6 +307,16 @@ impl<'a> QueryExecutor<'a> {
             } else {
                 &pair[..]
             };
+            if set_call {
+                let cached = match (&args[0], name) {
+                    (
+                        Expression::BindVariable(k),
+                        "CONTAINS_ANY" | "CONTAINS_ALL" | "INTERSECTION_COUNT",
+                    ) if args.len() == 2 => self.bind_var_set(k),
+                    _ => None,
+                };
+                return super::builtins::array::set_call(name, values, cached.as_deref());
+            }
             return match name {
                 "VECTOR_SIMILARITY" | "VECTOR_DISTANCE" => Self::vector_pair(name, values),
                 _ => super::builtins::misc::object_call(name, values)?.ok_or_else(|| {

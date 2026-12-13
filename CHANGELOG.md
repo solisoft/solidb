@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [CONTAINS_ANY](https://solidb.solisoft.net/docs/sdbql/functions/contains_any), [CONTAINS_ALL](https://solidb.solisoft.net/docs/sdbql/functions/contains_all) and [INTERSECTION_COUNT](https://solidb.solisoft.net/docs/sdbql/functions/intersection_count) reuse membership sets for shared array parameters. Set operations can borrow elements, and a two-array intersection count tracks only distinct matches.
+
 - [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has), [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep), [UNSET](https://solidb.solisoft.net/docs/sdbql/functions/unset), path updates, merges and [VECTOR_DISTANCE](https://solidb.solisoft.net/docs/sdbql/functions/vector_distance) and [VECTOR_SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/vector_similarity) can read shared inputs without copying the entire JSON value for each row.
 
 - [DATE_ADD_BUSINESS_DAYS](https://solidb.solisoft.net/docs/sdbql/functions/date_add_business_days) rejects all offsets outside ±100,000, including the minimum signed 64-bit integer. Long shifts skip whole weeks while accounting for holidays and custom weekends.

@@ -27,8 +27,7 @@ notes = '''
 - In a text only texts can be looked for: a number or a `null` among the `values` fails with `CONTAINS_ANY: in a text only texts can be looked for, not number`, or `not null`.
 - In an array, `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Arrays and objects are equal when their contents are, and `null` can be looked for. A piece of a member is not a member: `CONTAINS_ANY(["hello world"], ["wor"])` is `false`.
 - In a text, case and accents count, and the empty text `""` is found in every text. To ignore case, lower both sides with [[LOWER]].
-- No index serves `CONTAINS_ANY` in a `FILTER`: every document of the collection is read, and [[explain|EXPLAIN]] reports `can_use_index: false` for the condition.
-- A few values are compared one by one. When `LENGTH(haystack) * LENGTH(values)` is above 64, the members of `haystack` are hashed once per call and each value is looked up, so the cost grows with the two lengths added, not multiplied.
+- With an array bind parameter as the haystack, a direct call can reuse the membership set across rows. Otherwise, one or two requested values are compared directly. Larger searches can build a temporary hash set.
 - It takes exactly two arguments: `CONTAINS_ANY requires 2 arguments: an array or a text, and the values to look for`.
 '''
 

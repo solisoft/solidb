@@ -2,7 +2,7 @@
 //!
 //! FIRST, LAST, LENGTH, REVERSE, SORTED, UNIQUE, FLATTEN, etc.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::{compare_values, hash_value, to_bool, values_equal, ValueSet};
 use crate::error::{DbError, DbResult};
@@ -85,16 +85,20 @@ fn dedup_values(items: Vec<Value>) -> Vec<Value> {
 
 /// `CONTAINS_ANY` and `CONTAINS_ALL`: null for a null haystack or null
 /// values; no value at all is in nothing (`ANY`) and in everything (`ALL`).
-fn contains_several(name: &str, args: &[Value]) -> DbResult<Value> {
+fn contains_several<T: std::borrow::Borrow<Value>>(
+    name: &str,
+    args: &[T],
+    cached: Option<&ValueSet>,
+) -> DbResult<Value> {
     if args.len() != 2 {
         return Err(DbError::ExecutionError(format!(
             "{name} requires 2 arguments: an array or a text, and the values to look for"
         )));
     }
-    if args[0].is_null() || args[1].is_null() {
+    if args[0].borrow().is_null() || args[1].borrow().is_null() {
         return Ok(Value::Null);
     }
-    let Value::Array(wanted) = &args[1] else {
+    let Value::Array(wanted) = args[1].borrow() else {
         return Err(DbError::ExecutionError(format!(
             "{name}: the values to look for must be an array"
         )));
@@ -107,14 +111,19 @@ fn contains_several(name: &str, args: &[Value]) -> DbResult<Value> {
             wanted.iter().any(has)
         }
     };
-    Ok(Value::Bool(match &args[0] {
+    if let Some(set) = cached {
+        return Ok(Value::Bool(found(&|v| set.contains(v))));
+    }
+    Ok(Value::Bool(match args[0].borrow() {
         // A few values are compared; many are looked up.
-        Value::Array(items) if items.len() * wanted.len() <= 64 => {
+        Value::Array(items)
+            if wanted.len() <= 2 || items.len().saturating_mul(wanted.len()) <= 64 =>
+        {
             found(&|value| items.iter().any(|item| values_equal(item, value)))
         }
         Value::Array(items) => {
-            let set = ValueSet::from_values(items);
-            found(&|value| set.contains(value))
+            let set: HashSet<_> = items.iter().map(Key).collect();
+            found(&|value| set.contains(&Key(value)))
         }
         Value::String(text) => {
             if let Some(other) = wanted.iter().find(|value| !value.is_string()) {
@@ -132,6 +141,137 @@ fn contains_several(name: &str, args: &[Value]) -> DbResult<Value> {
             )))
         }
     }))
+}
+
+/// Row-local keys borrow their input. The executor cache still owns its
+/// values, since those can outlive an individual row.
+#[derive(Eq)]
+struct Key<'a>(&'a Value);
+
+impl PartialEq for Key<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        values_equal(self.0, other.0)
+    }
+}
+
+impl std::hash::Hash for Key<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        super::super::helpers::write_value_hash(self.0, state);
+    }
+}
+
+pub(crate) fn set_call<T: std::borrow::Borrow<Value>>(
+    name: &str,
+    args: &[T],
+    cached_first: Option<&ValueSet>,
+) -> DbResult<Value> {
+    if matches!(name, "CONTAINS_ANY" | "CONTAINS_ALL") {
+        return contains_several(name, args, cached_first);
+    }
+    fn array<'a>(name: &str, arg: &'a Value) -> DbResult<&'a Vec<Value>> {
+        arg.as_array()
+            .ok_or_else(|| DbError::ExecutionError(format!("{name}: all arguments must be arrays")))
+    }
+    if matches!(name, "UNION" | "UNION_DISTINCT" | "UNION_COUNT") {
+        let count = name == "UNION_COUNT";
+        if count && args.len() < 2 {
+            return Err(DbError::ExecutionError(
+                "UNION_COUNT requires at least two arrays".into(),
+            ));
+        }
+        let mut seen = HashSet::new();
+        let mut result = Vec::new();
+        for arg in args {
+            let values = if count {
+                array_arg(name, arg.borrow(), "each")?
+            } else {
+                array(name, arg.borrow())?
+            };
+            seen.reserve(values.len());
+            for v in values {
+                if seen.insert(Key(v)) && !count {
+                    result.push(v.clone());
+                }
+            }
+        }
+        return Ok(if count {
+            Value::from(seen.len())
+        } else {
+            Value::Array(result)
+        });
+    }
+
+    let intersection = matches!(name, "INTERSECTION" | "INTERSECTION_COUNT");
+    let remove = name == "REMOVE_VALUES";
+    let label = if intersection {
+        "INTERSECTION"
+    } else if remove {
+        name
+    } else {
+        "MINUS"
+    };
+    if remove {
+        if args.len() != 2 {
+            return Err(DbError::ExecutionError(format!(
+                "{name} requires 2 argument(s)"
+            )));
+        }
+        if args[0].borrow().is_null() {
+            return Ok(Value::Null);
+        }
+    } else if args.len() < 2 {
+        return Err(DbError::ExecutionError(format!(
+            "{label} requires at least 2 arguments"
+        )));
+    }
+    let first = array_arg(label, args[0].borrow(), "first")?;
+    if name == "INTERSECTION_COUNT" && args.len() == 2 {
+        let second = array(name, args[1].borrow())?;
+        if let Some(set) = cached_first {
+            let mut seen = HashSet::new();
+            return Ok(Value::from(
+                second
+                    .iter()
+                    .filter(|v| set.contains(v) && seen.insert(Key(v)))
+                    .count(),
+            ));
+        }
+        // Removing a hit counts it once even if both arrays contain duplicates.
+        let (small, large) = if first.len() <= second.len() {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        let mut left: HashSet<_> = small.iter().map(Key).collect();
+        let total = left.len();
+        for v in large {
+            if left.is_empty() {
+                break;
+            }
+            left.remove(&Key(v));
+        }
+        return Ok(Value::from(total - left.len()));
+    }
+    let mut others = Vec::with_capacity(args.len() - 1);
+    for arg in &args[1..] {
+        others.push(
+            array(name, arg.borrow())?
+                .iter()
+                .map(Key)
+                .collect::<HashSet<_>>(),
+        );
+    }
+    // Preserve first-array order. REMOVE_VALUES also preserves duplicates.
+    let mut seen = HashSet::new();
+    let selected = first.iter().filter(|v| {
+        others.iter().all(|s| s.contains(&Key(v)) == intersection)
+            && (remove || seen.insert(Key(v)))
+    });
+    Ok(if name == "INTERSECTION_COUNT" {
+        Value::from(selected.count())
+    } else {
+        Value::Array(selected.cloned().collect())
+    })
 }
 
 /// Evaluate array functions
@@ -346,7 +486,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         // CONTAINS_ANY(haystack, values) / CONTAINS_ALL(haystack, values):
         // whether an array holds one, or each, of the values — or a text
         // one, or each, of the texts.
-        "CONTAINS_ANY" | "CONTAINS_ALL" => Ok(Some(contains_several(name, args)?)),
+        "CONTAINS_ANY" | "CONTAINS_ALL" => set_call(name,args,None).map(Some),
         // With a lambda these never reach this module (`expression.rs`).
         "TAKE_WHILE" | "DROP_WHILE" | "FIND_INDEX" => Err(DbError::ExecutionError(format!(
             "{name} takes an array and a lambda: {name}(array, x -> condition)"
@@ -597,102 +737,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             items.extend_from_slice(base);
             Ok(Some(Value::Array(items)))
         }
-        // SoliDB's UNION has always removed duplicates (documented);
-        // UNION_DISTINCT is the AQL name for exactly that.
-        "UNION" | "UNION_DISTINCT" => {
-            let cap: usize = args
-                .iter()
-                .map(|a| a.as_array().map(|x| x.len()).unwrap_or(0))
-                .sum();
-            let mut seen = ValueSet::with_capacity(cap);
-            let mut result = Vec::with_capacity(cap);
-            for arg in args {
-                match arg {
-                    Value::Array(arr) => {
-                        for item in arr {
-                            if seen.insert(item) {
-                                result.push(item.clone());
-                            }
-                        }
-                    }
-                    _ => {
-                        return Err(DbError::ExecutionError(format!(
-                            "{}: all arguments must be arrays",
-                            name
-                        )));
-                    }
-                }
-            }
-            Ok(Some(Value::Array(result)))
-        }
-        "UNION_COUNT" => {
-            if args.len() < 2 {
-                return Err(DbError::ExecutionError(
-                    "UNION_COUNT requires at least two arrays".into(),
-                ));
-            }
-            let mut seen = ValueSet::with_capacity(0);
-            let mut count = 0usize;
-            for a in args {
-                count += array_arg(name, a, "each")?
-                    .iter()
-                    .filter(|v| seen.insert(v))
-                    .count();
-            }
-            Ok(Some(Value::from(count)))
-        }
-        "INTERSECTION" | "INTERSECTION_COUNT" => {
-            if args.len() < 2 {
-                return Err(DbError::ExecutionError(
-                    "INTERSECTION requires at least 2 arguments".to_string(),
-                ));
-            }
-            let first = match &args[0] {
-                Value::Array(a) => a,
-                _ => {
-                    return Err(DbError::ExecutionError(
-                        "INTERSECTION: first argument must be an array".to_string(),
-                    ));
-                }
-            };
-            let others = value_sets(name, &args[1..])?;
-            // AQL: the result holds each common value once.
-            let mut emitted = ValueSet::with_capacity(first.len());
-            let common = first
-                .iter()
-                .filter(|item| others.iter().all(|s| s.contains(item)) && emitted.insert(item));
-            Ok(Some(if name == "INTERSECTION_COUNT" {
-                Value::from(common.count())
-            } else {
-                Value::Array(common.cloned().collect())
-            }))
-        }
-
-        "MINUS" | "DIFFERENCE" => {
-            // AQL: values of the first array that are in none of the others,
-            // each once.
-            if args.len() < 2 {
-                return Err(DbError::ExecutionError(
-                    "MINUS requires at least 2 arguments".to_string(),
-                ));
-            }
-            let arr1 = match &args[0] {
-                Value::Array(a) => a,
-                _ => {
-                    return Err(DbError::ExecutionError(
-                        "MINUS: first argument must be an array".to_string(),
-                    ));
-                }
-            };
-            let others = value_sets(name, &args[1..])?;
-            let mut emitted = ValueSet::with_capacity(arr1.len());
-            let result: Vec<Value> = arr1
-                .iter()
-                .filter(|item| !others.iter().any(|s| s.contains(item)) && emitted.insert(item))
-                .cloned()
-                .collect();
-            Ok(Some(Value::Array(result)))
-        }
+        "UNION" | "UNION_DISTINCT" | "UNION_COUNT" | "INTERSECTION" | "INTERSECTION_COUNT" | "MINUS" | "DIFFERENCE" | "REMOVE_VALUES" => set_call(name,args,None).map(Some),
         "REMOVE_VALUE" => {
             // AQL: REMOVE_VALUE(anyArray, value, limit?)
             if args.len() < 2 || args.len() > 3 {
@@ -724,20 +769,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 }
             }
             Ok(Some(Value::Array(out)))
-        }
-        "REMOVE_VALUES" => {
-            check_args(name, args, 2)?;
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = array_arg(name, &args[0], "first")?;
-            let removed = value_sets(name, &args[1..2])?;
-            Ok(Some(Value::Array(
-                arr.iter()
-                    .filter(|v| !removed[0].contains(v))
-                    .cloned()
-                    .collect(),
-            )))
         }
         "REMOVE_NTH" => {
             check_args(name, args, 2)?;
@@ -1329,28 +1360,6 @@ pub fn count_by_insert(out: &mut serde_json::Map<String, Value>, key: &Value) {
     }
 }
 
-/// One `ValueSet` per argument, each of which must be an array.
-fn value_sets(name: &str, args: &[Value]) -> DbResult<Vec<ValueSet>> {
-    let mut sets = Vec::with_capacity(args.len());
-    for arg in args {
-        let arr = match arg {
-            Value::Array(a) => a,
-            _ => {
-                return Err(DbError::ExecutionError(format!(
-                    "{}: all arguments must be arrays",
-                    name
-                )));
-            }
-        };
-        let mut set = ValueSet::with_capacity(arr.len());
-        for item in arr {
-            set.insert(item);
-        }
-        sets.push(set);
-    }
-    Ok(sets)
-}
-
 fn flatten_array(arr: &[Value], depth: usize) -> Vec<Value> {
     if depth == 0 {
         return arr.to_vec();
@@ -1393,6 +1402,33 @@ mod tests {
         evaluate(name, args)
             .unwrap_or_else(|e| panic!("{name}: {e}"))
             .unwrap_or_else(|| panic!("{name} not handled"))
+    }
+
+    #[test]
+    fn borrowed_sets_match_cached_and_owned_values() {
+        let first = json!([1,1.0,2,{"x":3},[4],0,null]);
+        let set = ValueSet::from_values(first.as_array().unwrap());
+        for second in [
+            json!([]),
+            json!([1.0,1.0,{"x":3.0},[4.0],-0.0,null]),
+            json!([5, 6]),
+        ] {
+            let pair = [&first, &second];
+            for name in ["CONTAINS_ANY", "CONTAINS_ALL", "INTERSECTION_COUNT"] {
+                let plain = set_call(name, &pair, None).unwrap();
+                assert_eq!(plain, set_call(name, &pair, Some(&set)).unwrap());
+                if name == "INTERSECTION_COUNT" {
+                    let common = set_call("INTERSECTION", &pair, None).unwrap();
+                    assert_eq!(plain, json!(common.as_array().unwrap().len()));
+                }
+            }
+        }
+        let pair = [json!([3, 3, 2, 1, 1]), json!([2.0])];
+        assert_eq!(
+            set_call("REMOVE_VALUES", &pair, None).unwrap(),
+            json!([3, 3, 1, 1])
+        );
+        assert_eq!(set_call("MINUS", &pair, None).unwrap(), json!([3, 1]));
     }
 
     #[test]

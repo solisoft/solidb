@@ -36,7 +36,7 @@
   "type": "number",
   "desc_html": "Counts distinct values present in every input array."
  },
- "description_html": "<p>Counts distinct values present in every input array. Accepts two or more arrays. Repeated values count once and null counts as a value. No result array is built.</p>",
+ "description_html": "<p>Counts distinct values present in every input array. Accepts two or more arrays. Repeated values count once and null counts as a value. No result array is built. With two arrays, the engine can reuse the first array’s membership set when it is a bind parameter. Otherwise it counts distinct matches using the smaller array.</p>",
  "notes_html": "",
  "examples": [
   {
