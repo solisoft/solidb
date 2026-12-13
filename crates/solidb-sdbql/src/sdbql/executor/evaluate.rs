@@ -286,7 +286,6 @@ impl<'a> QueryExecutor<'a> {
                         | "UNSET"
                         | "SET_PATH"
                         | "UNSET_PATH"
-                        | "MERGE"
                         | "DEEP_MERGE"
                         | "MERGE_RECURSIVE"
                         | "VECTOR_SIMILARITY"

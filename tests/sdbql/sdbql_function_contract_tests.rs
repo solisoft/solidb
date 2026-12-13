@@ -327,7 +327,7 @@ fn evaluate_functions_answer_their_contract() {
         ("RETURN MERGE()", err("MERGE requires at least 1 argument")),
         ("RETURN MERGE([{a: 1}, {b: 2}])", ok(json!({"a": 1, "b": 2}))),
         ("RETURN MERGE({a: 1}, null, {a: 2})", ok(json!({"a": 2}))),
-        ("RETURN MERGE({a: 1}, 5)", err("MERGE: all arguments must be objects")),
+        ("RETURN MERGE({a: 1}, 5)", err("MERGE: all arguments must be objects, got: 5")),
         ("RETURN MERGE(null)", ok(json!({}))),
         // COLLECTION_COUNT
         ("RETURN COLLECTION_COUNT()", err("COLLECTION_COUNT requires 1 argument")),
