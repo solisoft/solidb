@@ -55,7 +55,8 @@ jobs:
         id: runtime
         run: |
           version=$(python3 -c 'import tomllib; print(tomllib.load(open("soli.toml", "rb"))["package"]["soli_version"])')
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          [[ "$version" =~ ^=[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          version=${version#=}
           echo "SOLI_VERSION=$version" >> "$GITHUB_ENV"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
@@ -142,23 +143,17 @@ jobs:
       # config.toml parses that TOML as routing rules and the switch fails
       # (`cannot parse "[server]"`).
       PROXY_CONF: ${{ vars.DEPLOY_PROXY_CONF || '/home/rocky/proxy.conf' }}
-      # The pids of the processes serving THIS site. The server hosts a dozen,
-      # so the filter is an `if` and not a `[ ... ] && echo`: a false `&&` at the
-      # end of the loop makes the `for` exit 1, and under `set -e` that kills the
-      # whole step — with the correct pid list already on stdout.
+      # Exact pins exec a cached soli-linux-amd64. Its kernel process
+      # name is truncated, so match argv and check the site directory.
       PIDS: |
-        for x in $(pgrep -x soli 2>/dev/null); do
+        for x in $(pgrep -f '^([^ ]*/)?soli(-linux-(amd64|arm64))? serve ' 2>/dev/null); do
           if [ "$(readlink /proc/$x/cwd 2>/dev/null)" = "${{ vars.DEPLOY_SITES_DIR || '/home/rocky/sites' }}/${{ vars.DEPLOY_SITE_DIR || vars.DEPLOY_DOMAIN || 'solidb.solisoft.net' }}" ]; then
-            echo $x
+            echo "$x"
           fi
         done
       PROBE: |
-        p=$(for x in $(pgrep -x soli 2>/dev/null); do
-              if [ "$(readlink /proc/$x/cwd 2>/dev/null)" = "${{ vars.DEPLOY_SITES_DIR || '/home/rocky/sites' }}/${{ vars.DEPLOY_SITE_DIR || vars.DEPLOY_DOMAIN || 'solidb.solisoft.net' }}" ]; then
-                tr "\0" "\n" < /proc/$x/cmdline | grep -A1 -- "--port" | tail -1
-              fi
-            done | sort -u | tail -1)
-        [ -n "$p" ] || { echo 000; exit 0; }
+        p=$(tr "\0" "\n" < /proc/$x/cmdline | grep -A1 -x -- "--port" | tail -1)
+        case "$p" in ''|*[!0-9]*) echo 000; exit 0;; esac
         curl -s -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:$p/up"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -220,11 +215,8 @@ jobs:
             exit 1
           fi
 
-      # The server's soli is upgraded independently of this repository (2.6.1
-      # -> 2.12.1 -> 2.13.0 -> 2.14.0 -> 2.15.0 in a few days), so chasing it
-      # with SOLI_VERSION kept failing deploys. Instead, before anything is
-      # copied: read the version the server runs and, when it differs from the
-      # reference, boot the site under exactly that version.
+      # The system launcher must be able to resolve the exact project
+      # pin and start the app before any files on the server change.
       - name: The site boots under the server's soli
         if: steps.cfg.outputs.configured == 'true'
         run: |
@@ -236,7 +228,7 @@ jobs:
             echo "same version the verify job booted; nothing more to check"
             exit 0
           fi
-          echo "::notice::the server runs soli $installed; SOLI_VERSION ($SOLI_VERSION) can be bumped"
+          echo "::notice::Testing launcher $installed with project pin $SOLI_VERSION"
           tmp="$(mktemp -d)"
           curl -fsSL "https://github.com/solisoft/soli_lang/releases/download/v$installed/soli-linux-amd64.tar.gz" \
             -o "$tmp/pkg.tar.gz"
@@ -310,9 +302,9 @@ jobs:
           for i in $(seq 1 30); do
             sleep 3
             now="$(ssh "$USER@$HOST" "$PIDS")"
-            fresh="$(comm -13 <(echo "$before" | sort) <(echo "$now" | sort) | tr -d ' ')"
-            if [ -n "$fresh" ]; then
-              code="$(ssh "$USER@$HOST" "$PROBE" 2>/dev/null | tail -1 || echo 000)"
+            fresh="$(comm -13 <(echo "$before" | sort) <(echo "$now" | sort) | head -1)"
+            if [[ "$fresh" =~ ^[0-9]+$ ]]; then
+              code="$(ssh "$USER@$HOST" "x=$fresh; $PROBE" 2>/dev/null | tail -1 || echo 000)"
               echo "attempt $i: new process $fresh, /up -> $code"
               [ "$code" = "200" ] && { echo "The new slot answers."; exit 0; }
             else

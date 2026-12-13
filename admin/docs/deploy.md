@@ -15,7 +15,11 @@ The deploy:
 
 1. The forced command pulls a sparse clone of this repository that holds
    `admin/` only.
-2. It then runs `admin/bin/deploy`, which rsyncs `admin/` into the site folder.
+2. `admin/bin/deploy` resolves the exact Soli version pinned in
+   `admin/soli.toml` before syncing. The server launcher must support exact
+   pins. The deploy user needs a writable runtime cache and access to GitHub
+   releases on first use. The system interpreter stays unchanged.
+   The script then rsyncs `admin/` into the site folder.
    It leaves out `.env*`, `app.infos`, `sessions/`, `storage/` (the passkeys)
    and the proxy's files.
 3. `admin/bin/deploy` runs `soli-proxy deploy`, then `soli-proxy restart`, and

@@ -30,6 +30,10 @@ for required in app.infos .env; do
   fi
 done
 
+# Resolve the exact project runtime before syncing. A cold download
+# during the proxy health check can otherwise exhaust the startup timeout.
+(cd "$src" && soli -e 'print("Admin runtime ready")')
+
 # --delete-delay: what leaves the repository leaves the server. Excluded: what
 # belongs to the server -- secrets (.env*), the proxy's files (app.infos,
 # restart.txt, config.toml, run/, sites/), the sessions and passkeys on disk
