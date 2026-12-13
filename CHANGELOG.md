@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.8.0](https://github.com/solisoft/solidb/compare/v3.7.0...v3.8.0) (2026-12-13)
+
 - [Writer failover measurements](https://solidb.solisoft.net/docs/transactions#failover-measurements) cover a process kill, inbound link loss and a paused writer.
 
 - [Transaction replies](https://solidb.solisoft.net/docs/api-transactions#commit-outcomes) distinguish confirmation, refusal and uncertainty after local commit. HTTP begin validates isolation options and accepts isolation_level and isolation.
@@ -10,7 +12,7 @@
 
 - [Server build identity](https://solidb.solisoft.net/docs/getting-started#build-identity) includes the Git revision and source state when available.
 
-### SDBQL 3.8.0 (in development)
+### SDBQL 3.8.0
 - [Consistent index reads](https://solidb.solisoft.net/docs/sdbql/performance#index-snapshots) keep ordered pages, compound ranges, multikey matches and indexed LATEST BY on one storage snapshot while loading documents.
 - Regression tests now check indexed reads against materialized documents across random writes, restarts and index migrations. Page totals are checked under row policies and inside transactions.
 - [Indexed pages](https://solidb.solisoft.net/docs/sdbql/limit#index-pages) can skip documents before an offset and compute [FULL_COUNT()](https://solidb.solisoft.net/docs/sdbql/functions/full_count) in the same ascending index walk.
