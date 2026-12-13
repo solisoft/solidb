@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [DATE_ADD_BUSINESS_DAYS](https://solidb.solisoft.net/docs/sdbql/functions/date_add_business_days) rejects all offsets outside ±100,000, including the minimum signed 64-bit integer. Long shifts skip whole weeks while accounting for holidays and custom weekends.
+
 - [SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/similarity) and [NGRAM_MATCH](https://solidb.solisoft.net/docs/sdbql/functions/ngram_match) now count Unicode characters when the normalized text is shorter than one n-gram. Different short strings such as `猫` and `狗` now score zero. Both functions reuse slices of the normalized text.
 
 - [NGRAM_SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/ngram_similarity) compares up to 64 positions per word. [NGRAM_POSITIONAL_SIMILARITY](https://solidb.solisoft.net/docs/sdbql/functions/ngram_positional_similarity) reuses matches across overlapping windows. [JARO_WINKLER](https://solidb.solisoft.net/docs/sdbql/functions/jaro_winkler) indexes character positions. Simple [LIKE](https://solidb.solisoft.net/docs/sdbql/functions/like) patterns, unbounded searches with [FIND_FIRST](https://solidb.solisoft.net/docs/sdbql/functions/find_first) and [FIND_LAST](https://solidb.solisoft.net/docs/sdbql/functions/find_last), [ENCODE_URI](https://solidb.solisoft.net/docs/sdbql/functions/encode_uri) and identifier case conversions also avoid repeated work.

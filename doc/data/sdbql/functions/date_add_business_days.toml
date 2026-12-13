@@ -15,6 +15,7 @@ A working day is a day that is neither in the weekend nor in `holidays`. The wee
 
 notes = '''
 - `null` for `date` or `n` gives `null`. `null` for `holidays`, `timezone` or `weekend` is the default of each: no holidays, UTC, Saturday and Sunday. To set a later argument, pass `null` for the ones before it.
+- Long shifts skip complete weeks and account for holidays on working days in either direction.
 - `n` must be a whole number stored as an integer, from -100,000 to 100,000. A float is refused even when it is whole: `1.0`, and what [[ROUND]], [[FLOOR]] and [[CEIL]] return, fail with `DATE_ADD_BUSINESS_DAYS: n must be an integer from -100000 to 100000`. `TO_NUMBER(TO_STRING(ROUND(x)))` gives an integer.
 - With a `timezone`, the days are those of that zone and the local time of day is kept, also across a daylight-saving change. A Friday at 23:30 UTC is already Saturday in Paris.
 - A holiday written as a day alone, `"2026-12-25"`, is that day in any zone.

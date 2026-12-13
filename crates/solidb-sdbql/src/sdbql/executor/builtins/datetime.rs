@@ -1703,7 +1703,7 @@ fn add_business_days(args: &[Value]) -> DbResult<Option<Value>> {
     }
     let n = args[1]
         .as_i64()
-        .filter(|n| n.abs() <= MAX_BUSINESS_DAYS)
+        .filter(|n| (-MAX_BUSINESS_DAYS..=MAX_BUSINESS_DAYS).contains(n))
         .ok_or_else(|| {
             DbError::ExecutionError(format!(
                 "{NAME}: n must be an integer from -{MAX_BUSINESS_DAYS} to {MAX_BUSINESS_DAYS}"
@@ -1715,6 +1715,23 @@ fn add_business_days(args: &[Value]) -> DbResult<Option<Value>> {
     let mut day = local.date();
     let step = if n >= 0 { 1 } else { -1 };
     let mut left = n.abs();
+    // Leave at least one working day for the final walk. A jump of
+    // exactly n days could otherwise land on a weekend or holiday.
+    let per_week = week.weekend.iter().filter(|w| !**w).count() as i64;
+    while left > per_week {
+        let weeks = (left - 1) / per_week;
+        let next = day
+            .checked_add_signed(Duration::days(step * weeks * 7))
+            .ok_or_else(out_of_range)?;
+        left -= if week.holidays.is_empty() {
+            weeks * per_week
+        } else if step > 0 {
+            week.count(day, next) - i64::from(week.works(day)) + i64::from(week.works(next))
+        } else {
+            week.count(next, day)
+        };
+        day = next;
+    }
     while left > 0 {
         day = day
             .checked_add_signed(Duration::days(step))
@@ -2495,6 +2512,46 @@ mod tests {
             o(t("2026-01-01"), t("2025-01-01"), Value::Null, Value::Null),
             json!(false)
         );
+    }
+
+    #[test]
+    fn business_day_jumps_match_day_by_day() {
+        for n in [i64::MIN, -100001, 100001, i64::MAX] {
+            assert!(add_business_days(&[json!("2025-01-01"), json!(n)]).is_err());
+        }
+        let start = NaiveDate::from_ymd_opt(2025, 1, 4).unwrap();
+        for weekend in [json!([]), json!([0, 6]), json!([0, 1, 2, 3, 4, 5])] {
+            let mut args = [
+                json!("2025-01-04"),
+                json!(0),
+                json!([
+                    "2025-01-04",
+                    "2024-12-28",
+                    "2025-01-11",
+                    "2025-01-10",
+                    "2024-12-30"
+                ]),
+                Value::Null,
+                weekend,
+            ];
+            let (week, _) = Workweek::from_args("test", &args, 2).unwrap();
+            for step in [-1, 1] {
+                let mut day = start;
+                for i in 1..=90 {
+                    loop {
+                        day += Duration::days(step);
+                        if week.works(day) {
+                            break;
+                        }
+                    }
+                    args[1] = json!(step * i);
+                    assert_eq!(
+                        add_business_days(&args).unwrap().unwrap(),
+                        json!(format!("{day}T00:00:00.000Z"))
+                    );
+                }
+            }
+        }
     }
 
     #[test]
