@@ -16,6 +16,7 @@ use solidb_types::DbError;
 
 pub mod memory_limit;
 pub mod profile;
+pub mod tallies;
 
 mod select;
 pub mod solistore;
@@ -182,12 +183,16 @@ pub struct KvMemory {
 /// are SoliDB's.
 /// Methods without `_cf` act on the default column family.
 pub struct Kv {
+    tallies: tallies::Registry,
     db: ::solistore::Db,
 }
 
 impl From<::solistore::Db> for Kv {
     fn from(db: ::solistore::Db) -> Self {
-        Kv { db }
+        Kv {
+            db,
+            tallies: Default::default(),
+        }
     }
 }
 
@@ -197,12 +202,12 @@ impl Kv {
     }
 
     pub fn cf_handle(&self, name: &str) -> Option<KvCf<'_>> {
-        self.db.cf_handle(name).map(KvCf::new)
+        self.db.cf_handle(name).map(|cf| KvCf(cf, &self.tallies))
     }
 
     /// The default column family.
     pub fn default_cf(&self) -> KvCf<'_> {
-        KvCf::new(self.db.default_cf())
+        KvCf(self.db.default_cf(), &self.tallies)
     }
 
     pub fn cf_names(&self) -> Vec<String> {
@@ -277,9 +282,9 @@ impl Kv {
         value: V,
         opts: &KvWriteOptions,
     ) -> Result<(), KvError> {
-        let mut batch = ::solistore::WriteBatch::new();
-        batch.put(&cf.0, key, value);
-        Ok(self.db.write_opt(batch, &opts.to_solistore())?)
+        let mut batch = KvBatch::default();
+        batch.put_cf(cf, key, value);
+        self.write_opt(batch, opts)
     }
 
     pub fn delete<K: AsRef<[u8]>>(&self, key: K) -> Result<(), KvError> {
@@ -287,7 +292,9 @@ impl Kv {
     }
 
     pub fn delete_cf<K: AsRef<[u8]>>(&self, cf: &KvCf, key: K) -> Result<(), KvError> {
-        Ok(self.db.delete(&cf.0, key)?)
+        let mut batch = KvBatch::default();
+        batch.delete_cf(cf, key);
+        self.write(batch)
     }
 
     /// Apply a batch atomically.
@@ -299,7 +306,9 @@ impl Kv {
         if batch.is_empty() {
             return Ok(());
         }
-        Ok(self.db.write_opt(batch.0, &opts.to_solistore())?)
+        Ok(batch
+            .1
+            .around(self, || self.db.write_opt(batch.0, &opts.to_solistore()))?)
     }
 
     // ---- iterators
@@ -457,7 +466,7 @@ impl Kv {
         if batch.is_empty() {
             return Ok(());
         }
-        Ok(self.db.write_unsynced(batch.0)?)
+        Ok(batch.1.around(self, || self.db.write_unsynced(batch.0))?)
     }
 
     /// Make every write that has returned durable.
@@ -576,24 +585,20 @@ impl KvSnapshot<'_> {
 }
 
 /// A handle on one column family of a [`Kv`].
-pub struct KvCf<'a>(::solistore::ColumnFamily, PhantomData<&'a ()>);
+pub struct KvCf<'a>(::solistore::ColumnFamily, &'a tallies::Registry);
 
 impl KvCf<'_> {
-    fn new(cf: ::solistore::ColumnFamily) -> Self {
-        KvCf(cf, PhantomData)
-    }
-
     pub(crate) fn solistore(&self) -> &::solistore::ColumnFamily {
         &self.0
     }
 }
 
 /// Writes applied together by [`Kv::write`].
-pub struct KvBatch(::solistore::WriteBatch);
+pub struct KvBatch(::solistore::WriteBatch, tallies::Changes);
 
 impl Default for KvBatch {
     fn default() -> Self {
-        KvBatch(::solistore::WriteBatch::new())
+        KvBatch(::solistore::WriteBatch::new(), Default::default())
     }
 }
 
@@ -602,18 +607,22 @@ impl KvBatch {
     /// one. Always `Ok` with one engine; the `Result` stays for its callers.
     pub fn append(&mut self, other: KvBatch) -> Result<(), KvBatch> {
         self.0.append(other.0);
+        self.1.append(other.1);
         Ok(())
     }
 
     pub fn put_cf<K: AsRef<[u8]>, V: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K, value: V) {
+        self.1.record(cf, key.as_ref(), None);
         self.0.put(&cf.0, key, value)
     }
 
     pub fn delete_cf<K: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K) {
+        self.1.record(cf, key.as_ref(), None);
         self.0.delete(&cf.0, key)
     }
 
     pub fn delete_range_cf<K: AsRef<[u8]>>(&mut self, cf: &KvCf, from: K, to: K) {
+        self.1.record(cf, from.as_ref(), Some(to.as_ref()));
         self.0.delete_range(&cf.0, from, to)
     }
 

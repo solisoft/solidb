@@ -38,6 +38,7 @@ pub mod replicated;
 pub mod schema;
 pub mod ttl;
 pub mod txn;
+mod value_counts;
 pub mod vector;
 pub mod versioning;
 pub use self::core::flush_dirty_vector_indexes;

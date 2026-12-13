@@ -220,7 +220,8 @@ def suite(binary, directory, results, mode):
 
     server = subprocess.Popen(
         [binary, "--host", "127.0.0.1", "--port", port, "--data-dir", directory],
-        env=dict(os.environ, SOLIDB_ADMIN_PASSWORD=password), stdout=subprocess.DEVNULL)
+        env=dict(os.environ, SOLIDB_ADMIN_PASSWORD=password,
+                 SOLIDB_COUNT_FIELDS="counted.tenant" if mode == "--counts" else ""), stdout=subprocess.DEVNULL)
     try:
         for _ in range(100):
             if server.poll() is not None:
@@ -233,6 +234,30 @@ def suite(binary, directory, results, mode):
         else:
             raise TimeoutError("Server did not start")
         post("", name="bench")
+        if mode == "--counts":
+            for name in ("plain", "counted"):
+                post("/bench/collection", name=name)
+                start = time.monotonic()
+                for base in range(0, 100000, 10000):
+                    sql(f"FOR n IN 1..10000 LET k=n+@base INSERT {{_key:TO_STRING(k), tenant:k%10==0?'b':'a', v:k}} INTO {name}", base=base)
+                insert_ms = (time.monotonic() - start) * 1000
+                query = f"FOR d IN {name} FILTER d.tenant == @t COLLECT WITH COUNT INTO n RETURN n"
+                measure(name, query, t="a")
+                assert results[name] == [90000], results[name]
+                sql(f"UPDATE '1' WITH {{tenant:'b'}} IN {name}")
+                sql(f"REMOVE '2' IN {name}")
+                for t, expected in [("a", 89998), ("b", 10001), ("absent", 0)]:
+                    assert sql(query, t=t)["result"] == [expected]
+                for action, expected in (("rollback", 89998), ("commit", 89999)):
+                    tx = post("/bench/transaction/begin", isolationLevel="serializable")["id"]
+                    path = f"/bench/transaction/{tx}"
+                    post(path + "/query", query=f"INSERT {{_key:'new',tenant:'a'}} INTO {name}")
+                    assert post(path + "/query", query=query, bindVars={"t": "a"})["result"] == [89999]
+                    assert sql(query, t="a")["result"] == [89998]
+                    post(path + "/" + action)
+                    assert sql(query, t="a")["result"] == [expected]
+                print(f"{name}: insert {insert_ms:.1f} ms, count {times[name]:.4f} ms")
+            return
         if mode == "--pages":
             return pages(sql, post)
         if mode == "--latest":
@@ -275,8 +300,8 @@ def suite(binary, directory, results, mode):
 
 
 if __name__ == "__main__":
-    mode = sys.argv[1] if sys.argv[1:2] in (["--lists"], ["--lambdas"], ["--scale"], ["--latest"], ["--pages"]) else None
-    if mode in ("--lists", "--scale", "--latest", "--pages"):
+    mode = sys.argv[1] if sys.argv[1:2] in (["--counts"], ["--lists"], ["--lambdas"], ["--scale"], ["--latest"], ["--pages"]) else None
+    if mode in ("--counts", "--lists", "--scale", "--latest", "--pages"):
         with tempfile.TemporaryDirectory() as tmp:
             suite(sys.argv[2], tmp, {}, mode)
         sys.exit(0)

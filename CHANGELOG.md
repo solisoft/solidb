@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [Optional string counts](https://solidb.solisoft.net/docs/sdbql/performance#string-counts) speed up repeated equality counts on low-cardinality fields at extra write cost.
+
 - [Server build identity](https://solidb.solisoft.net/docs/getting-started#build-identity) includes the Git revision and source state when available.
 
 ### SDBQL 3.8.0 (in development)

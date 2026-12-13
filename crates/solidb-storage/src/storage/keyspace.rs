@@ -129,6 +129,7 @@ impl KsPrefix {
 /// code still holds.
 #[derive(Debug, Default)]
 pub struct KsState {
+    pub(crate) tally: std::sync::OnceLock<Arc<crate::storage::kv::tallies::Tally>>,
     pub(crate) view_backing: std::sync::atomic::AtomicBool,
     // Shared by engine and database handles, retired with this keyspace.
     index_reads: parking_lot::RwLock<std::collections::BTreeMap<String, (AtomicU64, u64)>>,

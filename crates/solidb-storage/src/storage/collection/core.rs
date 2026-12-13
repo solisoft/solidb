@@ -194,7 +194,7 @@ impl Collection {
         if Self::is_view_backing(&db, &name, &ks) {
             ks.state().view_backing.store(true, Ordering::Release);
         }
-        Self {
+        let collection = Self {
             name,
             db,
             ks,
@@ -213,7 +213,9 @@ impl Collection {
             schema_validator: Arc::new(RwLock::new(None)),
             schema_hash: Arc::new(RwLock::new(None)),
             fk_links: Arc::default(),
-        }
+        };
+        collection.configure_counts();
+        collection
     }
 
     /// Count live documents under `doc:`. Pre-H8 TTL expiry entries also live

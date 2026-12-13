@@ -234,6 +234,11 @@ impl QueryExecutor<'_> {
         // as written (see `use_index_for_condition`); so does this one.
         let normalized = whole_number_as_integer(&cond.value);
         let check = || self.check_budget(0);
+        if let Some(value) = cond.value.as_str() {
+            if let Some(count) = collection.count_string_value(&cond.field, value, check)? {
+                return Ok(Some(count));
+            }
+        }
         let single = match collection.index_count_eq(&cond.field, &normalized, check)? {
             Some(0) if normalized != cond.value => {
                 collection.index_count_eq(&cond.field, &cond.value, check)?

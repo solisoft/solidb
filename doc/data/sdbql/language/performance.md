@@ -210,3 +210,24 @@ SoliStore snapshot for the index entries and the documents they select.
 
 The snapshot covers the individual index read. Separate queries, subqueries,
 or two pages requested at different times can see different commits.
+
+## Repeated counts by string value {#string-counts}
+
+For frequent equality counts on a low-cardinality string field, start the
+server with `SOLIDB_COUNT_FIELDS=events.tenant`. Use `db:events.tenant` to
+limit this to one database. Separate collections with commas. The first
+matching entry selects one top-level field per collection. Use letters,
+digits and underscores, with no leading underscore.
+
+A query such as `FOR d IN events FILTER d.tenant == @t COLLECT WITH COUNT INTO n RETURN n`
+with a string parameter can read the total from memory. The counter is
+disabled by default. It costs extra reads on writes. It is local to the
+process and adds no on-disk index. A populated collection needs a complete
+snapshot scan on first use after startup. Allow time for this scan. A
+cancelled scan leaves the counter cold.
+
+Overlapping writes, range deletions or batches above 65,536 keys can force
+another scan. Above 4,096 distinct strings or 256 bytes per string the
+optimization falls back to regular execution. Avoid enabling it on such
+fields. Queries requiring row filtering, staged changes or shard routing
+keep their existing execution paths.

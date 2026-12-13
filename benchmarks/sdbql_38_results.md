@@ -89,3 +89,22 @@ For a repeatable regression check independent of machine speed, run
 `cargo test --profile ci --test storage ordered_pages_and_rare_intersections`.
 It verifies the page values, totals and rare matches under an eight-row
 intermediate limit. A nine-row page must still hit that limit.
+
+### Optional counts by string value
+
+Run `python3 benchmarks/sdbql_38.py --counts target/ci/solidb`. One local
+CI-profile run on 2026-12-13, with other tests running, compared two
+collections without secondary indexes. Ten batches inserted 100,000 rows,
+90% matching. Insert time is wall time. Count time is the median of nine
+server timings after warm-up with query caching disabled.
+
+| Collection | Insert (ms) | Warm count (ms) |
+|---|---:|---:|
+| Default | 408.6 | 3.9522 |
+| Counted | 453.0 | 0.0156 |
+
+A second run measured 3.8363 and 0.0109 ms for the counts, with inserts
+taking 364.5 and 426.4 ms respectively. The script checks staged changes,
+rollback, commit, both values and a missing value after an update
+and a deletion. This measures a warm counter maintained from empty. It
+does not measure restart cost or predict latency on an existing XL20 dataset.

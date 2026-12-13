@@ -16,6 +16,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p><a href="/docs/sdbql/performance#string-counts">Optional string counts</a> speed up repeated equality counts on low-cardinality fields at extra write cost.</p>
     <p><a href="/docs/getting-started#build-identity">Server build identity</a> includes the Git revision and source state when available.</p>
     <p>Before using the new materialized view operations, upgrade all cluster nodes.
       Background index creation is optional and requires a database and a budget.</p>
