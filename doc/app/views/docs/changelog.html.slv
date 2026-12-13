@@ -17,6 +17,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p><a href="/docs/sdbql/functions/approx_count_distinct">APPROX_COUNT_DISTINCT</a> computes the same HyperLogLog estimate using a 2 KiB bitmap for small arrays and sparse groups. Stored sketches remain compatible.</p>
     <p><a href="/docs/sdbql/functions/contains_any">CONTAINS_ANY</a>, <a href="/docs/sdbql/functions/contains_all">CONTAINS_ALL</a> and <a href="/docs/sdbql/functions/intersection_count">INTERSECTION_COUNT</a> reuse membership sets for shared array parameters. Set operations can borrow elements, and a two-array intersection count tracks only distinct matches.</p>
     <p><a href="/docs/sdbql/functions/get">GET</a>, <a href="/docs/sdbql/functions/has">HAS</a>, <a href="/docs/sdbql/functions/keep">KEEP</a>, <a href="/docs/sdbql/functions/unset">UNSET</a>, path updates, merges and <a href="/docs/sdbql/functions/vector_distance">VECTOR_DISTANCE</a> and <a href="/docs/sdbql/functions/vector_similarity">VECTOR_SIMILARITY</a> can read shared inputs without copying the entire JSON value for each row.</p>
     <p><a href="/docs/sdbql/functions/date_add_business_days">DATE_ADD_BUSINESS_DAYS</a> rejects all offsets outside ±100,000, including the minimum signed 64-bit integer. Long shifts skip whole weeks while accounting for holidays and custom weekends.</p>

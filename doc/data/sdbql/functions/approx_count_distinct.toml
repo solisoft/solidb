@@ -20,6 +20,7 @@ Use the exact [[COUNT_DISTINCT]] when the count must be right to the unit (billi
 '''
 
 notes = '''
+- For arrays of up to 8,192 elements without a requested sketch, the engine tracks occupied registers in a 2 KiB bitmap. This yields the same estimate as reading all 16,384 registers. Stored sketches keep their existing format.
 - `null` is counted as a value, as in `COUNT_DISTINCT`. `1` and `1.0` are one value, `1` and `"1"` two.
 - Small counts are usually exact, but not always: the thousand values of `1..1000` are estimated at `995.0`.
 - The estimate is the same for the same values, in any order and on any server: the hash is not random.

@@ -80,7 +80,7 @@ impl Hll {
     /// How many values were held, as the function estimates it.
     pub fn estimate(&self) -> f64 {
         match self {
-            Hll::Few(_) => hll_estimate(&self.registers()),
+            Hll::Few(hashes) => sparse_estimate(hashes.iter().copied()),
             Hll::Registers(regs) => hll_estimate(regs),
         }
     }
@@ -139,6 +139,9 @@ fn approx_count_distinct(args: &[Value]) -> DbResult<Value> {
                 "APPROX_COUNT_DISTINCT expects an array or HLL sketch".to_string(),
             )
         })?;
+        if !want_sketch && arr.len() <= HLL_M / 2 {
+            return Ok(json!(sparse_estimate(arr.iter().map(hash_value))));
+        }
         let mut regs = vec![0u8; HLL_M];
         for v in arr {
             hll_add(&mut regs, hash_value(v));
@@ -433,6 +436,25 @@ fn minhash(args: &[Value]) -> DbResult<Value> {
     ))
 }
 
+/// At most half the registers can be occupied. The harmonic sum is
+/// therefore at least m/2, so the raw estimate is below 2.5m and HLL
+/// always applies linear counting. Only the occupied indices matter.
+fn sparse_estimate(hashes: impl Iterator<Item = u64>) -> f64 {
+    let mut bits = [0u64; HLL_M / 64];
+    let mut zeros = HLL_M;
+    for hash in hashes {
+        let i = hash as usize & (HLL_M - 1);
+        let mask = 1u64 << (i % 64);
+        zeros -= usize::from(bits[i / 64] & mask == 0);
+        bits[i / 64] |= mask;
+    }
+    linear_count(HLL_M as f64, zeros).round()
+}
+
+fn linear_count(m: f64, zeros: usize) -> f64 {
+    m * (m / zeros as f64).ln()
+}
+
 fn hll_add(regs: &mut [u8], hash: u64) {
     let idx = (hash as usize) & (regs.len() - 1);
     let w = hash >> HLL_P;
@@ -455,7 +477,7 @@ fn hll_estimate(regs: &[u8]) -> f64 {
     let alpha = 0.7213 / (1.0 + 1.079 / m);
     let mut e = alpha * m * m / sum;
     if e <= 2.5 * m && zeros > 0 {
-        e = m * (m / zeros as f64).ln();
+        e = linear_count(m, zeros);
     }
     e.round()
 }
@@ -515,6 +537,28 @@ fn hll_regs(v: &Value) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_counts_match_materialized_registers() {
+        for n in [0, 1, 32, HLL_FEW, HLL_FEW + 1, HLL_M / 2, HLL_M / 2 + 1] {
+            let mut dense = vec![0; HLL_M];
+            let mut group = Hll::default();
+            let values: Vec<_> = (0..n).map(Value::from).collect();
+            for v in &values {
+                let h = hash_value(v);
+                group.add(h);
+                hll_add(&mut dense, h);
+            }
+            let expected = hll_estimate(&dense);
+            assert_eq!(group.estimate(), expected);
+            assert_eq!(
+                approx_count_distinct(&[Value::Array(values)]).unwrap(),
+                json!(expected)
+            );
+        }
+        // Distinct hashes with the same register index count once.
+        assert_eq!(sparse_estimate([1, 1, 1 + (1 << HLL_P)].into_iter()), 1.0);
+    }
 
     #[test]
     fn count_distinct_returns_the_estimate_by_default() {
