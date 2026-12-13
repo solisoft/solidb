@@ -103,7 +103,7 @@ jobs:
           mv coverage-out/cov.json coverage-out/coverage.md coverage-out/coverage-html .
           cat coverage.md >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: |
@@ -179,7 +179,7 @@ jobs:
 
       - name: Keep what the failed runs left
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: faults-long-out
           path: faults-out
@@ -228,7 +228,7 @@ jobs:
 
       - name: Keep the samples
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: soak-samples
           path: |
@@ -301,7 +301,7 @@ jobs:
 
       - name: Keep the failed histories
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: elle-out
           path: elle-out
@@ -341,7 +341,7 @@ jobs:
 
       - name: Keep the directories
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compat-out
           path: compat-out
@@ -413,7 +413,7 @@ jobs:
 
       - name: Keep the score and the survivors
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mutants-${{ matrix.module }}-${{ strategy.job-index }}
           path: |
@@ -505,7 +505,7 @@ jobs:
 
       - name: Keep what the failed runs left
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: power-runs
           path: power_runs
@@ -663,7 +663,7 @@ jobs:
 
       - name: Keep the crashing inputs
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-long-artifacts
           path: fuzz/artifacts
