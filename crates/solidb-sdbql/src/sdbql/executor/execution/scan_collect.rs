@@ -63,6 +63,8 @@ pub(super) struct Plan<'q> {
     /// The loop variable's fields those clauses read; `None` when they need
     /// the whole document.
     pub(super) fields: Option<Vec<String>>,
+    /// Nested row-store reads. Columnar fallback needs top-level names.
+    row_paths: Option<Vec<String>>,
 }
 
 /// What a streaming COLLECT did, for the pipeline and for EXPLAIN.
@@ -120,11 +122,27 @@ pub(super) fn plan(clauses: &[BodyClause], i: usize) -> Option<Plan<'_>> {
     {
         return None;
     }
+    let mut fields = projection(&for_clause.variable, stages, collect);
+    let mut row_paths = None;
+    if let Some(names) = &mut fields {
+        use crate::storage::raw_rows::PATH_SEP;
+        if names.iter().any(|n| n.contains(PATH_SEP)) {
+            row_paths = Some(names.clone());
+            for n in names.iter_mut() {
+                if let Some(i) = n.find(PATH_SEP) {
+                    n.truncate(i);
+                }
+            }
+            names.sort_unstable();
+            names.dedup();
+        }
+    }
     Some(Plan {
         for_clause,
         stages,
         collect,
-        fields: projection(&for_clause.variable, stages, collect),
+        fields,
+        row_paths,
     })
 }
 
@@ -133,7 +151,7 @@ pub(super) fn plan(clauses: &[BodyClause], i: usize) -> Option<Plan<'_>> {
 /// the loop variable is out of scope, so nothing later can read it — except
 /// through `INTO`, whose members hold every variable (or the KEEP ones).
 fn projection(var: &str, stages: &[BodyClause], collect: &CollectClause) -> Option<Vec<String>> {
-    use super::super::projection::collect as field_reads;
+    use super::super::projection::collect_row_paths as field_reads;
     // A `` `@x` `` loop variable is what a missing bind var `@x` reads, and
     // the walk takes a bind variable for a constant.
     if var.starts_with('@') {
@@ -286,7 +304,7 @@ impl QueryExecutor<'_> {
         let fields = if gate.is_some() {
             None
         } else {
-            plan.fields.as_deref()
+            plan.row_paths.as_deref().or(plan.fields.as_deref())
         };
         // With FILTERs alone and no INTO, nothing of a row outlives it: one
         // context is reused, its document replaced in place.
@@ -386,12 +404,17 @@ impl QueryExecutor<'_> {
         let groups = fold.finish(self)?;
         self.check_budget(groups.len())?;
 
-        let decoded = match (&gate, &plan.fields, &typed) {
+        let decoded = match (&gate, fields, &typed) {
             (_, _, Some(typed)) => {
                 format!("reading only {} from the stored bytes", typed.describe())
             }
-            (None, Some(fields), None) if fields.is_empty() => "decoding no field".to_string(),
-            (None, Some(fields), None) => format!("decoding only {}", fields.join(", ")),
+            (None, Some([]), None) => "decoding no field".to_string(),
+            (None, Some(fields), None) => format!(
+                "decoding only {}",
+                fields
+                    .join(", ")
+                    .replace(crate::storage::raw_rows::PATH_SEP, ".")
+            ),
             _ => "decoding whole documents".to_string(),
         };
         let decoded = if partitions > 1 {
@@ -1208,6 +1231,16 @@ mod tests {
     }
 
     #[test]
+    fn object_paths_are_only_passed_to_row_decoders() {
+        let query =
+            parse("FOR o IN orders FILTER HAS(o.info,'a') COLLECT s=GET(o.info,'status') RETURN s")
+                .unwrap();
+        let p = plan(&query.body_clauses, 0).unwrap();
+        assert_eq!(p.fields.unwrap(), ["info"]);
+        assert_eq!(p.row_paths.unwrap(), ["info\u{1f}a", "info\u{1f}status"]);
+    }
+
+    #[test]
     fn shapes_it_streams() {
         assert_eq!(
             fields(
@@ -1243,7 +1276,7 @@ mod tests {
             "FOR o IN orders COLLECT s = o.status INTO g RETURN g",
             "FOR o IN orders COLLECT s = o.status INTO g KEEP o RETURN g",
             "FOR o IN orders COLLECT x = o RETURN x",
-            "FOR o IN orders FILTER HAS(o, 'a') COLLECT WITH COUNT INTO n RETURN n",
+            "FOR o IN orders FILTER HAS(o, @key) COLLECT WITH COUNT INTO n RETURN n",
             "FOR o IN orders LET o = 1 COLLECT x = o RETURN x",
             "FOR o IN orders COLLECT AGGREGATE n = COUNT(o[@f]) RETURN n",
             "FOR o IN orders FILTER (FOR x IN other FILTER x.k == o.k RETURN 1)[0] == 1 \

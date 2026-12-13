@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Row scans and streaming COLLECT can decode just the requested members for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get) with a literal path, [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) with a simple literal key and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) with literal keys. Dynamic keys and reads of the complete object keep the full input.
+
 - [APPROX_COUNT_DISTINCT](https://solidb.solisoft.net/docs/sdbql/functions/approx_count_distinct) computes the same HyperLogLog estimate using a 2 KiB bitmap for small arrays and sparse groups. Stored sketches remain compatible.
 
 - [CONTAINS_ANY](https://solidb.solisoft.net/docs/sdbql/functions/contains_any), [CONTAINS_ALL](https://solidb.solisoft.net/docs/sdbql/functions/contains_all) and [INTERSECTION_COUNT](https://solidb.solisoft.net/docs/sdbql/functions/intersection_count) reuse membership sets for shared array parameters. Set operations can borrow elements, and a two-array intersection count tracks only distinct matches.

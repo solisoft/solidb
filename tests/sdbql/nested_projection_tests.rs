@@ -113,3 +113,24 @@ fn the_shape_of_the_benchmark_query() {
                  t: f.sort_identifier, l: d.label_ids ?? []}",
     );
 }
+
+#[test]
+fn literal_object_reads_preserve_missing_null_array_and_fallback_semantics() {
+    let (engine, _tmp) = engine();
+    for body in [
+        "RETURN [HAS(d, 'listing'), GET(d, 'listing.kind', d.status), GET(d, 'tasks.0.name')]",
+        "RETURN [GET(d.listing, 'a.b'), HAS(d.listing, 'a.b'), HAS(d.listing, 'kind')]",
+        "RETURN [GET(d.listing, 'missing', d.listing.kind), GET(d.listing, 'names.fr')]",
+        "LET l = d.listing ?? {} RETURN [GET(l, 'kind'), KEEP(l, ['names','a.b'])]",
+        "LET n = GET(d, 'listing').names RETURN n.fr",
+        "RETURN [GET(d.listing,'...'), GET(d.listing, ''), GET(d.listing, d.status)]",
+        "RETURN [KEEP(d,'status','_key'), GET(d, '_id'), HAS(d,'_rev')]",
+        "FILTER IS_OBJECT(d.listing) RETURN KEEP(d.listing, ['a.b','kind'])",
+        "FILTER HAS(d.listing,'kind') COLLECT WITH COUNT INTO n RETURN n",
+        "FILTER GET(d.listing,'kind') == 'RISK' COLLECT WITH COUNT INTO n RETURN n",
+        "COLLECT k = GET(d,'listing.kind',d.status) WITH COUNT INTO n SORT k RETURN [k,n]",
+        "COLLECT k = d.status INTO g = KEEP(d, ['status','_key']) SORT k RETURN [k,g]",
+    ] {
+        same(&engine, body);
+    }
+}

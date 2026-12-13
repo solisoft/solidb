@@ -7,8 +7,8 @@
 //! analysis below proves the query only ever reads `var.field`, the scan
 //! decodes just those fields.
 //!
-//! The analysis is deliberately narrow. Any use of the variable other than a
-//! field access (`RETURN doc`, `HAS(doc, …)`, `doc[@f]`, `MERGE(doc, …)`), and
+//! Literal keys in GET, HAS and KEEP also count as field reads.
+//! Any use of the variable other than a field access (`RETURN doc`, `HAS(doc, @key)`, `doc[@f]`, `MERGE(doc, …)`), and
 //! any construct it does not walk (subqueries, lambdas, inline array
 //! operators, window functions, COLLECT, joins, mutations), gives up and the
 //! scan returns whole documents as before.
@@ -214,9 +214,129 @@ pub(super) fn collect(expr: &Expression, var: &str, out: &mut Vec<String>) -> Op
     Some(())
 }
 
+/// Keep nested paths for the row decoder. Columnar scans use only the heads.
+pub(super) fn collect_row_paths(expr: &Expression, var: &str, out: &mut Vec<String>) -> Option<()> {
+    let mut paths = Vec::new();
+    collect_paths(expr, var, &Aliases::new(), &mut paths)?;
+    let sep = PATH_SEP.to_string();
+    out.extend(paths.into_iter().map(|p| p.join(&sep)));
+    Some(())
+}
+
 /// The names that stand for a path of the scanned document: `f` after
 /// `LET f = d.listing ?? {}` is `["listing"]`.
 type Aliases = std::collections::HashMap<String, Vec<String>>;
+
+/// A plain field chain has one unambiguous source. In particular,
+/// `GET(d, "x").a` is a computed result, not an alias for `d.x`.
+fn field_chain(expr: &Expression, var: &str, aliases: &Aliases) -> Option<Vec<String>> {
+    use Expression as E;
+    let mut base = expr;
+    let mut tail = Vec::new();
+    while let E::FieldAccess(inner, field) | E::OptionalFieldAccess(inner, field) = base {
+        if field.contains(['.', PATH_SEP]) {
+            return None;
+        }
+        tail.push(field.clone());
+        base = inner;
+    }
+    let E::Variable(name) = base else { return None };
+    let mut path = if name == var {
+        Vec::new()
+    } else {
+        aliases.get(name)?.clone()
+    };
+    path.extend(tail.into_iter().rev());
+    Some(path)
+}
+
+/// Narrow object reads only when all keys are statically known. Leave the
+/// function itself in place to distinguish missing, null and non-object values.
+fn object_paths(
+    name: &str,
+    args: &[Expression],
+    var: &str,
+    aliases: &Aliases,
+) -> Option<Vec<Vec<String>>> {
+    use serde_json::Value;
+    use Expression as E;
+    // Keep path expansion bounded for long user-supplied paths and key lists.
+    const MAX_PARTS: usize = 64;
+    let (base, keys) = args.split_first()?;
+    let key = |expr: &Expression| match expr {
+        E::Literal(Value::String(s)) => Some(s.clone()),
+        _ => None,
+    };
+    let mut suffixes = Vec::new();
+    match name {
+        "GET" if (1..=2).contains(&keys.len()) => {
+            let path = key(&keys[0])?;
+            if path.contains('.') {
+                let parts: Vec<_> = path
+                    .split('.')
+                    .filter(|s| !s.is_empty())
+                    .take(MAX_PARTS + 1)
+                    .map(str::to_owned)
+                    .collect();
+                // An all-dot path returns the entire input.
+                if parts.is_empty() || parts.len() > MAX_PARTS {
+                    return None;
+                }
+                suffixes.push(parts);
+            } else {
+                suffixes.push(vec![path]);
+            }
+        }
+        "HAS" if keys.len() == 1 => {
+            let name = key(&keys[0])?;
+            // A dotted key has precedence over a path of the same spelling.
+            if name.contains('.') {
+                return None;
+            }
+            suffixes.push(vec![name]);
+        }
+        "KEEP" if !keys.is_empty() => {
+            for arg in keys {
+                let added = match arg {
+                    E::Array(items) => items.len(),
+                    E::Literal(Value::Array(items)) => items.len(),
+                    _ => 1,
+                };
+                if suffixes.len() + added > MAX_PARTS {
+                    return None;
+                }
+                match arg {
+                    E::Array(items) => {
+                        for item in items {
+                            suffixes.push(vec![key(item)?]);
+                        }
+                    }
+                    E::Literal(Value::Array(items)) => {
+                        for item in items {
+                            suffixes.push(vec![item.as_str()?.to_owned()]);
+                        }
+                    }
+                    _ => suffixes.push(vec![key(arg)?]),
+                }
+            }
+        }
+        _ => return None,
+    }
+    let prefix = field_chain(base, var, aliases)?;
+    if suffixes.is_empty() || suffixes.iter().flatten().any(|k| k.contains(PATH_SEP)) {
+        return None;
+    }
+    Some(
+        suffixes
+            .into_iter()
+            .map(|parts| {
+                let mut path = prefix.clone();
+                path.extend(parts);
+                path
+            })
+            .collect(),
+    )
+}
 
 /// [`collect`] keeping the whole path of each read: `d.listing.kind` reads
 /// `["listing", "kind"]`, `d.listing` alone `["listing"]`, and a name of
@@ -295,6 +415,14 @@ fn collect_paths(
         E::UnaryOp { operand, .. } => walk(operand),
         E::Object(pairs) => pairs.iter().try_for_each(|(_, e)| walk(e)),
         E::FunctionCall { name, args } => {
+            if let Some(paths) = object_paths(name, args, var, aliases) {
+                // GET evaluates its default even when the path exists.
+                if name == "GET" && args.len() == 3 {
+                    walk(&args[2])?;
+                }
+                out.extend(paths);
+                return Some(());
+            }
             let mut read = Vec::new();
             for arg in args {
                 collect_paths(arg, var, aliases, &mut read)?;
@@ -372,12 +500,7 @@ fn alias_path(
     if !matches!(expr, E::FieldAccess(..) | E::OptionalFieldAccess(..)) {
         return None;
     }
-    let mut paths = Vec::new();
-    collect_paths(expr, var, aliases, &mut paths)?;
-    match paths.as_slice() {
-        [path] => Some(path.clone()),
-        _ => None,
-    }
+    field_chain(expr, var, aliases)
 }
 
 /// [`scan_projection`] with paths: the fields of the scanned documents the
@@ -528,7 +651,7 @@ mod tests {
             "FOR doc IN posts RETURN doc",
             "FOR doc IN posts RETURN MERGE(doc, {x: 1})",
             "FOR doc IN posts RETURN doc[@f]",
-            "FOR doc IN posts FILTER HAS(doc, \"a\") RETURN doc.a",
+            "FOR doc IN posts FILTER HAS(doc, @key) RETURN doc.a",
             "FOR doc IN posts RETURN (FOR x IN other RETURN doc.a)",
             "FOR doc IN posts COLLECT a = doc.a RETURN a",
             "FOR doc IN posts UPDATE doc WITH {a: 1} IN posts",
@@ -543,6 +666,39 @@ mod tests {
     fn paths(q: &str) -> Option<Vec<String>> {
         let query = parse(q).unwrap();
         scan_paths(&query).map(|(_, p)| p.into_iter().map(|p| p.replace(PATH_SEP, ">")).collect())
+    }
+
+    #[test]
+    fn object_functions_read_only_known_keys() {
+        assert_eq!(
+            fields("FOR d IN c RETURN HAS(d,'a')"),
+            Some(vec!["a".into()])
+        );
+        assert_eq!(
+            paths(
+                "FOR d IN c LET o = d.o RETURN [GET(o,'x.y',d.f), HAS(o,'z'), KEEP(o,['a','b'])]"
+            ),
+            Some(vec![
+                "f".into(),
+                "o>a".into(),
+                "o>b".into(),
+                "o>x>y".into(),
+                "o>z".into()
+            ])
+        );
+        assert_eq!(
+            paths("FOR d IN c RETURN GET(d,'a.b')"),
+            Some(vec!["a>b".into()])
+        );
+        for body in [
+            "GET(d.o,@key)",
+            "GET(d.o,'...')",
+            "HAS(d.o,'a.b')",
+            "KEEP(d.o,d.k)",
+            "GET(d.o,'a',d.o)",
+        ] {
+            assert_eq!(paths(&format!("FOR d IN c RETURN {body}")), None, "{body}");
+        }
     }
 
     #[test]
