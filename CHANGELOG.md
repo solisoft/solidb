@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- The documentation site and admin console now select Soli 3.3.6 per project, including on hosts with an older launcher that supports exact versions.
+- The documentation site and admin console now select Soli 3.5.0 per project, including on hosts with an older launcher that supports exact versions.
 
 ## [3.8.0](https://github.com/solisoft/solidb/compare/v3.7.0...v3.8.0) (2026-12-13)
 
