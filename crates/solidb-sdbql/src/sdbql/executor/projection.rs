@@ -16,7 +16,7 @@
 use crate::sdbql::ast::{
     BodyClause, Expression, ForClause, GraphTraversalClause, Query, TemplateStringPart,
 };
-use crate::storage::raw_rows::{MemberRead, RowProjection, PATH_SEP};
+use crate::storage::raw_rows::{MemberRead, RowProjection, MAX_MEMBER_READS, PATH_SEP};
 
 /// The collection `FOR` whose documents `query` only reads through top-level
 /// field accesses, and those fields (sorted, deduplicated). `None` when the
@@ -243,14 +243,16 @@ impl Reads {
         self.members.dedup();
         // Another use of the object (including a default argument) needs
         // its own projection. Never truncate a value observed elsewhere.
-        let member = match self.members.as_slice() {
-            [pair] if !self.paths.iter().any(|p| p.first() == Some(&pair.object)) => {
-                Some(pair.clone())
-            }
-            _ => None,
-        };
-        for read in self.members {
-            self.paths.push(vec![read.object]);
+        let project = self.members.len() <= MAX_MEMBER_READS
+            && self
+                .members
+                .iter()
+                .all(|read| !self.paths.iter().any(|p| p.first() == Some(&read.object)));
+        for read in &self.members {
+            self.paths.push(vec![read.object.clone()]);
+        }
+        if !project {
+            self.members.clear();
         }
         self.paths.sort_unstable();
         let sep = PATH_SEP.to_string();
@@ -266,7 +268,7 @@ impl Reads {
         }
         RowProjection {
             fields: fields.into(),
-            member,
+            members: self.members,
         }
     }
 }
@@ -498,7 +500,28 @@ fn collect_paths(expr: &Expression, var: &str, aliases: &Aliases, out: &mut Read
         E::UnaryOp { operand, .. } => walk(operand),
         E::Object(pairs) => pairs.iter().try_for_each(|(_, e)| walk(e)),
         E::FunctionCall { name, args } => {
-            if matches!(name.as_str(), "GET" | "HAS" | "KEEP")
+            // KEEP accepts separate keys or an array. Only narrow when
+            // every key is understood, otherwise walk the full argument list.
+            if name == "KEEP" && args.len() >= 2 {
+                let keys = match &args[1..] {
+                    [E::Array(items)] => items.as_slice(),
+                    keys => keys,
+                };
+                if (1..=MAX_MEMBER_READS).contains(&keys.len()) {
+                    if let Some(reads) = keys
+                        .iter()
+                        .map(|k| member_read(&args[0], k, var))
+                        .collect::<Option<Vec<_>>>()
+                    {
+                        for read in reads {
+                            out.paths.push(vec![read.selector.clone()]);
+                            out.members.push(read);
+                        }
+                        return Some(());
+                    }
+                }
+            }
+            if matches!(name.as_str(), "GET" | "HAS")
                 && (args.len() == 2 || (name == "GET" && args.len() == 3))
             {
                 if let Some(read) = member_read(&args[0], &args[1], var) {
@@ -661,7 +684,7 @@ pub(super) fn scan_paths(query: &Query) -> Option<(&ForClause, RowProjection)> {
     )?;
 
     let reads = paths.finish();
-    (reads.member.is_some() || reads.fields.as_ref() != fields).then_some((for_clause, reads))
+    (!reads.members.is_empty() || reads.fields.as_ref() != fields).then_some((for_clause, reads))
 }
 
 #[cfg(test)]
@@ -753,7 +776,9 @@ mod tests {
     fn member_selection_requires_exclusive_use_of_the_object() {
         let member = |body: &str| {
             let query = parse(&format!("FOR d IN c RETURN {body}")).unwrap();
-            scan_paths(&query).and_then(|(_, r)| r.member)
+            scan_paths(&query)
+                .map(|(_, r)| r.members)
+                .unwrap_or_default()
         };
         for body in [
             "GET(d.o,d.k,d.f)",
@@ -762,28 +787,35 @@ mod tests {
         ] {
             assert_eq!(
                 member(body),
-                Some(MemberRead {
+                vec![MemberRead {
                     object: "o".into(),
                     selector: "k".into(),
                     ..Default::default()
-                }),
+                }],
                 "{body}"
             );
         }
-        let read = member("GET(d.o,CONCAT('p','_',d.k,'_fr'))").unwrap();
+        let read = member("GET(d.o,CONCAT('p','_',d.k,'_fr'))").pop().unwrap();
         assert_eq!(read.prefix, "p_");
         assert_eq!(read.suffix, "_fr");
         for body in [
             "[GET(d.o,CONCAT('a',d.k)),HAS(d.o,CONCAT('b',d.k))]",
+            "[HAS(d.o,d.k),KEEP(d.o,d.k2)]",
+            "KEEP(d.o,d.k,d.k2)",
+            "KEEP(d.o,[d.k,d.k2])",
+        ] {
+            assert_eq!(member(body).len(), 2, "{body}");
+        }
+        for body in [
+            "KEEP(d.o,d.k,d.k2,d.k3,d.k4,d.k5,d.k6,d.k7,d.k8,d.k9)",
             "KEEP(d.o,CONCAT(d.k,d.second))",
             "[d.o,GET(d.o,d.k)]",
             "GET(d.o,d.k,d.o.f)",
-            "[HAS(d.o,d.k),KEEP(d.o,d.k2)]",
             "GET(d.o,d.o)",
             "GET(d.o,@k)",
             "GET(d.o,d.keys.k)",
         ] {
-            assert_eq!(member(body), None, "{body}");
+            assert!(member(body).is_empty(), "{body}");
         }
     }
 

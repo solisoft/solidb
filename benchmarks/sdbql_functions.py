@@ -159,7 +159,15 @@ def projection(sql, post, measure):
         if sql(f"FOR item IN @docs INSERT item INTO {collection}", docs=docs)["inserted"] != len(docs):
             raise ValueError(f"Incomplete fixture for {collection}")
         numbers = list(range(len(docs)))
+        pairs = [{k: d["o"][k] for k in (d["key"], d["selector"]) if k in d["o"]} for d in docs]
         for expr, expected in [
+            ("KEEP(w.o,w.key,w.selector)", pairs),
+            ("KEEP(w.o,[w.key,w.selector])", pairs),
+            ("[GET(w.o,w.key),GET(w.o,w.selector,-1)]",
+             [[d["o"][d["key"]], d["o"].get(d["selector"], -1)] for d in docs]),
+            ("[HAS(w.o,w.selector),GET(w.o,w.key)]",
+             [[d["selector"] in d["o"], d["o"][d["key"]]] for d in docs]),
+            ("KEEP(w.o,w.key,CONCAT('k',w.suffix))", pairs),
             ("w.o.k0", numbers),
             ("GET(w.o,'k0')", numbers),
             ("GET(w,'o.k0')", numbers),

@@ -460,70 +460,95 @@ pub struct MemberRead {
     pub suffix: String,
 }
 
+/// Bound per-row selector matching and scratch space.
+pub const MAX_MEMBER_READS: usize = 8;
+
 /// A query may read an object only through a key stored in a sibling
 /// field. Keep the whole object in the ordinary projection for fallback.
 #[derive(Clone, Debug)]
 pub struct RowProjection {
     pub fields: std::sync::Arc<[String]>,
-    pub member: Option<MemberRead>,
+    pub members: Vec<MemberRead>,
 }
 
 impl From<Vec<String>> for RowProjection {
     fn from(fields: Vec<String>) -> Self {
         Self {
             fields: fields.into(),
-            member: None,
+            members: Vec::new(),
         }
     }
 }
 
 impl RowProjection {
     pub fn decode(&self, bytes: &[u8]) -> crate::error::DbResult<serde_json::Value> {
-        if let Some(read) = &self.member {
-            if let Some(value) = self.project_member(bytes, read) {
+        if !self.members.is_empty() {
+            if let Some(value) = self.project_members(bytes) {
                 return Ok(value);
             }
         }
         super::serializer::deserialize_doc_projected(bytes, &self.fields)
     }
 
-    fn project_member(&self, bytes: &[u8], read: &MemberRead) -> Option<serde_json::Value> {
-        let object = read.object.as_str();
-        let selector = read.selector.as_str();
-        if SYSTEM_FIELDS.contains(&selector) || SYSTEM_FIELDS.contains(&object) {
+    fn project_members(&self, bytes: &[u8]) -> Option<serde_json::Value> {
+        use std::borrow::Cow;
+        if self.members.len() > MAX_MEMBER_READS
+            || self.members.iter().any(|r| {
+                SYSTEM_FIELDS.contains(&r.selector.as_str())
+                    || SYSTEM_FIELDS.contains(&r.object.as_str())
+            })
+        {
             return None;
         }
         let doc = StoredDocRef::parse(bytes)?;
-        let mut key = None;
+        let mut keys = [const { None }; MAX_MEMBER_READS];
+        let mut tree = PathTree::new(&self.fields);
+        // Keep only borrowed slices until the selectors are known. A key
+        // may follow its object, and the last occurrence of a field wins.
+        let mut values = vec![None; tree.members.len()];
         visit_map(doc.data, |name, raw| {
-            if name == selector.as_bytes() {
-                key = rmp_serde::from_slice::<&str>(raw).ok();
+            if let Some(i) = tree
+                .members
+                .iter()
+                .position(|(field, _)| field.as_bytes() == name)
+            {
+                values[i] = Some(raw);
             }
         })?;
-        // GET splits dotted paths, whereas HAS prefers a literal dotted key.
-        // Leave those and non-string selectors to the ordinary evaluator.
-        let key = key?;
-        let combined;
-        let key = if read.prefix.is_empty() && read.suffix.is_empty() {
-            key
-        } else {
-            combined = format!("{}{}{}", read.prefix, key, read.suffix);
-            combined.as_str()
-        };
-        if key.contains('.') {
-            return None;
+        for (slot, read) in keys.iter_mut().zip(&self.members) {
+            let at = tree
+                .members
+                .iter()
+                .position(|(name, _)| *name == read.selector)?;
+            let text = rmp_serde::from_slice::<&str>(values[at]?).ok()?;
+            let key = slot.insert(Cow::Borrowed(text));
+            if !read.prefix.is_empty() || !read.suffix.is_empty() {
+                *key = Cow::Owned(format!("{}{}{}", read.prefix, key, read.suffix));
+            }
+            // GET splits dotted paths, whereas HAS prefers a literal dotted key.
+            if key.contains('.') {
+                return None;
+            }
+            let (_, node) = tree
+                .members
+                .iter_mut()
+                .find(|(name, _)| *name == read.object)?;
+            node.whole = false;
+            node.members.push((
+                key,
+                PathTree {
+                    whole: true,
+                    members: Vec::new(),
+                },
+            ));
         }
-        let mut tree = PathTree::new(&self.fields);
-        let (_, node) = tree.members.iter_mut().find(|(name, _)| *name == object)?;
-        node.whole = false;
-        node.members.push((
-            key,
-            PathTree {
-                whole: true,
-                members: Vec::new(),
-            },
-        ));
-        project_paths(bytes, &tree)
+        let mut map = serde_json::Map::new();
+        for ((name, node), raw) in tree.members.iter().zip(values) {
+            if let Some(raw) = raw {
+                map.insert((*name).to_owned(), decode_node(raw, node)?);
+            }
+        }
+        finish_projection(&doc, &tree, map)
     }
 }
 
@@ -632,11 +657,19 @@ fn project_paths(bytes: &[u8], tree: &PathTree) -> Option<serde_json::Value> {
     if !readable {
         return None;
     }
+    finish_projection(&doc, tree, map)
+}
+
+fn finish_projection(
+    doc: &StoredDocRef,
+    tree: &PathTree,
+    mut map: serde_json::Map<String, serde_json::Value>,
+) -> Option<serde_json::Value> {
     // System fields last, whole (they are strings), overriding a same-named
     // data field, as the full decode does.
     for (name, _) in &tree.members {
         if SYSTEM_FIELDS.contains(name) {
-            let Out::Str(text) = system_value(&doc, name)? else {
+            let Out::Str(text) = system_value(doc, name)? else {
                 return None;
             };
             map.insert((*name).to_owned(), serde_json::Value::String(text));
@@ -724,11 +757,11 @@ mod tests {
     fn member_projection_uses_the_current_row_and_preserves_nulls() {
         let plan = RowProjection {
             fields: vec!["k".into(), "o".into()].into(),
-            member: Some(MemberRead {
+            members: vec![MemberRead {
                 object: "o".into(),
                 selector: "k".into(),
                 ..Default::default()
-            }),
+            }],
         };
         for k in ["a", "b", "absent", "雪", "x\u{1f}y", ""] {
             let row = json!({"o":{"a":1,"b":null,"雪":3,"x\u{1f}y":4,"":5},"k":k});
@@ -743,6 +776,29 @@ mod tests {
         }
         for k in [json!("a.b"), json!(null), json!(5), json!(["a", "b"])] {
             let row = json!({"o":{"a.b":3,"a":{"b":4}},"k":k});
+            assert_eq!(plan.decode(&stored(row.clone())).unwrap(), row);
+        }
+    }
+
+    #[test]
+    fn multiple_members_are_selected_together_or_fall_back_together() {
+        let plan = RowProjection {
+            fields: vec!["a".into(), "b".into(), "o".into()].into(),
+            members: ["a", "b"]
+                .map(|selector| MemberRead {
+                    object: "o".into(),
+                    selector: selector.into(),
+                    ..Default::default()
+                })
+                .to_vec(),
+        };
+        let row = json!({"a":"x","b":"y","o":{"x":1,"y":null,"z":2}});
+        assert_eq!(
+            plan.decode(&stored(row)).unwrap(),
+            json!({"a":"x","b":"y","o":{"x":1,"y":null}})
+        );
+        for key in [json!("y.z"), json!(null), json!(42), json!(["y", "z"])] {
+            let row = json!({"a":"x","b":key,"o":{"x":1,"y":null,"z":2}});
             assert_eq!(plan.decode(&stored(row.clone())).unwrap(), row);
         }
     }

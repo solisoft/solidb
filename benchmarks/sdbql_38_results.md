@@ -320,3 +320,42 @@ the expanded fixture left two of those six cases slower. On 32 fields,
 the literal HAS count went from 0.0899 to 0.0904 ms and returning KEEP
 with a sibling selector from 0.1146 to 0.1175 ms. On 256 fields the
 literal HAS return went from 0.237 to 0.203 ms in this repeat.
+
+## Reading several dynamic members in one scan
+
+14 December 2026. Run `python3 benchmarks/sdbql_38.py --projection BEFORE AFTER`.
+Baseline `cbbfb575`. Each binary ran four times in alternating order
+on local temporary databases with the result cache off. The table shows
+median server milliseconds per 100 documents, with one warm-up and nine
+timed requests per run. Both binaries use the CI profile.
+
+The 108 cases include 30 new checks on objects with 32, 256 and 1,024
+numeric members. Each row selects k0 and a second key that varies by row
+and is missing every tenth row. Python checks the sorted results and the
+non-null counts. The previous 78 cases provide single-key controls.
+
+| Case on 1,024 fields | Before (ms) | After (ms) | Speedup |
+|---|---:|---:|---:|
+| `RETURN KEEP(w.o,w.key,w.selector)` | 15.286 | 0.852 | 17.94× |
+| `COUNT KEEP(w.o,w.key,w.selector)` | 14.108 | 0.834 | 16.91× |
+| `RETURN KEEP(w.o,[w.key,w.selector])` | 15.318 | 0.856 | 17.90× |
+| `COUNT KEEP(w.o,[w.key,w.selector])` | 14.078 | 0.847 | 16.63× |
+| `RETURN [GET(w.o,w.key),GET(w.o,w.selector,-1)]` | 15.347 | 0.837 | 18.34× |
+| `COUNT [GET(w.o,w.key),GET(w.o,w.selector,-1)]` | 14.704 | 0.818 | 17.97× |
+| `RETURN [HAS(w.o,w.selector),GET(w.o,w.key)]` | 15.468 | 0.816 | 18.95× |
+| `COUNT [HAS(w.o,w.selector),GET(w.o,w.key)]` | 14.131 | 0.829 | 17.04× |
+| `RETURN KEEP(w.o,w.key,CONCAT('k',w.suffix))` | 15.119 | 0.872 | 17.34× |
+| `COUNT KEEP(w.o,w.key,CONCAT('k',w.suffix))` | 14.140 | 0.862 | 16.41× |
+
+All 30 two-key cases improved. Speedups ranged from 1.98× to 18.95×
+with a median of 10.11×. The decoder retains borrowed slices for requested
+fields so a selector can occur after its object without a second map walk.
+
+We also reran the original 78 controls with 39 timed requests per run.
+Their median speedup was 1.01×. For the 16 single dynamic key cases on
+1,024 fields, every case improved in both sweeps and the longer repeat
+had a median speedup of 1.21×. Results for other controls varied. Sixteen
+controls were slower in both sweeps, including twelve fixed-key cases.
+For example, the 1,024-field fixed KEEP count took about 5% longer in
+the first sweep and 9% longer in the repeat. These local measurements
+cover numeric objects and do not predict end-to-end application latency.

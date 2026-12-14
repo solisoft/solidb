@@ -17,6 +17,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p>Row scans can resolve up to eight dynamic keys together for <a href="/docs/sdbql/functions/get">GET</a>, <a href="/docs/sdbql/functions/has">HAS</a> and <a href="/docs/sdbql/functions/keep">KEEP</a>, including KEEP with separate key arguments or an array of sibling fields.</p>
     <p>Row scans for <a href="/docs/sdbql/functions/get">GET</a>, <a href="/docs/sdbql/functions/has">HAS</a> and <a href="/docs/sdbql/functions/keep">KEEP</a> can decode just one member when CONCAT combines a sibling string field with literal strings. Projected scans skip numeric values directly by their encoded width.</p>
     <p>Row scans can use a key stored in the same document for <a href="/docs/sdbql/functions/get">GET</a>, <a href="/docs/sdbql/functions/has">HAS</a> and <a href="/docs/sdbql/functions/keep">KEEP</a>. Reading one member of a large object skips decoding its siblings, including in primary-key order and streaming counts.</p>
     <p><a href="/docs/sdbql/sort">SORT</a> by primary key can decode only the requested fields in either direction, including pages with an offset and a limit.</p>
