@@ -153,3 +153,35 @@ fn primary_order_preserves_projected_rows_and_page_boundaries() {
         }
     }
 }
+
+#[test]
+fn sibling_keys_follow_each_stored_row_in_scans_pages_and_counts() {
+    let (engine, _tmp) = engine();
+    let acts = engine.get_collection("acts").unwrap();
+    let rows = ["a", "b", "absent", "雪", "a.b", ""]
+        .into_iter()
+        .enumerate()
+        .map(|(i, k)| {
+            json!({
+                "_key":format!("dyn{i}"), "key":k, "backup":"b",
+                "o":{"a":{"b":1},"a.b":10,"b":null,"雪":3,"":4,"unrelated":i}
+            })
+        })
+        .collect();
+    acts.insert_batch(rows).unwrap();
+    for body in [
+        "FILTER HAS(d,'key') RETURN [GET(d.o,d.key,9),HAS(d.o,d.key),KEEP(d.o,d.key)]",
+        "FILTER HAS(d,'key') LIMIT 6 RETURN GET(d.o,d.key,d.o.unrelated)",
+        "FILTER HAS(d,'key') SORT d._key RETURN [GET(d.o,d.key),d.o]",
+        "FILTER HAS(d,'key') RETURN [GET(d.o,d.key),GET(d.o,d.backup)]",
+        "FILTER HAS(d,'key') FILTER HAS(d.o,d.key) COLLECT WITH COUNT INTO n RETURN n",
+        "FILTER HAS(d,'key') COLLECT v = GET(d.o,d.key,9) WITH COUNT INTO n SORT v RETURN [v,n]",
+        "SORT d._key DESC LIMIT 6,6 RETURN GET(d.o,d.key,9)",
+        "SORT d._key RETURN d.key == null ? false : HAS(d.o,d.key)",
+        "RETURN GET(d.o,d.key,9)",
+    ] {
+        let projected = run(&engine, &format!("FOR d IN acts {body}")).unwrap();
+        let full = run(&engine, &format!("FOR w IN acts LET d = w {body}")).unwrap();
+        assert_eq!(projected, full, "{body}");
+    }
+}

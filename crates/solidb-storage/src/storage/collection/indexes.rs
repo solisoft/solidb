@@ -2692,7 +2692,7 @@ impl Collection {
     }
 
     /// Share the key range, direction and row limit with the full document walk.
-    fn primary_rows<T>(
+    pub fn primary_rows<T>(
         &self,
         ascending: bool,
         limit: Option<usize>,

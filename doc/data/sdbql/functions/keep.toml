@@ -13,6 +13,7 @@ Use it to return a few fields of a document, to build a payload from a list of a
 '''
 
 notes = '''
+- For `KEEP(d.details, d.key)`, the row decoder can select a different member on each document. Both fields must be at the top level, and the key must be a simple string. Dotted keys, computed expressions and other uses of the same object retain the full input.
 - A row scan can decode just the requested members for literal keys such as `KEEP(d.listing, ["kind", "status"])`. A key list computed per row needs the full input object.
 - `null` for `object` gives `null`.
 - Anything else that is not an object, an array included, fails with `KEEP: first argument must be an object`. To apply it to each member of an array, use `array[* RETURN KEEP(CURRENT, …)]` or a `FOR`.

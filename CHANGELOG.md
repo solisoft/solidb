@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Row scans can use a key stored in the same document for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep). Reading one member of a large object skips decoding its siblings, including in primary-key order and streaming counts.
+
 - [SORT](https://solidb.solisoft.net/docs/sdbql/sort) by primary key can decode only the requested fields in either direction, including pages with an offset and a limit.
 
 - Row scans and streaming COLLECT can decode just the requested members for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get) with a literal path, [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) with a simple literal key and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) with literal keys. Dynamic keys and reads of the complete object keep the full input.

@@ -241,3 +241,34 @@ of four medians, with one warm-up followed by nine samples per run.
 | `COUNT KEEP(w.o,'k0')` | 13.207 | 0.747 | 17.67× |
 | `RETURN GET(w.o,w.key)` | 18.909 | 16.662 | 1.14× |
 | `COUNT GET(w.o,w.key)` | 13.478 | 13.673 | 0.99× |
+
+## Selecting a member with a sibling key
+
+14 December 2026. Run `python3 benchmarks/sdbql_38.py --projection BEFORE AFTER`.
+The baseline is `24f60183`. The expanded fixture covers 60 cases. Each
+document contains a constant `key` field and a varying `selector` field.
+Every tenth selector refers to an absent member. The Python reference
+checks every output row in primary key order. The count queries check for
+non-null results, so both a false HAS and an empty KEEP still count.
+
+Both local CI-profile binaries ran four times each in alternating order
+with query caching disabled. Times are median server milliseconds for 100
+documents. Each run takes the median of nine samples after a warm-up.
+The computed CONCAT selector deliberately exercises full decoding.
+
+| Case on 1,024 fields | Before (ms) | After (ms) | Speedup |
+|---|---:|---:|---:|
+| `RETURN GET(w.o,w.selector,-1)` | 15.499 | 1.170 | 13.25× |
+| `COUNT GET(w.o,w.selector,-1)` | 13.642 | 1.463 | 9.32× |
+| `RETURN HAS(w.o,w.selector)` | 15.326 | 1.143 | 13.40× |
+| `COUNT HAS(w.o,w.selector)` | 13.445 | 1.112 | 12.10× |
+| `RETURN KEEP(w.o,w.selector)` | 15.574 | 1.144 | 13.62× |
+| `COUNT KEEP(w.o,w.selector)` | 14.101 | 1.135 | 12.42× |
+| `RETURN GET(w.o,CONCAT(w.selector,''),-1)` | 15.923 | 15.680 | 1.02× |
+| `COUNT GET(w.o,CONCAT(w.selector,''),-1)` | 14.317 | 13.949 | 1.03× |
+
+Two fixed-key GET counts were slower on the 1,024-field fixture. The
+full sweep measured 0.760 → 0.961 ms and 0.776 → 0.870 ms. An isolated
+repeat with 39 timed requests per run measured 0.747 → 0.802 ms and
+0.756 → 0.788 ms. The slowdown was smaller but still present. Fixed-key
+GET returns were within 1% in that repeat.

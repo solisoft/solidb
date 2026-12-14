@@ -442,6 +442,66 @@ pub fn project(bytes: &[u8], fields: &[String]) -> Option<serde_json::Value> {
     Some(serde_json::Value::Object(map))
 }
 
+/// A query may read an object only through a key stored in a sibling
+/// field. Keep the whole object in the ordinary projection for fallback.
+#[derive(Clone, Debug)]
+pub struct RowProjection {
+    pub fields: std::sync::Arc<[String]>,
+    pub member: Option<(String, String)>,
+}
+
+impl From<Vec<String>> for RowProjection {
+    fn from(fields: Vec<String>) -> Self {
+        Self {
+            fields: fields.into(),
+            member: None,
+        }
+    }
+}
+
+impl RowProjection {
+    pub fn decode(&self, bytes: &[u8]) -> crate::error::DbResult<serde_json::Value> {
+        if let Some((object, selector)) = &self.member {
+            if let Some(value) = self.project_member(bytes, object, selector) {
+                return Ok(value);
+            }
+        }
+        super::serializer::deserialize_doc_projected(bytes, &self.fields)
+    }
+
+    fn project_member(
+        &self,
+        bytes: &[u8],
+        object: &str,
+        selector: &str,
+    ) -> Option<serde_json::Value> {
+        if SYSTEM_FIELDS.contains(&selector) || SYSTEM_FIELDS.contains(&object) {
+            return None;
+        }
+        let doc = StoredDocRef::parse(bytes)?;
+        let mut key = None;
+        visit_map(doc.data, |name, raw| {
+            if name == selector.as_bytes() {
+                key = rmp_serde::from_slice::<&str>(raw).ok();
+            }
+        })?;
+        // GET splits dotted paths, whereas HAS prefers a literal dotted key.
+        // Leave those and non-string selectors to the ordinary evaluator.
+        let key = key.filter(|s| !s.contains('.'))?;
+        let mut tree = PathTree::new(&self.fields);
+        let (_, node) = tree.members.iter_mut().find(|(name, _)| *name == object)?;
+        node.whole = false;
+        node.members.push((
+            key,
+            PathTree {
+                whole: true,
+                members: Vec::new(),
+            },
+        ));
+        project_paths(bytes, &tree)
+    }
+}
+
 /// Joins the steps of a path in a projection's field: `"listing\u{1f}kind"`
 /// reads `kind` of the object `listing`. A query reading a name that holds
 /// this character is never projected by path (`projection::scan_paths`).
@@ -635,6 +695,29 @@ mod tests {
     /// The single-pass projection keeps exactly the fields asked for, with
     /// the values (system fields included, shadowing a data field of the
     /// same name) the full decode gives them.
+    #[test]
+    fn member_projection_uses_the_current_row_and_preserves_nulls() {
+        let plan = RowProjection {
+            fields: vec!["k".into(), "o".into()].into(),
+            member: Some(("o".into(), "k".into())),
+        };
+        for k in ["a", "b", "absent", "雪", "x\u{1f}y", ""] {
+            let row = json!({"o":{"a":1,"b":null,"雪":3,"x\u{1f}y":4,"":5},"k":k});
+            let mut selected = json!({});
+            if let Some(v) = row["o"].get(k) {
+                selected[k] = v.clone();
+            }
+            assert_eq!(
+                plan.decode(&stored(row)).unwrap(),
+                json!({"k":k,"o":selected})
+            );
+        }
+        for k in [json!("a.b"), json!(null), json!(5), json!(["a", "b"])] {
+            let row = json!({"o":{"a.b":3,"a":{"b":4}},"k":k});
+            assert_eq!(plan.decode(&stored(row.clone())).unwrap(), row);
+        }
+    }
+
     #[test]
     fn projection_matches_the_full_decode() {
         let field_sets: [&[&str]; 5] = [

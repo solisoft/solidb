@@ -64,7 +64,7 @@ pub(super) struct Plan<'q> {
     /// the whole document.
     pub(super) fields: Option<Vec<String>>,
     /// Nested row-store reads. Columnar fallback needs top-level names.
-    row_paths: Option<Vec<String>>,
+    row_paths: Option<crate::storage::raw_rows::RowProjection>,
 }
 
 /// What a streaming COLLECT did, for the pipeline and for EXPLAIN.
@@ -122,21 +122,23 @@ pub(super) fn plan(clauses: &[BodyClause], i: usize) -> Option<Plan<'_>> {
     {
         return None;
     }
-    let mut fields = projection(&for_clause.variable, stages, collect);
-    let mut row_paths = None;
-    if let Some(names) = &mut fields {
-        use crate::storage::raw_rows::PATH_SEP;
-        if names.iter().any(|n| n.contains(PATH_SEP)) {
-            row_paths = Some(names.clone());
-            for n in names.iter_mut() {
-                if let Some(i) = n.find(PATH_SEP) {
-                    n.truncate(i);
-                }
-            }
-            names.sort_unstable();
-            names.dedup();
-        }
-    }
+    let row_paths = projection(&for_clause.variable, stages, collect);
+    let fields = row_paths.as_ref().map(|plan| {
+        let mut heads: Vec<_> = plan
+            .fields
+            .iter()
+            .map(|field| {
+                field
+                    .split(crate::storage::raw_rows::PATH_SEP)
+                    .next()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        heads.sort_unstable();
+        heads.dedup();
+        heads
+    });
     Some(Plan {
         for_clause,
         stages,
@@ -150,46 +152,45 @@ pub(super) fn plan(clauses: &[BodyClause], i: usize) -> Option<Plan<'_>> {
 /// sorted; `None` when something needs the whole document. After the COLLECT
 /// the loop variable is out of scope, so nothing later can read it — except
 /// through `INTO`, whose members hold every variable (or the KEEP ones).
-fn projection(var: &str, stages: &[BodyClause], collect: &CollectClause) -> Option<Vec<String>> {
-    use super::super::projection::collect_row_paths as field_reads;
+fn projection(
+    var: &str,
+    stages: &[BodyClause],
+    collect: &CollectClause,
+) -> Option<crate::storage::raw_rows::RowProjection> {
     // A `` `@x` `` loop variable is what a missing bind var `@x` reads, and
     // the walk takes a bind variable for a constant.
     if var.starts_with('@') {
         return None;
     }
-    let mut fields = Vec::new();
+    let mut fields = super::super::projection::Reads::default();
     for stage in stages {
         match stage {
-            BodyClause::Filter(f) => field_reads(&f.expression, var, &mut fields)?,
+            BodyClause::Filter(f) => fields.record(&f.expression, var)?,
             // A LET that rebinds the name makes later reads refer to it.
-            BodyClause::Let(l) if l.variable != var => {
-                field_reads(&l.expression, var, &mut fields)?
-            }
+            BodyClause::Let(l) if l.variable != var => fields.record(&l.expression, var)?,
             _ => return None,
         }
     }
     for (_, expr) in &collect.group_vars {
-        field_reads(expr, var, &mut fields)?;
+        fields.record(expr, var)?;
     }
     for arg in collect
         .aggregates
         .iter()
         .filter_map(|a| a.argument.as_ref())
     {
-        field_reads(arg, var, &mut fields)?;
+        fields.record(arg, var)?;
     }
     if collect.into_var.is_some() {
         match &collect.into_expr {
-            Some(expr) => field_reads(expr, var, &mut fields)?,
+            Some(expr) => fields.record(expr, var)?,
             None if collect.keep_vars.is_empty() || collect.keep_vars.iter().any(|k| k == var) => {
                 return None
             }
             None => {}
         }
     }
-    fields.sort_unstable();
-    fields.dedup();
-    Some(fields)
+    Some(fields.finish())
 }
 
 /// A COLLECT to fold from the documents a compound index names.
@@ -304,7 +305,7 @@ impl QueryExecutor<'_> {
         let fields = if gate.is_some() {
             None
         } else {
-            plan.row_paths.as_deref().or(plan.fields.as_deref())
+            plan.row_paths.as_ref().map(|p| p.fields.as_ref())
         };
         // With FILTERs alone and no INTO, nothing of a row outlives it: one
         // context is reused, its document replaced in place.
@@ -376,7 +377,7 @@ impl QueryExecutor<'_> {
                 continue;
             }
             let mut scratch = outer.clone();
-            collection.for_each_value(fields, |doc| {
+            let mut visit = |doc| {
                 scanned += 1;
                 if scanned.is_multiple_of(BUDGET_CHECK_INTERVAL) {
                     self.check_budget(fold.held())?;
@@ -399,7 +400,20 @@ impl QueryExecutor<'_> {
                     return Ok(());
                 }
                 fold.push(self, ctx)
-            })?;
+            };
+            match &plan.row_paths {
+                Some(projection) if gate.is_none() && projection.member.is_some() => {
+                    collection.for_each_doc_bytes(|bytes| {
+                        if let Ok(doc) = projection.decode(bytes) {
+                            visit(doc)?;
+                        }
+                        Ok(true)
+                    })?;
+                }
+                _ => {
+                    collection.for_each_value(fields, visit)?;
+                }
+            }
         }
         let groups = fold.finish(self)?;
         self.check_budget(groups.len())?;
@@ -1237,7 +1251,10 @@ mod tests {
                 .unwrap();
         let p = plan(&query.body_clauses, 0).unwrap();
         assert_eq!(p.fields.unwrap(), ["info"]);
-        assert_eq!(p.row_paths.unwrap(), ["info\u{1f}a", "info\u{1f}status"]);
+        assert_eq!(
+            p.row_paths.unwrap().fields.as_ref(),
+            ["info\u{1f}a", "info\u{1f}status"]
+        );
     }
 
     #[test]

@@ -142,7 +142,7 @@ impl TxWriter {
 
 /// A recorded scan projection: the `FOR` clause's collection name, and the
 /// fields its scan decodes.
-type ScanProjection = (String, std::sync::Arc<[String]>);
+type ScanProjection = (String, crate::storage::raw_rows::RowProjection);
 
 /// Memo tables that live as long as one executor (one query).
 ///

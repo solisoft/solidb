@@ -320,10 +320,14 @@ impl<'a> QueryExecutor<'a> {
     /// Remember that the documents `for_clause` scans are read only through
     /// `paths` (`projection::scan_paths`), under the address two past the
     /// clause's (the address one past is a traversal's edges).
-    pub(super) fn record_scan_paths(&self, for_clause: &ForClause, paths: Vec<String>) {
+    pub(super) fn record_scan_paths(
+        &self,
+        for_clause: &ForClause,
+        paths: crate::storage::raw_rows::RowProjection,
+    ) {
         self.caches.scan_projections.lock().insert(
             for_clause as *const ForClause as usize + 2,
-            (format!("{}#paths", for_clause.collection), paths.into()),
+            (format!("{}#paths", for_clause.collection), paths),
         );
     }
 
@@ -332,17 +336,18 @@ impl<'a> QueryExecutor<'a> {
     pub(super) fn scan_decode_projection_for(
         &self,
         for_clause: &ForClause,
-    ) -> Option<std::sync::Arc<[String]>> {
-        let paths = self
-            .caches
-            .scan_projections
-            .lock()
-            .get(&(for_clause as *const ForClause as usize + 2))
+    ) -> Option<crate::storage::raw_rows::RowProjection> {
+        let map = self.caches.scan_projections.lock();
+        let id = for_clause as *const ForClause as usize;
+        map.get(&(id + 2))
             .filter(|(collection, _)| {
                 collection.strip_suffix("#paths") == Some(for_clause.collection.as_str())
             })
-            .map(|(_, paths)| paths.clone());
-        paths.or_else(|| self.scan_projection_for(for_clause))
+            .or_else(|| {
+                map.get(&id)
+                    .filter(|(collection, _)| collection == &for_clause.collection)
+            })
+            .map(|(_, projection)| projection.clone())
     }
 
     /// Remember that the vertices of `traversal` are read only through
@@ -382,7 +387,7 @@ impl<'a> QueryExecutor<'a> {
             .filter(|(collection, _)| {
                 collection.strip_suffix("#edge") == Some(traversal.edge_collection.as_str())
             })
-            .map(|(_, fields)| fields.clone())
+            .map(|(_, projection)| projection.fields.clone())
     }
 
     /// The fields recorded for `traversal`'s vertices, if any.
@@ -395,7 +400,7 @@ impl<'a> QueryExecutor<'a> {
             .lock()
             .get(&(traversal as *const GraphTraversalClause as usize))
             .filter(|(collection, _)| collection == &traversal.edge_collection)
-            .map(|(_, fields)| fields.clone())
+            .map(|(_, projection)| projection.fields.clone())
     }
 
     /// The fields recorded for `for_clause`'s scan, if any; the hash probe
@@ -409,7 +414,7 @@ impl<'a> QueryExecutor<'a> {
             .lock()
             .get(&(for_clause as *const ForClause as usize))
             .filter(|(collection, _)| collection == &for_clause.collection)
-            .map(|(_, fields)| fields.clone())
+            .map(|(_, projection)| projection.fields.clone())
     }
 
     pub(super) fn get_for_source_docs(
@@ -602,7 +607,7 @@ impl<'a> QueryExecutor<'a> {
             let cap = self.max_intermediate_rows.saturating_add(1);
             let limit = Some(limit.map_or(cap, |n| n.min(cap)));
             if let Some(fields) = self.scan_decode_projection_for(for_clause) {
-                return Ok(collection.scan_values_projected(limit, &fields));
+                return Ok(collection.scan_decoded(limit, |bytes| fields.decode(bytes)));
             }
             return Ok(collection.scan_values(limit));
         }

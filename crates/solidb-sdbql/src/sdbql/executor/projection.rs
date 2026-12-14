@@ -16,7 +16,7 @@
 use crate::sdbql::ast::{
     BodyClause, Expression, ForClause, GraphTraversalClause, Query, TemplateStringPart,
 };
-use crate::storage::raw_rows::PATH_SEP;
+use crate::storage::raw_rows::{RowProjection, PATH_SEP};
 
 /// The collection `FOR` whose documents `query` only reads through top-level
 /// field accesses, and those fields (sorted, deduplicated). `None` when the
@@ -208,19 +208,65 @@ fn traversal_fields(
 /// Record the fields of `var` read by `expr`; `None` if `expr` uses `var` in
 /// any other way, or contains something this walk does not understand.
 pub(super) fn collect(expr: &Expression, var: &str, out: &mut Vec<String>) -> Option<()> {
-    let mut paths = Vec::new();
-    collect_paths(expr, var, &Aliases::new(), &mut paths)?;
-    out.extend(paths.into_iter().filter_map(|path| path.into_iter().next()));
+    let mut reads = Reads::default();
+    reads.record(expr, var)?;
+    out.extend(
+        reads
+            .paths
+            .into_iter()
+            .filter_map(|path| path.into_iter().next()),
+    );
+    out.extend(reads.members.into_iter().map(|(object, _)| object));
     Some(())
 }
 
-/// Keep nested paths for the row decoder. Columnar scans use only the heads.
-pub(super) fn collect_row_paths(expr: &Expression, var: &str, out: &mut Vec<String>) -> Option<()> {
-    let mut paths = Vec::new();
-    collect_paths(expr, var, &Aliases::new(), &mut paths)?;
-    let sep = PATH_SEP.to_string();
-    out.extend(paths.into_iter().map(|p| p.join(&sep)));
-    Some(())
+/// Separate field reads from lookups whose key comes from the same row.
+/// Resolve them only after all clauses have contributed their reads.
+#[derive(Default)]
+pub(super) struct Reads {
+    paths: Vec<Vec<String>>,
+    members: Vec<(String, String)>,
+}
+
+impl Reads {
+    pub(super) fn record(&mut self, expr: &Expression, var: &str) -> Option<()> {
+        collect_paths(expr, var, &Aliases::new(), self)
+    }
+
+    fn extend(&mut self, other: Self) {
+        self.paths.extend(other.paths);
+        self.members.extend(other.members);
+    }
+
+    pub(super) fn finish(mut self) -> RowProjection {
+        self.members.sort_unstable();
+        self.members.dedup();
+        // Another use of the object (including a default argument) needs
+        // its own projection. Never truncate a value observed elsewhere.
+        let member = match self.members.as_slice() {
+            [pair] if !self.paths.iter().any(|p| p.first() == Some(&pair.0)) => Some(pair.clone()),
+            _ => None,
+        };
+        for (object, _) in self.members {
+            self.paths.push(vec![object]);
+        }
+        self.paths.sort_unstable();
+        let sep = PATH_SEP.to_string();
+        let mut fields = Vec::new();
+        let mut last: Option<Vec<String>> = None;
+        for path in self.paths {
+            // Sorted paths sharing a prefix are contiguous.
+            if last.as_ref().is_some_and(|p| path.starts_with(p)) {
+                continue;
+            }
+            fields.push(path.join(&sep));
+            last = Some(path);
+        }
+        RowProjection {
+            fields: fields.into(),
+            member,
+        }
+    }
 }
 
 /// The names that stand for a path of the scanned document: `f` after
@@ -344,19 +390,14 @@ fn object_paths(
 /// names; a step holding a dot ends the path before it (the parent is read
 /// whole, `get_field_ref` deciding what the dotted name means), and a name
 /// holding [`PATH_SEP`] gives up.
-fn collect_paths(
-    expr: &Expression,
-    var: &str,
-    aliases: &Aliases,
-    out: &mut Vec<Vec<String>>,
-) -> Option<()> {
+fn collect_paths(expr: &Expression, var: &str, aliases: &Aliases, out: &mut Reads) -> Option<()> {
     use Expression as E;
     let mut walk = |e: &Expression| collect_paths(e, var, aliases, out);
     match expr {
         E::Variable(name) if name == var => None,
         E::Variable(name) => {
             if let Some(path) = aliases.get(name) {
-                out.push(path.clone());
+                out.paths.push(path.clone());
             }
             Some(())
         }
@@ -377,8 +418,8 @@ fn collect_paths(
                     // `doc["a.b"]` reads the key "a.b" when the document has
                     // it and the path `a` → `b` when it does not: both whole.
                     if let Some((head, _)) = names[0].split_once('.') {
-                        out.push(vec![names[0].to_string()]);
-                        out.push(vec![head.to_string()]);
+                        out.paths.push(vec![names[0].to_string()]);
+                        out.paths.push(vec![head.to_string()]);
                         return Some(());
                     }
                     Vec::new()
@@ -397,7 +438,7 @@ fn collect_paths(
                 // An alias read through a dotted name: the alias whole.
                 return None;
             }
-            out.push(path);
+            out.paths.push(path);
             Some(())
         }
         E::BindVariable(_) | E::Literal(_) => Some(()),
@@ -415,21 +456,40 @@ fn collect_paths(
         E::UnaryOp { operand, .. } => walk(operand),
         E::Object(pairs) => pairs.iter().try_for_each(|(_, e)| walk(e)),
         E::FunctionCall { name, args } => {
+            if matches!(name.as_str(), "GET" | "HAS" | "KEEP")
+                && (args.len() == 2 || (name == "GET" && args.len() == 3))
+            {
+                if let (E::FieldAccess(a, object), E::FieldAccess(b, key)) = (&args[0], &args[1]) {
+                    let direct = |base: &E| matches!(base,E::Variable(v) if v==var);
+                    if direct(a)
+                        && direct(b)
+                        && !object.contains(['.', PATH_SEP])
+                        && !key.contains(['.', PATH_SEP])
+                    {
+                        if args.len() == 3 {
+                            walk(&args[2])?;
+                        }
+                        out.paths.push(vec![key.clone()]);
+                        out.members.push((object.clone(), key.clone()));
+                        return Some(());
+                    }
+                }
+            }
             if let Some(paths) = object_paths(name, args, var, aliases) {
                 // GET evaluates its default even when the path exists.
                 if name == "GET" && args.len() == 3 {
                     walk(&args[2])?;
                 }
-                out.extend(paths);
+                out.paths.extend(paths);
                 return Some(());
             }
-            let mut read = Vec::new();
+            let mut read = Reads::default();
             for arg in args {
                 collect_paths(arg, var, aliases, &mut read)?;
             }
             // BM25 finds its corpus through the document's `_id` (card #1199).
-            if name.eq_ignore_ascii_case("BM25") && !read.is_empty() {
-                read.push(vec!["_id".to_string()]);
+            if name.eq_ignore_ascii_case("BM25") && !read.paths.is_empty() {
+                read.paths.push(vec!["_id".to_string()]);
             }
             out.extend(read);
             Some(())
@@ -482,7 +542,7 @@ fn alias_path(
     expr: &Expression,
     var: &str,
     aliases: &Aliases,
-    out: &mut Vec<Vec<String>>,
+    out: &mut Reads,
 ) -> Option<Vec<String>> {
     use Expression as E;
     if let E::BinaryOp {
@@ -492,7 +552,7 @@ fn alias_path(
     } = expr
     {
         let path = alias_path(left, var, aliases, out)?;
-        let mut fallback = Vec::new();
+        let mut fallback = Reads::default();
         collect_paths(right, var, aliases, &mut fallback)?;
         out.extend(fallback);
         return Some(path);
@@ -513,30 +573,27 @@ fn alias_path(
 ///
 /// Every LET still runs: one whose name is never read is evaluated on a
 /// document that lacks what it reads, which nothing can see.
-pub fn scan_paths(query: &Query) -> Option<(&ForClause, Vec<String>)> {
+pub(super) fn scan_paths(query: &Query) -> Option<(&ForClause, RowProjection)> {
     let (for_clause, fields) = scan_projection(query)?;
     let var = for_clause.variable.as_str();
     let mut aliases = Aliases::new();
-    let mut paths: Vec<Vec<String>> = Vec::new();
-    let bind = |name: &str,
-                expr: &Expression,
-                aliases: &mut Aliases,
-                paths: &mut Vec<Vec<String>>|
-     -> Option<()> {
-        if name == var {
-            return None;
-        }
-        match alias_path(expr, var, aliases, paths) {
-            Some(path) => {
-                aliases.insert(name.to_string(), path);
+    let mut paths = Reads::default();
+    let bind =
+        |name: &str, expr: &Expression, aliases: &mut Aliases, paths: &mut Reads| -> Option<()> {
+            if name == var {
+                return None;
             }
-            None => {
-                collect_paths(expr, var, aliases, paths)?;
-                aliases.remove(name);
+            match alias_path(expr, var, aliases, paths) {
+                Some(path) => {
+                    aliases.insert(name.to_string(), path);
+                }
+                None => {
+                    collect_paths(expr, var, aliases, paths)?;
+                    aliases.remove(name);
+                }
             }
-        }
-        Some(())
-    };
+            Some(())
+        };
     for clause in &query.body_clauses[1..] {
         match clause {
             BodyClause::Filter(f) => collect_paths(&f.expression, var, &aliases, &mut paths)?,
@@ -568,19 +625,8 @@ pub fn scan_paths(query: &Query) -> Option<(&ForClause, Vec<String>)> {
         &mut paths,
     )?;
 
-    // A path whose prefix is read too is read whole with it.
-    paths.sort();
-    paths.dedup();
-    let mut kept: Vec<Vec<String>> = Vec::new();
-    for path in paths {
-        if !kept.iter().any(|k| path.starts_with(k)) {
-            kept.push(path);
-        }
-    }
-    let sep = PATH_SEP.to_string();
-    let kept: Vec<String> = kept.into_iter().map(|p| p.join(&sep)).collect();
-    // An alias never read leaves its object out altogether.
-    (kept != fields).then_some((for_clause, kept))
+    let reads = paths.finish();
+    (reads.member.is_some() || reads.fields.as_ref() != fields).then_some((for_clause, reads))
 }
 
 #[cfg(test)]
@@ -665,7 +711,32 @@ mod tests {
 
     fn paths(q: &str) -> Option<Vec<String>> {
         let query = parse(q).unwrap();
-        scan_paths(&query).map(|(_, p)| p.into_iter().map(|p| p.replace(PATH_SEP, ">")).collect())
+        scan_paths(&query).map(|(_, p)| p.fields.iter().map(|p| p.replace(PATH_SEP, ">")).collect())
+    }
+
+    #[test]
+    fn member_selection_requires_exclusive_use_of_the_object() {
+        let member = |body: &str| {
+            let query = parse(&format!("FOR d IN c RETURN {body}")).unwrap();
+            scan_paths(&query).and_then(|(_, r)| r.member)
+        };
+        for body in [
+            "GET(d.o,d.k,d.f)",
+            "KEEP(d.o,d.k)",
+            "[HAS(d.o,d.k),GET(d.o,d.k)]",
+        ] {
+            assert_eq!(member(body), Some(("o".into(), "k".into())), "{body}");
+        }
+        for body in [
+            "[d.o,GET(d.o,d.k)]",
+            "GET(d.o,d.k,d.o.f)",
+            "[HAS(d.o,d.k),KEEP(d.o,d.k2)]",
+            "GET(d.o,d.o)",
+            "GET(d.o,@k)",
+            "GET(d.o,d.keys.k)",
+        ] {
+            assert_eq!(member(body), None, "{body}");
+        }
     }
 
     #[test]
@@ -694,7 +765,7 @@ mod tests {
             "GET(d.o,@key)",
             "GET(d.o,'...')",
             "HAS(d.o,'a.b')",
-            "KEEP(d.o,d.k)",
+            "KEEP(d.o,CONCAT(d.k,'x'))",
             "GET(d.o,'a',d.o)",
         ] {
             assert_eq!(paths(&format!("FOR d IN c RETURN {body}")), None, "{body}");

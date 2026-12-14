@@ -2418,6 +2418,15 @@ impl Collection {
     /// fields included only when named). For a query that provably reads
     /// nothing else — see `sdbql::executor::projection`.
     pub fn scan_values_projected(&self, limit: Option<usize>, fields: &[String]) -> Vec<Value> {
+        self.scan_decoded(limit, |bytes| deserialize_doc_projected(bytes, fields))
+    }
+
+    /// The same bounded scan with a query-specific row decoder.
+    pub fn scan_decoded(
+        &self,
+        limit: Option<usize>,
+        decode: impl Fn(&[u8]) -> DbResult<Value>,
+    ) -> Vec<Value> {
         if matches!(limit, Some(0)) {
             return Vec::new();
         }
@@ -2442,7 +2451,7 @@ impl Collection {
             if !key.starts_with(prefix) {
                 break;
             }
-            if let Ok(val) = deserialize_doc_projected(&value, fields) {
+            if let Ok(val) = decode(&value) {
                 results.push(val);
                 if limit.is_some_and(|n| results.len() >= n) {
                     break;

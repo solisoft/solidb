@@ -257,8 +257,8 @@ impl QueryExecutor<'_> {
                 {
                     return true;
                 }
-                let decoded = match fields.as_deref() {
-                    Some(fields) => deserialize_doc_projected(bytes, fields),
+                let decoded = match &fields {
+                    Some(fields) => fields.decode(bytes),
                     None => deserialize_doc_as_value(bytes),
                 };
                 let Ok(doc) = decoded else {

@@ -151,7 +151,9 @@ def projection(sql, post, measure):
     for size in (32, 256, 1024):
         collection = f"objects{size}"
         post("/bench/collection", name=collection)
-        docs = [{"_key": f"k{i:03}", "key": "k0", "o": {f"k{j}": i + j for j in range(size)}}
+        docs = [{"_key": f"k{i:03}", "key": "k0",
+                 "selector": "absent" if i % 10 == 0 else f"k{(i * 73) % size}",
+                 "o": {f"k{j}": i + j for j in range(size)}}
                 for i in range(100)]
         if sql(f"FOR item IN @docs INSERT item INTO {collection}", docs=docs)["inserted"] != len(docs):
             raise ValueError(f"Incomplete fixture for {collection}")
@@ -163,6 +165,11 @@ def projection(sql, post, measure):
             ("HAS(w.o,'k0')", [True] * len(docs)),
             ("KEEP(w.o,'k0')", [{"k0": i} for i in numbers]),
             ("GET(w.o,w.key)", numbers),
+            ("GET(w.o,w.selector,-1)", [d["o"].get(d["selector"], -1) for d in docs]),
+            ("HAS(w.o,w.selector)", [d["selector"] in d["o"] for d in docs]),
+            ("KEEP(w.o,w.selector)", [{k: v for k, v in d["o"].items() if k == d["selector"]}
+                                      for d in docs]),
+            ("GET(w.o,CONCAT(w.selector,''),-1)", [d["o"].get(d["selector"], -1) for d in docs]),
         ]:
             scan = f"FOR w IN {collection}"
             rows, _ = measure(f"{collection} RETURN {expr}", f"{scan} SORT w._key RETURN {expr}")
