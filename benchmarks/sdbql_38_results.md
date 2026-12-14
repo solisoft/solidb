@@ -272,3 +272,51 @@ full sweep measured 0.760 → 0.961 ms and 0.776 → 0.870 ms. An isolated
 repeat with 39 timed requests per run measured 0.747 → 0.802 ms and
 0.756 → 0.788 ms. The slowdown was smaller but still present. Fixed-key
 GET returns were within 1% in that repeat.
+
+## Projecting a key built by CONCAT
+
+14 December 2026. Run `python3 benchmarks/sdbql_38.py --projection BEFORE AFTER`.
+The baseline is `fa5bfb70`. Each binary runs four times in alternating order
+on a temporary local database with the result cache off. Times are median
+server milliseconds for 100 documents, using nine timed samples per run
+after warm-up. These are CI-profile builds.
+
+All 78 cases cover objects with 32, 256 or 1,024 members. The new string
+suffix varies per document and produces a missing key every tenth row.
+The benchmark compares sorted rows with a Python reference and checks
+non-null counts. Static keys and direct sibling selectors serve as controls.
+
+| Case on 1,024 fields | Before (ms) | After (ms) | Speedup |
+|---|---:|---:|---:|
+| `RETURN GET(w.o,'k0')` | 0.786 | 0.637 | 1.23× |
+| `COUNT GET(w.o,'k0')` | 0.780 | 0.601 | 1.30× |
+| `RETURN GET(w,'o.k0')` | 0.767 | 0.609 | 1.26× |
+| `COUNT GET(w,'o.k0')` | 0.780 | 0.605 | 1.29× |
+| `RETURN GET(w.o,w.key)` | 0.998 | 0.832 | 1.20× |
+| `COUNT GET(w.o,w.key)` | 1.135 | 0.821 | 1.38× |
+| `RETURN GET(w.o,w.selector,-1)` | 1.162 | 0.949 | 1.22× |
+| `COUNT GET(w.o,w.selector,-1)` | 1.137 | 1.041 | 1.09× |
+| `RETURN GET(w.o,CONCAT('k',w.suffix),-1)` | 15.321 | 0.963 | 15.91× |
+| `COUNT GET(w.o,CONCAT('k',w.suffix),-1)` | 13.716 | 0.938 | 14.63× |
+| `RETURN HAS(w.o,CONCAT('k',w.suffix))` | 15.434 | 0.937 | 16.47× |
+| `COUNT HAS(w.o,CONCAT('k',w.suffix))` | 13.736 | 0.942 | 14.58× |
+| `RETURN KEEP(w.o,CONCAT('k',w.suffix))` | 15.621 | 0.961 | 16.25× |
+| `COUNT KEEP(w.o,CONCAT('k',w.suffix))` | 13.613 | 0.934 | 14.58× |
+| `RETURN GET(w.o,CONCAT(w.selector,''),-1)` | 15.453 | 0.953 | 16.22× |
+| `COUNT GET(w.o,CONCAT(w.selector,''),-1)` | 13.699 | 0.939 | 14.60× |
+
+A separate run of the previous 1,024-field fixture with 39 timed samples
+per run confirmed the two fixed-key GET count improvements. The sibling
+object lookup went from 0.781 to 0.620 ms and the dotted path from 0.782
+to 0.625 ms. The direct field count varied from 0.843 to 0.882 ms in
+that run, compared with 0.852 to 0.846 ms in the full sweep.
+
+72 of 78 medians improved in the full sweep. Five slower cases were on
+32 fields (at most 0.007 ms extra). Returning HAS with a literal key on
+256 fields took 0.265 ms instead of 0.238 ms.
+
+Repeating all 54 non-CONCAT controls with 39 timed requests per run on
+the expanded fixture left two of those six cases slower. On 32 fields,
+the literal HAS count went from 0.0899 to 0.0904 ms and returning KEEP
+with a sibling selector from 0.1146 to 0.1175 ms. On 256 fields the
+literal HAS return went from 0.237 to 0.203 ms in this repeat.

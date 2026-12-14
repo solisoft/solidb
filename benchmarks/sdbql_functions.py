@@ -152,6 +152,7 @@ def projection(sql, post, measure):
         collection = f"objects{size}"
         post("/bench/collection", name=collection)
         docs = [{"_key": f"k{i:03}", "key": "k0",
+                 "suffix": "missing" if i % 10 == 0 else str((i * 73) % size),
                  "selector": "absent" if i % 10 == 0 else f"k{(i * 73) % size}",
                  "o": {f"k{j}": i + j for j in range(size)}}
                 for i in range(100)]
@@ -169,6 +170,10 @@ def projection(sql, post, measure):
             ("HAS(w.o,w.selector)", [d["selector"] in d["o"] for d in docs]),
             ("KEEP(w.o,w.selector)", [{k: v for k, v in d["o"].items() if k == d["selector"]}
                                       for d in docs]),
+            ("GET(w.o,CONCAT('k',w.suffix),-1)", [d["o"].get("k" + d["suffix"], -1) for d in docs]),
+            ("HAS(w.o,CONCAT('k',w.suffix))", ["k" + d["suffix"] in d["o"] for d in docs]),
+            ("KEEP(w.o,CONCAT('k',w.suffix))", [{k: v for k, v in d["o"].items() if k == "k" + d["suffix"]}
+                                                for d in docs]),
             ("GET(w.o,CONCAT(w.selector,''),-1)", [d["o"].get(d["selector"], -1) for d in docs]),
         ]:
             scan = f"FOR w IN {collection}"

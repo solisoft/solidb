@@ -185,3 +185,25 @@ fn sibling_keys_follow_each_stored_row_in_scans_pages_and_counts() {
         assert_eq!(projected, full, "{body}");
     }
 }
+
+#[test]
+fn computed_member_keys_match_full_reads() {
+    let (engine, _tmp) = engine();
+    let acts = engine.get_collection("acts").unwrap();
+    let rows = [json!("a"),json!("b"),json!("a.b"),json!("雪"),json!(null),json!(42),json!(["a"]),json!("missing")]
+        .into_iter().enumerate().map(|(i, k)| json!({
+            "_key":format!("computed{i}"),"key":k,
+            "o":{"p_a_x":1,"p_b_x":null,"p_a.b_x":2,"p_a":{"b_x":3},"p_雪_x":4,"p__x":5,"p_42_x":6,"other":7}
+        })).collect();
+    acts.insert_batch(rows).unwrap();
+    for body in [
+        "SORT d._key RETURN [GET(d.o,CONCAT('p_',d.key,'_x'),9),HAS(d.o,CONCAT('p_',d.key,'_x')),KEEP(d.o,CONCAT('p_',d.key,'_x'))]",
+        "FILTER HAS(d.o,CONCAT('p_',d.key,'_x')) COLLECT WITH COUNT INTO n RETURN n",
+        "RETURN [GET(d.o,CONCAT('p_',d.key,'_x')),d.o]",
+        "RETURN [GET(d.o,CONCAT('p_',d.key,'_x')),GET(d.o,CONCAT('p_',d.key))]",
+    ] {
+        let projected = run(&engine, &format!("FOR d IN acts {body}")).unwrap();
+        let full = run(&engine, &format!("FOR w IN acts LET d = w {body}")).unwrap();
+        assert_eq!(projected, full, "{body}");
+    }
+}

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Row scans for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) can decode just one member when CONCAT combines a sibling string field with literal strings. Projected scans skip numeric values directly by their encoded width.
+
 - Row scans can use a key stored in the same document for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep). Reading one member of a large object skips decoding its siblings, including in primary-key order and streaming counts.
 
 - [SORT](https://solidb.solisoft.net/docs/sdbql/sort) by primary key can decode only the requested fields in either direction, including pages with an offset and a limit.

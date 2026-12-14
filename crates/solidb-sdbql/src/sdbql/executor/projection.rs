@@ -16,7 +16,7 @@
 use crate::sdbql::ast::{
     BodyClause, Expression, ForClause, GraphTraversalClause, Query, TemplateStringPart,
 };
-use crate::storage::raw_rows::{RowProjection, PATH_SEP};
+use crate::storage::raw_rows::{MemberRead, RowProjection, PATH_SEP};
 
 /// The collection `FOR` whose documents `query` only reads through top-level
 /// field accesses, and those fields (sorted, deduplicated). `None` when the
@@ -216,7 +216,7 @@ pub(super) fn collect(expr: &Expression, var: &str, out: &mut Vec<String>) -> Op
             .into_iter()
             .filter_map(|path| path.into_iter().next()),
     );
-    out.extend(reads.members.into_iter().map(|(object, _)| object));
+    out.extend(reads.members.into_iter().map(|read| read.object));
     Some(())
 }
 
@@ -225,7 +225,7 @@ pub(super) fn collect(expr: &Expression, var: &str, out: &mut Vec<String>) -> Op
 #[derive(Default)]
 pub(super) struct Reads {
     paths: Vec<Vec<String>>,
-    members: Vec<(String, String)>,
+    members: Vec<MemberRead>,
 }
 
 impl Reads {
@@ -244,11 +244,13 @@ impl Reads {
         // Another use of the object (including a default argument) needs
         // its own projection. Never truncate a value observed elsewhere.
         let member = match self.members.as_slice() {
-            [pair] if !self.paths.iter().any(|p| p.first() == Some(&pair.0)) => Some(pair.clone()),
+            [pair] if !self.paths.iter().any(|p| p.first() == Some(&pair.object)) => {
+                Some(pair.clone())
+            }
             _ => None,
         };
-        for (object, _) in self.members {
-            self.paths.push(vec![object]);
+        for read in self.members {
+            self.paths.push(vec![read.object]);
         }
         self.paths.sort_unstable();
         let sep = PATH_SEP.to_string();
@@ -294,6 +296,46 @@ fn field_chain(expr: &Expression, var: &str, aliases: &Aliases) -> Option<Vec<St
     };
     path.extend(tail.into_iter().rev());
     Some(path)
+}
+
+/// Recognize a single sibling field with optional literal affixes. The
+/// evaluator still runs CONCAT, including its coercions on fallback rows.
+fn member_read(object: &Expression, key: &Expression, var: &str) -> Option<MemberRead> {
+    use Expression as E;
+    let direct = |expr: &E| {
+        let E::FieldAccess(base, name) = expr else {
+            return None;
+        };
+        (matches!(base.as_ref(), E::Variable(v) if v == var) && !name.contains(['.', PATH_SEP]))
+            .then(|| name.clone())
+    };
+    let object = direct(object)?;
+    let parts = match key {
+        E::FunctionCall { name, args } if name == "CONCAT" => args.as_slice(),
+        _ => std::slice::from_ref(key),
+    };
+    let mut selector = None;
+    let mut prefix = String::new();
+    let mut suffix = String::new();
+    for part in parts {
+        match part {
+            E::Literal(serde_json::Value::String(text)) => {
+                if selector.is_some() {
+                    suffix.push_str(text)
+                } else {
+                    prefix.push_str(text)
+                }
+            }
+            _ if selector.is_none() => selector = Some(direct(part)?),
+            _ => return None,
+        }
+    }
+    Some(MemberRead {
+        object,
+        selector: selector?,
+        prefix,
+        suffix,
+    })
 }
 
 /// Narrow object reads only when all keys are statically known. Leave the
@@ -459,20 +501,13 @@ fn collect_paths(expr: &Expression, var: &str, aliases: &Aliases, out: &mut Read
             if matches!(name.as_str(), "GET" | "HAS" | "KEEP")
                 && (args.len() == 2 || (name == "GET" && args.len() == 3))
             {
-                if let (E::FieldAccess(a, object), E::FieldAccess(b, key)) = (&args[0], &args[1]) {
-                    let direct = |base: &E| matches!(base,E::Variable(v) if v==var);
-                    if direct(a)
-                        && direct(b)
-                        && !object.contains(['.', PATH_SEP])
-                        && !key.contains(['.', PATH_SEP])
-                    {
-                        if args.len() == 3 {
-                            walk(&args[2])?;
-                        }
-                        out.paths.push(vec![key.clone()]);
-                        out.members.push((object.clone(), key.clone()));
-                        return Some(());
+                if let Some(read) = member_read(&args[0], &args[1], var) {
+                    if args.len() == 3 {
+                        walk(&args[2])?;
                     }
+                    out.paths.push(vec![read.selector.clone()]);
+                    out.members.push(read);
+                    return Some(());
                 }
             }
             if let Some(paths) = object_paths(name, args, var, aliases) {
@@ -725,9 +760,22 @@ mod tests {
             "KEEP(d.o,d.k)",
             "[HAS(d.o,d.k),GET(d.o,d.k)]",
         ] {
-            assert_eq!(member(body), Some(("o".into(), "k".into())), "{body}");
+            assert_eq!(
+                member(body),
+                Some(MemberRead {
+                    object: "o".into(),
+                    selector: "k".into(),
+                    ..Default::default()
+                }),
+                "{body}"
+            );
         }
+        let read = member("GET(d.o,CONCAT('p','_',d.k,'_fr'))").unwrap();
+        assert_eq!(read.prefix, "p_");
+        assert_eq!(read.suffix, "_fr");
         for body in [
+            "[GET(d.o,CONCAT('a',d.k)),HAS(d.o,CONCAT('b',d.k))]",
+            "KEEP(d.o,CONCAT(d.k,d.second))",
             "[d.o,GET(d.o,d.k)]",
             "GET(d.o,d.k,d.o.f)",
             "[HAS(d.o,d.k),KEEP(d.o,d.k2)]",
@@ -765,7 +813,7 @@ mod tests {
             "GET(d.o,@key)",
             "GET(d.o,'...')",
             "HAS(d.o,'a.b')",
-            "KEEP(d.o,CONCAT(d.k,'x'))",
+            "KEEP(d.o,CONCAT(d.k,d.second))",
             "GET(d.o,'a',d.o)",
         ] {
             assert_eq!(paths(&format!("FOR d IN c RETURN {body}")), None, "{body}");

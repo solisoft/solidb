@@ -126,8 +126,17 @@ pub fn visit_map<'a>(data: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8])) -> O
         };
         let key = data.get(pos + hdr..pos + hdr + klen)?;
         let vstart = pos + hdr + klen;
-        let vend = skip_value(data, vstart)?;
-        f(key, &data[vstart..vend]);
+        // Numeric scalars have a fixed width. Skip them without entering
+        // the general nested-value loop, still checking for truncation.
+        let vend = match *data.get(vstart)? {
+            0x00..=0x7f | 0xe0..=0xff => vstart + 1,
+            0xcc | 0xd0 => vstart + 2,
+            0xcd | 0xd1 => vstart + 3,
+            0xce | 0xd2 | 0xca => vstart + 5,
+            0xcf | 0xd3 | 0xcb => vstart + 9,
+            _ => skip_value(data, vstart)?,
+        };
+        f(key, data.get(vstart..vend)?);
         pos = vend;
     }
     (pos == data.len()).then_some(())
@@ -442,12 +451,21 @@ pub fn project(bytes: &[u8], fields: &[String]) -> Option<serde_json::Value> {
     Some(serde_json::Value::Object(map))
 }
 
+/// One string field, optionally surrounded by literal CONCAT arguments.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MemberRead {
+    pub object: String,
+    pub selector: String,
+    pub prefix: String,
+    pub suffix: String,
+}
+
 /// A query may read an object only through a key stored in a sibling
 /// field. Keep the whole object in the ordinary projection for fallback.
 #[derive(Clone, Debug)]
 pub struct RowProjection {
     pub fields: std::sync::Arc<[String]>,
-    pub member: Option<(String, String)>,
+    pub member: Option<MemberRead>,
 }
 
 impl From<Vec<String>> for RowProjection {
@@ -461,20 +479,17 @@ impl From<Vec<String>> for RowProjection {
 
 impl RowProjection {
     pub fn decode(&self, bytes: &[u8]) -> crate::error::DbResult<serde_json::Value> {
-        if let Some((object, selector)) = &self.member {
-            if let Some(value) = self.project_member(bytes, object, selector) {
+        if let Some(read) = &self.member {
+            if let Some(value) = self.project_member(bytes, read) {
                 return Ok(value);
             }
         }
         super::serializer::deserialize_doc_projected(bytes, &self.fields)
     }
 
-    fn project_member(
-        &self,
-        bytes: &[u8],
-        object: &str,
-        selector: &str,
-    ) -> Option<serde_json::Value> {
+    fn project_member(&self, bytes: &[u8], read: &MemberRead) -> Option<serde_json::Value> {
+        let object = read.object.as_str();
+        let selector = read.selector.as_str();
         if SYSTEM_FIELDS.contains(&selector) || SYSTEM_FIELDS.contains(&object) {
             return None;
         }
@@ -487,7 +502,17 @@ impl RowProjection {
         })?;
         // GET splits dotted paths, whereas HAS prefers a literal dotted key.
         // Leave those and non-string selectors to the ordinary evaluator.
-        let key = key.filter(|s| !s.contains('.'))?;
+        let key = key?;
+        let combined;
+        let key = if read.prefix.is_empty() && read.suffix.is_empty() {
+            key
+        } else {
+            combined = format!("{}{}{}", read.prefix, key, read.suffix);
+            combined.as_str()
+        };
+        if key.contains('.') {
+            return None;
+        }
         let mut tree = PathTree::new(&self.fields);
         let (_, node) = tree.members.iter_mut().find(|(name, _)| *name == object)?;
         node.whole = false;
@@ -699,7 +724,11 @@ mod tests {
     fn member_projection_uses_the_current_row_and_preserves_nulls() {
         let plan = RowProjection {
             fields: vec!["k".into(), "o".into()].into(),
-            member: Some(("o".into(), "k".into())),
+            member: Some(MemberRead {
+                object: "o".into(),
+                selector: "k".into(),
+                ..Default::default()
+            }),
         };
         for k in ["a", "b", "absent", "雪", "x\u{1f}y", ""] {
             let row = json!({"o":{"a":1,"b":null,"雪":3,"x\u{1f}y":4,"":5},"k":k});
@@ -831,6 +860,36 @@ mod tests {
         let mut out = Vec::new();
         write_row(&bytes, &RawShape::Whole, &mut out).unwrap();
         assert_eq!(out, reference(&bytes, &RawShape::Whole));
+    }
+
+    #[test]
+    fn map_walk_rejects_truncated_values_before_visiting_them() {
+        for value in [
+            json!(0),
+            json!(-1),
+            json!(200),
+            json!(-120),
+            json!(1024),
+            json!(-1024),
+            json!(-99999),
+            json!(i64::MIN),
+            json!(u64::MAX),
+            json!(123456),
+            json!("abc"),
+            json!(1.25),
+            json!([{"x":1}]),
+        ] {
+            let bytes = rmp_serde::to_vec_named(&json!({"k": value})).unwrap();
+            for end in 0..bytes.len() {
+                assert_eq!(
+                    visit_map(&bytes[..end], |_, _| panic!("partial value")),
+                    None
+                );
+            }
+            let mut seen = None;
+            visit_map(&bytes, |_, raw| seen = rmp_serde::from_slice(raw).ok()).unwrap();
+            assert_eq!(seen, Some(value));
+        }
     }
 
     #[test]

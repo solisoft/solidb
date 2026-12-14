@@ -17,7 +17,7 @@ Returns `true` when `object` has the key named by `path`, whatever its value: a 
 '''
 
 notes = '''
-- For `HAS(d.details, d.key)`, the row decoder can select a different member on each document. Both fields must be at the top level, and the key must be a simple string. Dotted keys, computed expressions and other uses of the same object retain the full input.
+- For `HAS(d.details, d.key)`, the row decoder can select a different member on each document. Both fields must be at the top level, and the key must be a simple string. The same optimization applies to `HAS(d.details, CONCAT("item_", d.key, "_fr"))` with literal strings around a single field. Dotted keys, other computed expressions and separate reads of the object retain the full input.
 - A row scan can decode just the requested member for a simple literal key such as `HAS(d.listing, "kind")`. Dotted keys retain the full object so literal keys still take precedence.
 - The answer is `false`, not an error, when `object` is `null`, a string or a number, and when a parent on the path is missing or is not an object.
 - An array position is there when it is inside the array: `HAS(order, "items.1")` is `true` for an order with two lines or more.
