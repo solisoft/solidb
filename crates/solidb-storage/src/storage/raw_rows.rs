@@ -96,6 +96,21 @@ pub fn skip_value(buf: &[u8], mut pos: usize) -> Option<usize> {
 /// (UTF-8) and the value's encoded bytes. `None` unless `data` is exactly
 /// one well-formed map with string keys.
 pub fn visit_map<'a>(data: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8])) -> Option<()> {
+    let end = map_prefix(data, |key, start| {
+        let end = value_end(data, start)?;
+        f(key, data.get(start..end)?);
+        Some(end)
+    })?;
+    (end == data.len()).then_some(())
+}
+
+/// Walk the first map in a slice. The visitor consumes each value and
+/// returns its end so selected objects need no preliminary length scan.
+#[inline]
+fn map_prefix<'a>(
+    data: &'a [u8],
+    mut consume: impl FnMut(&'a [u8], usize) -> Option<usize>,
+) -> Option<usize> {
     let marker = *data.first()?;
     let (len, mut pos) = match marker {
         0x80..=0x8f => ((marker & 0x0f) as usize, 1),
@@ -126,20 +141,23 @@ pub fn visit_map<'a>(data: &'a [u8], mut f: impl FnMut(&'a [u8], &'a [u8])) -> O
         };
         let key = data.get(pos + hdr..pos + hdr + klen)?;
         let vstart = pos + hdr + klen;
-        // Numeric scalars have a fixed width. Skip them without entering
-        // the general nested-value loop, still checking for truncation.
-        let vend = match *data.get(vstart)? {
-            0x00..=0x7f | 0xe0..=0xff => vstart + 1,
-            0xcc | 0xd0 => vstart + 2,
-            0xcd | 0xd1 => vstart + 3,
-            0xce | 0xd2 | 0xca => vstart + 5,
-            0xcf | 0xd3 | 0xcb => vstart + 9,
-            _ => skip_value(data, vstart)?,
-        };
-        f(key, data.get(vstart..vend)?);
-        pos = vend;
+        pos = consume(key, vstart)?;
     }
-    (pos == data.len()).then_some(())
+    (pos <= data.len()).then_some(pos)
+}
+
+#[inline]
+fn value_end(data: &[u8], vstart: usize) -> Option<usize> {
+    // Numeric scalars have a fixed width. Skip them without entering
+    // the general nested-value loop, still checking for truncation.
+    Some(match *data.get(vstart)? {
+        0x00..=0x7f | 0xe0..=0xff => vstart + 1,
+        0xcc | 0xd0 => vstart + 2,
+        0xcd | 0xd1 => vstart + 3,
+        0xce | 0xd2 | 0xca => vstart + 5,
+        0xcf | 0xd3 | 0xcb => vstart + 9,
+        _ => skip_value(data, vstart)?,
+    })
 }
 
 /// A value to emit: stored bytes, a string, or nil.
@@ -481,6 +499,21 @@ impl From<Vec<String>> for RowProjection {
 }
 
 impl RowProjection {
+    /// Build the immutable path tree once per scan. Dynamic selectors still
+    /// resolve against the current row and legacy formats use the usual decoder.
+    pub fn decoder(&self) -> impl Fn(&[u8]) -> crate::error::DbResult<serde_json::Value> + '_ {
+        let tree = (self.members.is_empty() && self.fields.iter().any(|f| f.contains(PATH_SEP)))
+            .then(|| PathTree::new(&self.fields));
+        move |bytes| {
+            if let Some(tree) = &tree {
+                if let Some(value) = project_paths(bytes, tree) {
+                    return Ok(value);
+                }
+            }
+            self.decode(bytes)
+        }
+    }
+
     pub fn decode(&self, bytes: &[u8]) -> crate::error::DbResult<serde_json::Value> {
         if !self.members.is_empty() {
             if let Some(value) = self.project_members(bytes) {
@@ -545,7 +578,7 @@ impl RowProjection {
         let mut map = serde_json::Map::new();
         for ((name, node), raw) in tree.members.iter().zip(values) {
             if let Some(raw) = raw {
-                map.insert((*name).to_owned(), decode_node(raw, node)?);
+                map.insert((*name).to_owned(), read_node(raw, 0, node, 0)?.0);
             }
         }
         finish_projection(&doc, &tree, map)
@@ -603,58 +636,46 @@ impl<'f> PathTree<'f> {
     }
 }
 
-/// One stored value as `node` reads it: whole, or, for an object, only the
-/// members the node names (a member missing from the stored object is
-/// missing from the result too). Anything else than an object with string
-/// keys is decoded whole, which is what a read of its members would see.
-fn decode_node(value: &[u8], node: &PathTree) -> Option<serde_json::Value> {
-    if node.whole || !matches!(value.first(), Some(0x80..=0x8f | 0xde | 0xdf)) {
-        return rmp_serde::from_slice(value).ok();
+/// Decode a selected value and return its end in the containing map.
+/// A nested map can be followed directly. Other values keep their usual
+/// representation, including scalars on a requested object path.
+fn read_node(
+    data: &[u8],
+    start: usize,
+    node: &PathTree,
+    depth: usize,
+) -> Option<(serde_json::Value, usize)> {
+    if !node.whole && depth < 64 && matches!(data.get(start), Some(0x80..=0x8f | 0xde | 0xdf)) {
+        let (map, len) = read_map(&data[start..], node, depth + 1)?;
+        return Some((serde_json::Value::Object(map), start + len));
     }
+    let end = value_end(data, start)?;
+    Some((rmp_serde::from_slice(data.get(start..end)?).ok()?, end))
+}
+
+fn read_map(
+    data: &[u8],
+    tree: &PathTree,
+    depth: usize,
+) -> Option<(serde_json::Map<String, serde_json::Value>, usize)> {
     let mut map = serde_json::Map::new();
-    let mut readable = true;
-    let walked = visit_map(value, |k, v| {
-        if !readable {
-            return;
-        }
-        let Some(member) = node.member(k) else {
-            return;
+    let end = map_prefix(data, |key, start| {
+        let Some(node) = tree.member(key) else {
+            return value_end(data, start);
         };
-        match (std::str::from_utf8(k), decode_node(v, member)) {
-            // A repeated key keeps its last value, as a map decode does.
-            (Ok(key), Some(decoded)) => {
-                map.insert(key.to_owned(), decoded);
-            }
-            _ => readable = false,
-        }
-    });
-    if walked.is_none() {
-        // Keys that are not strings: the serde decode decides what they mean.
-        return rmp_serde::from_slice(value).ok();
-    }
-    readable.then_some(serde_json::Value::Object(map))
+        let (value, end) = read_node(data, start, node, depth)?;
+        // Always finish the map. A repeated key keeps its last value.
+        map.insert(std::str::from_utf8(key).ok()?.to_owned(), value);
+        Some(end)
+    })?;
+    Some((map, end))
 }
 
 /// [`project`] for fields among which some are paths.
 fn project_paths(bytes: &[u8], tree: &PathTree) -> Option<serde_json::Value> {
     let doc = StoredDocRef::parse(bytes)?;
-    let mut map = serde_json::Map::new();
-    let mut readable = true;
-    visit_map(doc.data, |k, v| {
-        if !readable {
-            return;
-        }
-        let Some(node) = tree.member(k) else {
-            return;
-        };
-        match (std::str::from_utf8(k), decode_node(v, node)) {
-            (Ok(key), Some(value)) => {
-                map.insert(key.to_owned(), value);
-            }
-            _ => readable = false,
-        }
-    })?;
-    if !readable {
+    let (map, end) = read_map(doc.data, tree, 0)?;
+    if end != doc.data.len() {
         return None;
     }
     finish_projection(&doc, tree, map)
@@ -839,6 +860,42 @@ mod tests {
     /// What a read of `path` gives on `value`, as the evaluator walks it.
     fn walk<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
         path.split(PATH_SEP).try_fold(value, |v, step| v.get(step))
+    }
+
+    #[test]
+    fn nested_map_stops_before_its_sibling_and_keeps_last_duplicate() {
+        let fields = [format!("o{PATH_SEP}k"), "z".into()];
+        let tree = PathTree::new(&fields);
+        // {"o":{"k":1,"k":2,"x":3},"z":4}
+        let bytes = [
+            0x82, 0xa1, b'o', 0x83, 0xa1, b'k', 1, 0xa1, b'k', 2, 0xa1, b'x', 3, 0xa1, b'z', 4,
+        ];
+        let (map, end) = read_map(&bytes, &tree, 0).unwrap();
+        assert_eq!(end, bytes.len());
+        assert_eq!(Value::Object(map), json!({"o":{"k":2},"z":4}));
+        for cut in 0..bytes.len() {
+            assert!(read_map(&bytes[..cut], &tree, 0).is_none(), "cut {cut}");
+        }
+    }
+
+    #[test]
+    fn prepared_paths_do_not_carry_values_between_rows() {
+        let plan = RowProjection::from(vec![
+            format!("a{PATH_SEP}b{PATH_SEP}c"),
+            "z".into(),
+            "_key".into(),
+        ]);
+        let decode = plan.decoder();
+        for row in [
+            json!({"a":{"b":{"c":1,"other":"x"}},"z":2}),
+            json!({"a":null}),
+            json!({"a":{"b":[1,2]},"z":3}),
+            json!({"z":4}),
+        ] {
+            let bytes = stored(row);
+            assert_eq!(decode(&bytes).unwrap(), plan.decode(&bytes).unwrap());
+        }
+        assert!(decode(&[]).is_err());
     }
 
     #[test]

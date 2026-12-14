@@ -15,7 +15,7 @@ When a segment finds nothing (a missing key, a position past the end, a step int
 
 notes = '''
 - For `GET(d.details, d.key)`, the row decoder can select a different member on each document. Both fields must be at the top level, and the key must be a simple string. The same optimization applies to `GET(d.details, CONCAT("item_", d.key, "_fr"))` with literal strings around a single field. A scan can combine up to eight distinct dynamic selections across GET, HAS and KEEP. Dotted keys, non-string selectors and uses that need the whole object retain the full input.
-- A row scan can decode only the members needed for a literal path such as `GET(d.listing, "names.fr")`. Fields used by a default are also read.
+- A row scan can decode only the members needed for a literal path such as `GET(d.listing, "names.fr")`. The scan can prepare fixed paths once and read nested objects in one pass. Fields used by a default are also read.
 - Direct calls can read a shared document by reference. Only the selected result needs to be copied.
 - `default` is for a path that does not exist. A value that is there and is `null` comes back as `null`: `GET({phone: null}, "phone", "none")` is `null`. To replace nulls as well, wrap the call in [[NOT_NULL]].
 - A `null` value gives `default`.

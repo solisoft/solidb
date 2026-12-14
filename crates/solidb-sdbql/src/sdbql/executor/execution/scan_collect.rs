@@ -402,9 +402,10 @@ impl QueryExecutor<'_> {
                 fold.push(self, ctx)
             };
             match &plan.row_paths {
-                Some(projection) if gate.is_none() && !projection.members.is_empty() => {
+                Some(projection) if gate.is_none() => {
+                    let decode = projection.decoder();
                     collection.for_each_doc_bytes(|bytes| {
-                        if let Ok(doc) = projection.decode(bytes) {
+                        if let Ok(doc) = decode(bytes) {
                             visit(doc)?;
                         }
                         Ok(true)

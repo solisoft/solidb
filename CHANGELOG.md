@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Row scans can prepare fixed paths once for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) and read the selected members of nested objects in one pass. This also applies to direct field access, primary-key ordering and streaming counts.
+
 - Row scans can resolve up to eight dynamic keys together for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep), including KEEP with separate key arguments or an array of sibling fields.
 
 - Row scans for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) can decode just one member when CONCAT combines a sibling string field with literal strings. Projected scans skip numeric values directly by their encoded width.

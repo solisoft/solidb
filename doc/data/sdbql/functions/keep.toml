@@ -14,7 +14,7 @@ Use it to return a few fields of a document, to build a payload from a list of a
 
 notes = '''
 - For `KEEP(d.details, d.key)`, the row decoder can select a different member on each document. Both fields must be at the top level, and the key must be a simple string. The same optimization applies to `KEEP(d.details, CONCAT("item_", d.key, "_fr"))` with literal strings around a single field. A scan can combine up to eight distinct dynamic selections across GET, HAS and KEEP. Dotted keys, non-string selectors and uses that need the whole object retain the full input.
-- A row scan can decode just the requested members for literal keys such as `KEEP(d.listing, ["kind", "status"])`. For variable keys, both `KEEP(d.details, d.first, d.second)` and `KEEP(d.details, [d.first, d.second])` can select only the requested members. A list stored in a field such as `KEEP(d.details, d.keys)` still needs the full object.
+- A row scan can decode just the requested members for literal keys such as `KEEP(d.listing, ["kind", "status"])`. The scan can prepare fixed paths once and read nested objects in one pass. For variable keys, both `KEEP(d.details, d.first, d.second)` and `KEEP(d.details, [d.first, d.second])` can select only the requested members. A list stored in a field such as `KEEP(d.details, d.keys)` still needs the full object.
 - `null` for `object` gives `null`.
 - Anything else that is not an object, an array included, fails with `KEEP: first argument must be an object`. To apply it to each member of an array, use `array[* RETURN KEEP(CURRENT, …)]` or a `FOR`.
 - Names are top-level keys, not paths: `"address.city"` looks for a key spelled that way. To keep keys inside nested objects, use [[KEEP_RECURSIVE]].

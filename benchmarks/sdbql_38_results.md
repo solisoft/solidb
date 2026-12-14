@@ -359,3 +359,54 @@ controls were slower in both sweeps, including twelve fixed-key cases.
 For example, the 1,024-field fixed KEEP count took about 5% longer in
 the first sweep and 9% longer in the repeat. These local measurements
 cover numeric objects and do not predict end-to-end application latency.
+
+## Fixed nested paths in a single pass
+
+14 December 2026. Run `python3 benchmarks/sdbql_38.py --projection BEFORE AFTER`.
+Baseline `69114d8e`. Both CI-profile binaries ran four times in alternating
+order on temporary local databases with the result cache off. Times are
+median server milliseconds per 100 documents with nine timed requests per
+run after warm-up. Sorted results are checked against Python and non-null
+counts are checked separately.
+
+The 126 cases include 18 more fixed-path checks for a high-numbered key,
+a missing key with a default and a pair of literal keys. The objects contain
+32, 256 or 1,024 numeric members. Fixed paths are prepared once per scan.
+The decoder consumes selected nested maps directly and still visits every
+key to preserve last-value semantics for duplicate keys.
+
+| Case on 1,024 fields | Before (ms) | After (ms) | Speedup |
+|---|---:|---:|---:|
+| `RETURN w.o.k0` | 0.720 | 0.368 | 1.96× |
+| `COUNT w.o.k0` | 0.964 | 0.964 | 1.00× |
+| `RETURN GET(w.o,'k0')` | 0.719 | 0.387 | 1.86× |
+| `COUNT GET(w.o,'k0')` | 0.666 | 0.353 | 1.89× |
+| `RETURN GET(w.o,'k1023')` | 0.685 | 0.361 | 1.90× |
+| `COUNT GET(w.o,'k1023')` | 0.666 | 0.355 | 1.88× |
+| `RETURN GET(w.o,'absent',-1)` | 0.662 | 0.357 | 1.85× |
+| `COUNT GET(w.o,'absent',-1)` | 0.636 | 0.344 | 1.85× |
+| `RETURN KEEP(w.o,'k0','k1')` | 0.707 | 0.444 | 1.59× |
+| `COUNT KEEP(w.o,'k0','k1')` | 0.707 | 0.418 | 1.69× |
+| `RETURN GET(w,'o.k0')` | 0.675 | 0.370 | 1.82× |
+| `COUNT GET(w,'o.k0')` | 0.631 | 0.347 | 1.82× |
+| `RETURN HAS(w.o,'k0')` | 0.667 | 0.374 | 1.78× |
+| `COUNT HAS(w.o,'k0')` | 0.651 | 0.339 | 1.92× |
+| `RETURN KEEP(w.o,'k0')` | 0.675 | 0.365 | 1.85× |
+| `COUNT KEEP(w.o,'k0')` | 0.680 | 0.356 | 1.91× |
+
+The 48 fixed-path cases had a median speedup of 1.40× and 47 had lower
+median times. The 1,024-field direct count stayed essentially unchanged.
+The 78 dynamic cases had a median speedup of 1.07×. Overall, 112 of 126
+medians improved. These numbers describe local numeric-object scans.
+
+A repeat of the 78 single-key controls with 39 timed requests per run
+gave a median speedup of 1.42× for the 30 fixed controls and 1.04× for
+the 48 dynamic ones. Of the 16 cases that had slowed in both sweeps of
+the preceding change, 15 improved in this sweep and 11 in the longer
+repeat against the same baseline. All five slower repeats were on
+32-member objects.
+
+A separate 39-sample comparison against `cbbfb575`, before the multi-key
+change, put 15 of those 16 cases ahead of their original times. Only
+`RETURN GET(w.o,w.selector,-1)` on 32 fields remained slightly slower
+(0.1165 to 0.1172 ms). All twelve fixed-key cases improved.

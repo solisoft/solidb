@@ -235,6 +235,7 @@ impl QueryExecutor<'_> {
         // the range rule.
         collection.note_range_read();
         let fields = self.scan_decode_projection_for(for_clause);
+        let decode = fields.as_ref().map(|plan| plan.decoder());
         let cap = self.max_intermediate_rows.saturating_add(1);
         let mut docs: Vec<Value> = Vec::new();
         let visited = std::cell::Cell::new(0usize);
@@ -257,8 +258,8 @@ impl QueryExecutor<'_> {
                 {
                     return true;
                 }
-                let decoded = match &fields {
-                    Some(fields) => fields.decode(bytes),
+                let decoded = match &decode {
+                    Some(decode) => decode(bytes),
                     None => deserialize_doc_as_value(bytes),
                 };
                 let Ok(doc) = decoded else {

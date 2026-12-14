@@ -1592,8 +1592,8 @@ impl QueryExecutor<'_> {
     ) -> Option<Box<dyn ExactSizeIterator<Item = Value>>> {
         if matches!(field, "_key" | "_id") {
             if let Some(fields) = self.scan_decode_projection_for(source) {
-                let rows =
-                    collection.primary_rows(ascending, limit, |bytes| fields.decode(bytes).ok())?;
+                let decode = fields.decoder();
+                let rows = collection.primary_rows(ascending, limit, |bytes| decode(bytes).ok())?;
                 return Some(Box::new(rows.into_iter()));
             }
         }

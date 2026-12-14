@@ -607,7 +607,7 @@ impl<'a> QueryExecutor<'a> {
             let cap = self.max_intermediate_rows.saturating_add(1);
             let limit = Some(limit.map_or(cap, |n| n.min(cap)));
             if let Some(fields) = self.scan_decode_projection_for(for_clause) {
-                return Ok(collection.scan_decoded(limit, |bytes| fields.decode(bytes)));
+                return Ok(collection.scan_decoded(limit, fields.decoder()));
             }
             return Ok(collection.scan_values(limit));
         }
