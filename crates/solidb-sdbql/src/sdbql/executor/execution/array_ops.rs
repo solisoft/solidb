@@ -7,7 +7,9 @@
 //!
 //! The expression evaluator dispatches both variants here.
 
+use super::super::{hash_value, values_equal};
 use serde_json::Value;
+use std::collections::HashMap;
 
 use super::super::types::Context;
 use super::super::{evaluate_binary_op, get_field_value, to_bool, QueryExecutor};
@@ -38,7 +40,40 @@ impl<'a> QueryExecutor<'a> {
             return Ok(Value::Bool(false));
         }
 
-        let matches = |item: &Value| -> DbResult<bool> {
+        // Let early exits and short inputs pay only for a few linear probes.
+        // Keep every candidate: a float can equal two distinct integers above
+        // 2^53, so deduplicating by values_equal can lose a match. Link bucket
+        // positions in one allocation without cloning strings or nested values.
+        let indexed = right_val.as_array().filter(|rhs| {
+            matches!(op, BinaryOperator::In | BinaryOperator::NotIn)
+                && rhs.len() >= 64
+                && items.len() >= 16
+        });
+        let mut probes = 0usize;
+        let mut index = None;
+        let mut matches = |item: &Value| -> DbResult<bool> {
+            if let Some(rhs) = indexed {
+                probes += 1;
+                if probes > 4 {
+                    let (heads, links) = index.get_or_insert_with(|| {
+                        let mut heads = HashMap::with_capacity(rhs.len());
+                        let links = rhs
+                            .iter()
+                            .enumerate()
+                            .map(|(i, v)| heads.insert(hash_value(v), i).unwrap_or(usize::MAX))
+                            .collect::<Vec<_>>();
+                        (heads, links)
+                    });
+                    let mut pos = heads.get(&hash_value(item)).copied().unwrap_or(usize::MAX);
+                    while let Some(candidate) = rhs.get(pos) {
+                        if values_equal(item, candidate) {
+                            return Ok(matches!(op, BinaryOperator::In));
+                        }
+                        pos = links[pos];
+                    }
+                    return Ok(matches!(op, BinaryOperator::NotIn));
+                }
+            }
             Ok(to_bool(&evaluate_binary_op(item, op, &right_val)?))
         };
 
