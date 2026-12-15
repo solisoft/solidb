@@ -490,9 +490,11 @@ fn collect_paths(expr: &Expression, var: &str, aliases: &Aliases, out: &mut Read
             walk(a)?;
             walk(b)
         }
-        E::Pipeline { left, right }
-        | E::BinaryOp { left, right, .. }
-        | E::ArrayComparison { left, right, .. } => {
+        E::Pipeline { left, right } | E::BinaryOp { left, right, .. } => {
+            walk(left)?;
+            walk(right)
+        }
+        E::ArrayComparison { left, right, .. } => {
             walk(left)?;
             walk(right)
         }

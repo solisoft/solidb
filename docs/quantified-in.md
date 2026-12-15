@@ -5,14 +5,45 @@ An empty left array satisfies ALL and NONE and fails ANY. Either operand
 being a non-array makes quantified IN and NOT IN false. Duplicates on the
 left each count towards AT LEAST.
 
-For at least 16 left and 64 right elements, the fifth probe builds one
-index over the right array. Earlier exits avoid it. Hash matches are
+For a right array of at least 64 elements, the fifth probe builds an
+index. Probes accumulate across rows for a bound parameter, a shared LET
+binding or a flat array literal, even for one-element left arrays. The
+executor borrows these arrays and discards the index at the next execution.
+A different binding under the same name starts fresh. For computed
+right operands such as a field of the current document, the index is
+local to the comparison and requires at least 16 left elements. Hash matches are
 checked recursively, including numeric equality in objects. Keeping all
 positions avoids losing a match when two different integers round to the
 same float. Expected time is O(a+b) for fixed-size values, additional
 space O(b). Long collision chains can still cost O(a×b). No write cost.
 
-## Reproduction
+## Short arrays per stored document
+
+```sdbql
+FOR d IN actions
+  FILTER d.scopes ANY IN @allowed
+  COLLECT WITH COUNT INTO n
+  RETURN n
+```
+
+The `per_document_timings` test uses 42,260 distinct bound strings. Each
+document has two IDs. The first is absent and the second is absent or
+matches the final allowed ID, alternating by document. Half the documents
+match. The times include the scan and building the index on each execution.
+The direct executor bypasses the result cache. One warm-up, then 21 runs
+on a Ryzen 7 255 using the CI profile. Each cell gives median / p95 in ms.
+
+| Documents | v3.8.1 | Shared index |
+|---:|---:|---:|
+| 256 | 392.02 / 399.64 | 3.24 / 3.94 |
+| 10,000 | unmeasured | 8.85 / 9.51 |
+| 408,000 | unmeasured | 217.52 / 227.19 |
+
+The tests check lazy construction, reuse across cloned contexts, cache
+reset, changed bindings and missing parameters. For a computed list that
+is constant across a scan, bind it with LET before FOR.
+
+## Original single-comparison benchmark (v3.8.1)
 
 Run `cargo test --profile ci -p solidb-sdbql --test quantified_in -- --include-ignored --nocapture --test-threads=1`.
 The correctness test uses linear membership as the reference for IN and

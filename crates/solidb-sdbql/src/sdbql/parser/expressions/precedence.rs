@@ -248,11 +248,32 @@ impl Parser {
                     )));
                 }
                 let right = self.parse_range_expression()?;
+                // Store a flat literal list once. Expressions involving the row
+                // must still be evaluated in its context on every iteration.
+                let right = match right {
+                    Expression::Array(elements)
+                        if matches!(op, BinaryOperator::In | BinaryOperator::NotIn)
+                            && elements.iter().all(|e| matches!(e, Expression::Literal(_))) =>
+                    {
+                        Expression::Literal(serde_json::Value::Array(
+                            elements
+                                .into_iter()
+                                .map(|e| {
+                                    let Expression::Literal(v) = e else {
+                                        unreachable!()
+                                    };
+                                    v
+                                })
+                                .collect(),
+                        ))
+                    }
+                    other => other,
+                };
                 left = Expression::ArrayComparison {
                     quantifier,
                     left: Box::new(left),
                     op,
-                    right: Box::new(right),
+                    right: std::sync::Arc::new(right),
                 };
                 continue;
             }

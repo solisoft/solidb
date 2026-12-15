@@ -50,6 +50,7 @@ mod update_guard;
 // All functionality is provided via impl blocks on QueryExecutor
 // in the submodules; the one re-export is a constant the index planner's
 // row-building loop shares.
+pub(super) use array_ops::QuantifiedCache;
 pub(super) use array_subquery::SharedElements;
 pub(super) use clauses::BUDGET_CHECK_INTERVAL;
 pub(in crate::sdbql::executor) use collect::{GROUPING_MASK, GROUP_VARS};

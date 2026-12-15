@@ -106,3 +106,70 @@ fn matches_linear_membership() {
         }
     }
 }
+
+#[test]
+#[ignore = "timing, one short array per stored document"]
+fn per_document_timings() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    engine.create_database("xl".into()).unwrap();
+    let db = engine.get_database("xl").unwrap();
+    let c = db.get_or_create_collection("actions").unwrap();
+    let b: Vec<_> = (1..=42260)
+        .map(|i| json!(format!("xl20-P{i:06}")))
+        .collect();
+    let query = parse(
+        "FOR d IN actions FILTER d.scopes ANY IN @allowed COLLECT WITH COUNT INTO n RETURN n",
+    )
+    .unwrap();
+    let exec = QueryExecutor::with_database_and_bind_vars(
+        &engine,
+        "xl".into(),
+        [("allowed".into(), Value::Array(b))].into(),
+    );
+    for rows in [256, 10000, 408000] {
+        while c.count() < rows {
+            let start = c.count();
+            c.insert_batch((start..rows.min(start+2000)).map(|i|json!({"scopes":["missing",if i%2==0 {"xl20-P042260"} else {"absent"}]})).collect()).unwrap();
+        }
+        let run = || assert_eq!(exec.execute(&query).unwrap(), [json!(rows / 2)]);
+        run();
+        let mut times = Vec::new();
+        for _ in 0..21 {
+            let t = Instant::now();
+            run();
+            times.push(t.elapsed());
+        }
+        times.sort();
+        println!("{rows} rows {:?} {:?}", times[10], times[19]);
+    }
+}
+
+#[test]
+fn short_row_filters_respect_the_current_rhs() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let allowed = json!((0..80).collect::<Vec<_>>());
+    let exec = QueryExecutor::with_bind_vars(&engine, [("allowed".into(), allowed.clone())].into());
+    for (prelude, rhs) in [
+        ("", "@allowed".to_string()),
+        ("LET ids = @allowed", "ids".to_string()),
+        ("", allowed.to_string()),
+    ] {
+        let q = parse(&format!(
+            "{prelude} FOR i IN 75..85 FILTER [1000, i] ANY IN {rhs} RETURN i"
+        ))
+        .unwrap();
+        assert_eq!(
+            exec.execute(&q).unwrap(),
+            (75..80).map(Value::from).collect::<Vec<_>>()
+        );
+    }
+    let q=parse("FOR i IN 1..10 LET ids = i % 2 == 0 ? @allowed : 100..180 RETURN [[1] ANY IN ids, [1] NONE IN ids, [1] ALL NOT IN ids]").unwrap();
+    let expected = (1..=10)
+        .map(|i| json!([i % 2 == 0, i % 2 != 0, i % 2 != 0]))
+        .collect::<Vec<_>>();
+    assert_eq!(exec.execute(&q).unwrap(), expected);
+    let q = parse("FOR i IN 1..10 RETURN [1] ANY IN @missing").unwrap();
+    assert!(exec.execute(&q).is_err());
+}

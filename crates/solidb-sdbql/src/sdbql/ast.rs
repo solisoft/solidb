@@ -1306,7 +1306,9 @@ pub enum Expression {
         left: Box<Expression>,
         /// One of `==`, `!=`, `<`, `<=`, `>`, `>=`, `IN`, `NOT IN`.
         op: BinaryOperator,
-        right: Box<Expression>,
+        /// Cloned plans share the same immutable right operand. The executor
+        /// can identify a literal by allocation without hashing it per row.
+        right: std::sync::Arc<Expression>,
     },
 
     /// Inline array expression (AQL):
