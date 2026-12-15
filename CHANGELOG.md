@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [3.8.1](https://github.com/solisoft/solidb/compare/v3.8.0...v3.8.1) (2026-12-15)
+
+- [COLLECTION_REVISION](docs/collection-revision.md) returns an opaque local token for a shared, unsharded document or edge collection. It checks read access and bypasses the result cache. Compare tokens on the same node.
+- [Quantified membership](docs/quantified-in.md) builds a lookup index for repeated probes of large arrays. ALL IN, ANY IN and NONE IN retain SDBQL equality and early exits.
+
 - Row scans can prepare fixed paths once for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) and read the selected members of nested objects in one pass. This also applies to direct field access, primary-key ordering and streaming counts.
 
 - Row scans can resolve up to eight dynamic keys together for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep), including KEEP with separate key arguments or an array of sibling fields.
