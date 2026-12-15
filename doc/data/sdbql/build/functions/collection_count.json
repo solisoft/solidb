@@ -117,7 +117,7 @@
   "href": "/docs/sdbql/functions/can"
  },
  "next": {
-  "name": "CREATE_VIEW",
-  "href": "/docs/sdbql/functions/create_view"
+  "name": "COLLECTION_REVISION",
+  "href": "/docs/sdbql/functions/collection_revision"
  }
 }

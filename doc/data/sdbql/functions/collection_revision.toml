@@ -1,0 +1,41 @@
+name = "COLLECTION_REVISION"
+category = "database"
+signature = "COLLECTION_REVISION(collection)"
+summary = "Returns a local revision token for a collection without scanning its documents."
+see_also = ["COLLECTION_COUNT", "DOCUMENT", "ROW_POLICY"]
+
+description = '''
+Read the revision before computing an aggregate and again afterwards on the same node. Save the aggregate with its token only if the two tokens match. Compare the saved token with a fresh revision on every read. Check permissions separately.
+
+Committed writes change the token when they become visible locally. Rolling back a transaction leaves it unchanged. Writes to other collections or databases leave it unchanged too. A restart, restore or collection recreation invalidates previous tokens.
+'''
+
+notes = '''
+- Supply a string such as `"customers"` or a bind variable such as `@collection`. Use a shared, unsharded document or edge collection in the current database.
+- Read the token outside a transaction. The function checks read access, refuses protected collections and denies users subject to a row policy. Queries using it bypass the result cache.
+- A replica observes writes at local apply. Keep all reads on one node and use fresh committed documents for the calculation. A replica can lag the writer.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "An unqualified collection name in the current database."
+
+[returns]
+type = "string"
+desc = "An opaque token. Compare tokens only for equality."
+
+[[examples]]
+title = "Read a revision"
+query = '''
+RETURN IS_STRING(COLLECTION_REVISION("customers"))
+'''
+result = "true"
+
+[[examples]]
+title = "Compare two reads without a write"
+query = '''
+LET first = COLLECTION_REVISION("customers")
+RETURN first == COLLECTION_REVISION("customers")
+'''
+result = "true"

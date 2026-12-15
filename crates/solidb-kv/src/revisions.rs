@@ -54,14 +54,22 @@ impl Kv {
 pub(super) struct Changes {
     // No heap allocation for a batch writing just one collection.
     first: Option<u64>,
-    more: Option<Box<HashSet<u64>>>,
+    additional: Option<Box<Additional>>,
+}
+
+#[derive(Default)]
+struct Additional {
+    ids: HashSet<u64>,
     ranges: Vec<(u64, u64)>,
 }
 
 impl Changes {
     fn add(&mut self, id: u64) {
         if *self.first.get_or_insert(id) != id {
-            self.more.get_or_insert_with(Default::default).insert(id);
+            self.additional
+                .get_or_insert_with(Default::default)
+                .ids
+                .insert(id);
         }
     }
 
@@ -92,7 +100,9 @@ impl Changes {
         if lo == hi {
             self.add(lo);
         } else {
-            self.ranges
+            self.additional
+                .get_or_insert_with(Default::default)
+                .ranges
                 .push((lo, if to.len() <= 8 { hi - 1 } else { hi }));
         }
     }
@@ -101,26 +111,31 @@ impl Changes {
         if let Some(id) = other.first {
             self.add(id);
         }
-        if let Some(ids) = other.more {
-            for id in *ids {
+        if let Some(extra) = other.additional {
+            for id in extra.ids {
                 self.add(id);
             }
+            if !extra.ranges.is_empty() {
+                self.additional
+                    .get_or_insert_with(Default::default)
+                    .ranges
+                    .extend(extra.ranges);
+            }
         }
-        self.ranges.extend(other.ranges);
     }
 
     pub fn around<T, E>(self, db: &Kv, write: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
-        if self.first.is_none() && self.ranges.is_empty() {
+        if self.first.is_none() && self.additional.is_none() {
             return write();
         }
         // A drop can cover a whole database. Retire affected watchers under
         // the exclusive registry lock so a recreation starts with a new UUID.
-        if !self.ranges.is_empty() {
+        if let Some(extra) = self.additional.as_ref().filter(|e| !e.ranges.is_empty()) {
             let mut registry = db.revisions.write();
             registry.retain(|&id, _| {
                 self.first != Some(id)
-                    && !self.more.as_ref().is_some_and(|ids| ids.contains(&id))
-                    && !self.ranges.iter().any(|&(lo, hi)| lo <= id && id <= hi)
+                    && !extra.ids.contains(&id)
+                    && !extra.ranges.iter().any(|&(lo, hi)| lo <= id && id <= hi)
             });
             return write();
         }
@@ -132,8 +147,8 @@ impl Changes {
             .and_then(|id| registry.get(&id))
             .map(|r| r.read());
         let mut guards = Vec::new();
-        if let Some(ids) = self.more {
-            for id in *ids {
+        if let Some(extra) = self.additional {
+            for id in extra.ids {
                 if let Some(r) = registry.get(&id) {
                     guards.push(r.read());
                 }

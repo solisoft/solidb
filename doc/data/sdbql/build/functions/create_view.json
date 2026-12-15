@@ -118,8 +118,8 @@
   }
  ],
  "prev": {
-  "name": "COLLECTION_COUNT",
-  "href": "/docs/sdbql/functions/collection_count"
+  "name": "COLLECTION_REVISION",
+  "href": "/docs/sdbql/functions/collection_revision"
  },
  "next": {
   "name": "CURRENT_DATABASE",

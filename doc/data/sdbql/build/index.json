@@ -1,6 +1,6 @@
 {
- "functions": 550,
- "names": 626,
+ "functions": 551,
+ "names": 627,
  "categories": [
   {
    "slug": "string",
@@ -5860,7 +5860,7 @@
    "summary_html": "Who is running the query and what they may do, collection counts, views, and a document's past versions.",
    "icon": "fa-database",
    "href": "/docs/sdbql/functions/database",
-   "count": 13,
+   "count": 14,
    "functions": [
     {
      "name": "CAN",
@@ -5879,6 +5879,17 @@
      "signature": "COLLECTION_COUNT(collection)",
      "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
      "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "COLLECTION_REVISION",
+     "href": "/docs/sdbql/functions/collection_revision",
+     "signature": "COLLECTION_REVISION(collection)",
+     "summary": "Returns a local revision token for a collection without scanning its documents.",
+     "summary_html": "Returns a local revision token for a collection without scanning its documents.",
      "aliases": [],
      "forms": [
       "function"
@@ -6570,6 +6581,7 @@
   "coalesce": "coalesce",
   "coalesce_empty": "coalesce_empty",
   "collection_count": "collection_count",
+  "collection_revision": "collection_revision",
   "collect_list": "array_agg",
   "cologne": "cologne",
   "cologne_phonetic": "cologne",

@@ -1,0 +1,90 @@
+{
+ "name": "COLLECTION_REVISION",
+ "slug": "collection_revision",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns a local revision token for a collection without scanning its documents.",
+ "summary_html": "Returns a local revision token for a collection without scanning its documents.",
+ "signatures": [
+  {
+   "text": "COLLECTION_REVISION(collection)",
+   "html": "<span class=\"sg-fn\">COLLECTION_REVISION</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An unqualified collection name in the current database."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "An opaque token. Compare tokens only for equality."
+ },
+ "description_html": "<p>Read the revision before computing an aggregate and again afterwards on the same node. Save the aggregate with its token only if the two tokens match. Compare the saved token with a fresh revision on every read. Check permissions separately.</p>\n<p>Committed writes change the token when they become visible locally. Rolling back a transaction leaves it unchanged. Writes to other collections or databases leave it unchanged too. A restart, restore or collection recreation invalidates previous tokens.</p>",
+ "notes_html": "<ul><li>Supply a string such as <code>\"customers\"</code> or a bind variable such as <code>@collection</code>. Use a shared, unsharded document or edge collection in the current database.</li><li>Read the token outside a transaction. The function checks read access, refuses protected collections and denies users subject to a row policy. Queries using it bypass the result cache.</li><li>A replica observes writes at local apply. Keep all reads on one node and use fresh committed documents for the calculation. A replica can lag the writer.</li></ul>",
+ "examples": [
+  {
+   "title": "Read a revision",
+   "text_html": "",
+   "query": "RETURN IS_STRING(COLLECTION_REVISION(\"customers\"))",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  },
+  {
+   "title": "Compare two reads without a write",
+   "text_html": "",
+   "query": "LET first = COLLECTION_REVISION(\"customers\")\nRETURN first == COLLECTION_REVISION(\"customers\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COLLECTION_COUNT",
+   "href": "/docs/sdbql/functions/collection_count",
+   "summary": "Returns the number of documents in a collection, from its stored count, without reading them.",
+   "summary_html": "Returns the number of documents in a collection, from its stored count, without reading them."
+  },
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  },
+  {
+   "name": "ROW_POLICY",
+   "href": "/docs/sdbql/functions/row_policy",
+   "summary": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
+   "summary_html": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator."
+  }
+ ],
+ "prev": {
+  "name": "COLLECTION_COUNT",
+  "href": "/docs/sdbql/functions/collection_count"
+ },
+ "next": {
+  "name": "CREATE_VIEW",
+  "href": "/docs/sdbql/functions/create_view"
+ }
+}
