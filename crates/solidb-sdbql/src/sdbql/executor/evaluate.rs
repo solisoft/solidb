@@ -1059,6 +1059,32 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Object(result.unwrap_or_default()))
             }
 
+            "COLLECTION_REVISION" => {
+                let [Value::String(name)] = evaluated_args.as_slice() else {
+                    return Err(DbError::ExecutionError(
+                        "COLLECTION_REVISION expects one collection name".into(),
+                    ));
+                };
+                let db = self.database.as_deref().ok_or_else(|| {
+                    DbError::ExecutionError(
+                        "COLLECTION_REVISION requires a database context".into(),
+                    )
+                })?;
+                if self.principal.as_ref().is_some_and(|p| !p.can_read) {
+                    return Err(DbError::Forbidden("Read permission required".into()));
+                }
+                if self.tx_writer.is_some() {
+                    return Err(DbError::OperationNotSupported(
+                        "Read COLLECTION_REVISION outside the transaction".into(),
+                    ));
+                }
+                let admin = self.principal.as_ref().is_none_or(|p| p.can_admin);
+                self.storage
+                    .get_database(db)?
+                    .collection_revision(name, admin)
+                    .map(Value::String)
+            }
+
             // COLLECTION_COUNT(collection) - number of documents in a collection.
             //
             // For a principal bound by a row policy on the collection the

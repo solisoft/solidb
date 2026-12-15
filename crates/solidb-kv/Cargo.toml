@@ -17,6 +17,8 @@ default = ["engine-solistore"]
 engine-solistore = []
 
 [dependencies]
+parking_lot = "0.12"
+uuid = { version = "1.6", features = ["v4"] }
 bytes = "1"
 solidb-types = { path = "../solidb-types" }
 solistore = "0.4.3"

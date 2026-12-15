@@ -620,3 +620,44 @@ async fn a_cached_count_never_lags_an_acknowledged_write() {
         "no answer of {reads} came from the cache: the test proves nothing"
     );
 }
+
+#[tokio::test]
+async fn collection_revision_bypasses_the_cursor_cache() {
+    let (app, _dir, token) = create_test_app();
+    let db = "revision_http";
+    let coll = "revision_actions";
+    create_database(&app, &token, db).await;
+    create_layouts(&app, &token, db, coll).await;
+    let mut previous = Value::Null;
+    for round in 0..2 {
+        let mut current = Value::Null;
+        for sql in [
+            "RETURN COLLECTION_REVISION('revision_actions')",
+            "RETURN COLLECTION_REVISION(@c)",
+        ] {
+            for _ in 0..2 {
+                let (status, body) = call(
+                    &app,
+                    &token,
+                    "POST",
+                    &format!("/_api/database/{db}/cursor"),
+                    Some(json!({"query":sql,"bindVars":{"c":coll},"cache":true})),
+                )
+                .await;
+                assert_eq!(status, StatusCode::OK, "{body}");
+                assert_eq!(body["cached"], false);
+                let value = &body["result"][0];
+                assert!(value.is_string());
+                assert_ne!(value, &previous);
+                if current.is_null() {
+                    current = value.clone();
+                }
+                assert_eq!(value, &current);
+            }
+        }
+        previous = current;
+        if round == 0 {
+            insert_ghost(&app, &token, db, coll).await;
+        }
+    }
+}

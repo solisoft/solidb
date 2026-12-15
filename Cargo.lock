@@ -5056,11 +5056,13 @@ name = "solidb-kv"
 version = "3.8.0"
 dependencies = [
  "bytes",
+ "parking_lot",
  "solidb-types",
  "solistore",
  "sysinfo",
  "tempfile",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

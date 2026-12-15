@@ -39,7 +39,7 @@ use std::sync::{Arc, Weak};
 /// The column family every shared-layout collection lives in. No `:` in the
 /// name, so a 1.x binary's registry backfill never mistakes it for a
 /// collection.
-pub const SHARED_CF: &str = "__keyspaces__";
+pub use solidb_kv::SHARED_CF;
 
 /// Database id of engine-level collections created without a database
 /// (`StorageEngine::create_collection("bare")`).

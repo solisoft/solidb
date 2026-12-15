@@ -18,6 +18,8 @@ pub mod memory_limit;
 pub mod profile;
 pub mod tallies;
 
+mod revisions;
+pub use revisions::{DOC_PREFIX, ROW_POLICY_META_KEY, SHARD_CONFIG_KEY, SHARED_CF};
 mod select;
 pub mod solistore;
 
@@ -183,6 +185,7 @@ pub struct KvMemory {
 /// are SoliDB's.
 /// Methods without `_cf` act on the default column family.
 pub struct Kv {
+    revisions: revisions::Registry,
     tallies: tallies::Registry,
     db: ::solistore::Db,
 }
@@ -191,6 +194,7 @@ impl From<::solistore::Db> for Kv {
     fn from(db: ::solistore::Db) -> Self {
         Kv {
             db,
+            revisions: Default::default(),
             tallies: Default::default(),
         }
     }
@@ -306,9 +310,11 @@ impl Kv {
         if batch.is_empty() {
             return Ok(());
         }
-        Ok(batch
-            .1
-            .around(self, || self.db.write_opt(batch.0, &opts.to_solistore()))?)
+        Ok(batch.1.around(self, || {
+            batch
+                .2
+                .around(self, || self.db.write_opt(batch.0, &opts.to_solistore()))
+        })?)
     }
 
     // ---- iterators
@@ -466,7 +472,9 @@ impl Kv {
         if batch.is_empty() {
             return Ok(());
         }
-        Ok(batch.1.around(self, || self.db.write_unsynced(batch.0))?)
+        Ok(batch.1.around(self, || {
+            batch.2.around(self, || self.db.write_unsynced(batch.0))
+        })?)
     }
 
     /// Make every write that has returned durable.
@@ -594,11 +602,19 @@ impl KvCf<'_> {
 }
 
 /// Writes applied together by [`Kv::write`].
-pub struct KvBatch(::solistore::WriteBatch, tallies::Changes);
+pub struct KvBatch(
+    ::solistore::WriteBatch,
+    tallies::Changes,
+    revisions::Changes,
+);
 
 impl Default for KvBatch {
     fn default() -> Self {
-        KvBatch(::solistore::WriteBatch::new(), Default::default())
+        KvBatch(
+            ::solistore::WriteBatch::new(),
+            Default::default(),
+            Default::default(),
+        )
     }
 }
 
@@ -608,20 +624,24 @@ impl KvBatch {
     pub fn append(&mut self, other: KvBatch) -> Result<(), KvBatch> {
         self.0.append(other.0);
         self.1.append(other.1);
+        self.2.append(other.2);
         Ok(())
     }
 
     pub fn put_cf<K: AsRef<[u8]>, V: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K, value: V) {
+        self.2.record(cf, key.as_ref());
         self.1.record(cf, key.as_ref(), None);
         self.0.put(&cf.0, key, value)
     }
 
     pub fn delete_cf<K: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K) {
+        self.2.record(cf, key.as_ref());
         self.1.record(cf, key.as_ref(), None);
         self.0.delete(&cf.0, key)
     }
 
     pub fn delete_range_cf<K: AsRef<[u8]>>(&mut self, cf: &KvCf, from: K, to: K) {
+        self.2.range(cf, from.as_ref(), to.as_ref());
         self.1.record(cf, from.as_ref(), Some(to.as_ref()));
         self.0.delete_range(&cf.0, from, to)
     }

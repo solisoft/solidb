@@ -582,6 +582,7 @@ pub const CONTEXT: &[&str] = &[
     "BM25",
     "MERGE",
     "COLLECTION_COUNT",
+    "COLLECTION_REVISION",
     "HYBRID_SEARCH",
     "VECTOR_SEARCH",
     "NEIGHBORS",

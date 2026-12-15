@@ -1009,3 +1009,4 @@ Binds a single right document (or `null`), not an array. Strategy: `BACKWARD` (d
 | `ASSERT(cond, msg)` | Throw error if false | `ASSERT(user != null, "Missing")` |
 | `SLEEP(ms)` | Pause execution | `SLEEP(100)` |
 | `COLLECTION_COUNT(name)` | Fast count | `COLLECTION_COUNT("users")` |
+| [`COLLECTION_REVISION(name)`](collection-revision.md) | Local opaque revision of a shared, unsharded document or edge collection | `RETURN COLLECTION_REVISION(@collection)` |

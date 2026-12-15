@@ -553,6 +553,57 @@ impl Database {
         self.system_collection(collection_name)
     }
 
+    /// Local committed document revision. Never open a Collection here:
+    /// a cold handle can rebuild a missing count by walking the documents.
+    pub fn collection_revision(&self, name: &str, bypass_row_policy: bool) -> DbResult<String> {
+        use super::collection::{ROW_POLICY_META_KEY, SHARD_CONFIG_KEY};
+        use super::keyspace::{KsPrefix, SHARED_CF};
+        if crate::storage::is_protected_collection(name) || name.contains(':') {
+            return Err(crate::storage::protected_collection_error(name));
+        }
+        let full = self.collection_cf_name(name);
+        let lookup = || {
+            super::collection_registry::get(&self.db, &full)
+                .ok_or_else(|| DbError::CollectionNotFound(name.into()))
+        };
+        let record = lookup()?;
+        let id = record
+            .ks
+            .filter(|_| matches!(record.type_.as_str(), "document" | "edge"))
+            .ok_or_else(|| {
+                DbError::OperationNotSupported(
+                    "COLLECTION_REVISION requires a shared document or edge collection".into(),
+                )
+            })?;
+        self.db.with_revision(id, |token| {
+            // A drop/recreate may have raced the first catalog lookup.
+            if lookup()?.ks != Some(id) {
+                return Err(DbError::CollectionNotFound(name.into()));
+            }
+            let cf = self
+                .db
+                .cf_handle(SHARED_CF)
+                .ok_or_else(|| DbError::CollectionNotFound(name.into()))?;
+            let present = |key: &str| -> DbResult<bool> {
+                Ok(self
+                    .db
+                    .get_cf(&cf, KsPrefix::shared(id).key(key.as_bytes()))?
+                    .is_some())
+            };
+            if !bypass_row_policy && present(ROW_POLICY_META_KEY)? {
+                return Err(DbError::Forbidden(
+                    "A row policy restricts this collection".into(),
+                ));
+            }
+            if present(SHARD_CONFIG_KEY)? {
+                return Err(DbError::OperationNotSupported(
+                    "COLLECTION_REVISION cannot cover multiple shards".into(),
+                ));
+            }
+            Ok(token)
+        })
+    }
+
     /// Get a collection handle for a *write* driven by a caller-supplied name.
     ///
     /// Applies the read guard plus the write-only tier: `_scripts`,

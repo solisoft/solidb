@@ -46,7 +46,7 @@ pub use self::hybrid::{FusionMethod, HybridSearchOptions, HybridSearchResult};
 pub use self::vector::QuantizationStats;
 
 /// Key prefixes for different data types
-pub const DOC_PREFIX: &str = "doc:";
+pub use solidb_kv::DOC_PREFIX;
 /// The name `explain` gives the documents read in `_key` order
 /// (`Collection::primary_index`).
 pub const PRIMARY_INDEX: &str = "primary key";
@@ -58,7 +58,7 @@ pub const FT_PREFIX: &str = "ft:"; // Fulltext n-gram entries
 pub const FT_META_PREFIX: &str = "ft_meta:"; // Fulltext index metadata
 pub const FT_TERM_PREFIX: &str = "ft_term:"; // Fulltext term → doc mapping
 pub const STATS_COUNT_KEY: &str = "_stats:count"; // Document count
-pub const SHARD_CONFIG_KEY: &str = "_stats:shard_config"; // Sharding configuration
+pub use solidb_kv::SHARD_CONFIG_KEY; // Sharding configuration
 pub const SHARD_TABLE_KEY: &str = "_stats:shard_table"; // Sharding assignment table
 pub const COLLECTION_TYPE_KEY: &str = "_stats:type"; // Collection type (document, edge)
 pub const BLO_PREFIX: &str = "blo:"; // Blob chunk prefix
@@ -82,7 +82,7 @@ pub const EMBED_PENDING_PREFIX: &str = "embed_pending:"; // Pending auto-embeddi
 pub const DOCV_PREFIX: &str = "docv:"; // Document version history (docv:<key>:<inverted_ts> -> VersionRecord)
 pub const VERSIONING_META_KEY: &str = "versioning_enabled"; // Per-collection versioning flag
 pub const AUTO_INDEX_META_KEY: &str = "auto_index_enabled"; // Query-driven auto-index opt-in
-pub const ROW_POLICY_META_KEY: &str = "row_policy"; // SDBQL predicate injected on FOR scans
+pub use solidb_kv::ROW_POLICY_META_KEY; // SDBQL predicate injected on FOR scans
 pub const NGRAM_SIZE: usize = 3;
 
 /// Type of change event
