@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [3.8.2](https://github.com/solisoft/solidb/compare/v3.8.1...v3.8.2) (2026-12-15)
+
+- ANY IN, ALL IN, NONE IN and AT LEAST now share a lookup index across documents when the right array is a large bind parameter, a shared LET binding or a flat list of literals. This also applies to NOT IN and short left arrays.
+
 ## [3.8.1](https://github.com/solisoft/solidb/compare/v3.8.0...v3.8.1) (2026-12-15)
 
 - [COLLECTION_REVISION](docs/collection-revision.md) returns an opaque local token for a shared, unsharded document or edge collection. It checks read access and bypasses the result cache. Compare tokens on the same node.
