@@ -37,7 +37,7 @@
   "desc_html": "Keeps the first row for each distinct key in input order."
  },
  "description_html": "<p>Keeps the first row for each distinct key in input order. Pass a field path or a lambda. Missing keys and null belong to the same group.</p>",
- "notes_html": "",
+ "notes_html": "<ul><li>For a bound array and a field path, the executor reads keys in place and copies only the first row for each key.</li></ul>",
  "examples": [
   {
    "title": "Using ARRAY_UNIQUE_BY",

@@ -6,6 +6,10 @@ since = "3.8.0"
 see_also = ["DISTINCT_BY", "COUNT_BY"]
 description = "Keeps the first row for each distinct key in input order. Pass a field path or a lambda. Missing keys and null belong to the same group."
 
+notes = '''
+- For a bound array and a field path, the executor reads keys in place and copies only the first row for each key.
+'''
+
 [[params]]
 name = "rows"
 type = "array"

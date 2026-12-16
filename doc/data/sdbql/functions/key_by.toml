@@ -14,6 +14,7 @@ For the first element of each key, in an array, use [[DISTINCT_BY]]. For all the
 '''
 
 notes = '''
+- For a bound array and a field path, the executor tracks the last position of each key and copies only those rows.
 - The attributes of an object are text, so every key is written as text: `1` and `"1"` are the same attribute `"1"`, `true` becomes `"true"`, an array or an object its JSON text.
 - An element whose key is `null`, or whose attribute is missing, is left out.
 - The object holds the whole elements. Project what you need before building it, so that it stays small: `KEY_BY((FOR c IN customers RETURN { _key: c._key, name: c.name }), "_key")`.

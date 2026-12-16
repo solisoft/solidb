@@ -19,6 +19,7 @@ For the same list in sorted order use [[SORTED_UNIQUE]], and for the number of d
 '''
 
 notes = '''
+- For a bound array, `LENGTH(UNIQUE(@ids))` can count distinct values without building the result array. See [[COUNT_DISTINCT]].
 - The function takes an array and nothing else: `UNIQUE(null)` fails with `UNIQUE: argument must be an array`. An attribute that may be `null` needs a fallback: `UNIQUE(doc.tags ?? [])`.
 - When `1` and `1.0` both occur, the one that comes first is the one kept: `UNIQUE([1.0, 1])` is `[1.0]`.
 - In the aggregate form the values come in the order in which the rows reach the group, which for a plain scan is the order of the storage. When the order matters, use [[SORTED_UNIQUE]].

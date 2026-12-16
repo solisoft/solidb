@@ -472,9 +472,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             if args.len() == 1 && args[0].is_array() =>
         {
             let arr = args[0].as_array().unwrap();
-            let mut seen = crate::sdbql::executor::ValueSet::with_capacity(arr.len());
-            let count = arr.iter().filter(|v| seen.insert(v)).count();
-            Ok(Some(Value::Number(serde_json::Number::from(count))))
+            Ok(Some(super::array::count_distinct(arr)))
         }
         "DECAY_GAUSS" | "DECAY_EXP" | "DECAY_LINEAR" => decay(name, args),
         _ => Ok(None),

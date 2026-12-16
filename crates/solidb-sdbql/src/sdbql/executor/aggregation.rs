@@ -17,8 +17,9 @@ use super::builtins::vector::Centroid;
 use super::datum::Datum;
 use super::exact_sum::ExactSum;
 use super::helpers::{hash_f64, hash_str};
+use super::membership::Positions;
 use super::types::Context;
-use super::{compare_values, hash_value, values_equal, QueryExecutor};
+use super::{compare_values, hash_value, QueryExecutor};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::*;
 use crate::storage::AggregateOp;
@@ -435,13 +436,11 @@ fn pair_of(value: Datum<'_>) -> Option<(Value, Value)> {
     }
 }
 
-/// Distinct values in first-seen order, hashed with `hash_value` and
-/// compared with `values_equal` — the same equality as `UNIQUE()` and
-/// `COUNT_DISTINCT()` on arrays. (It used to be the JSON serialisation, so
-/// `1` and `1.0` were two values.)
+/// Keep the first occurrence of each distinct value. Probe a stored
+/// string in place, allocating it only if the group needs to retain it.
 #[derive(Default)]
 pub(super) struct DistinctValues {
-    index: HashMap<u64, Vec<usize>>,
+    index: Positions,
     items: Vec<Value>,
     /// Distinct values counted and not held ([`Slice::Counted`]): none of
     /// them is among `items`, or will be.
@@ -450,14 +449,29 @@ pub(super) struct DistinctValues {
 
 impl DistinctValues {
     /// Returns whether `v` was new (and is now held). Copied only then.
-    fn insert(&mut self, v: Cow<'_, Value>) -> bool {
-        let bucket = self.index.entry(hash_value(&v)).or_default();
-        if bucket.iter().any(|&i| values_equal(&self.items[i], &v)) {
-            return false;
+    fn insert(&mut self, v: Datum<'_>) -> bool {
+        if self.index.insert_distinct(&self.items, &v) {
+            self.items.push(v.into_value());
+            true
+        } else {
+            false
         }
-        bucket.push(self.items.len());
-        self.items.push(v.into_owned());
-        true
+    }
+
+    pub(super) fn insert_owned(&mut self, value: Value) -> bool {
+        self.insert(Datum::Val(Cow::Owned(value)))
+    }
+
+    /// Transfer the retained values and report how many were duplicates.
+    fn merge(&mut self, other: Self) -> usize {
+        self.counted += other.counted;
+        let mut released = 0;
+        for value in other.items {
+            if !self.insert_owned(value) {
+                released += 1;
+            }
+        }
+        released
     }
 
     fn duplicate(&self) -> Self {
@@ -1134,7 +1148,7 @@ impl AggregateAccumulator {
                 false
             }
             Self::CountDistinct(values) | Self::Unique { values, .. } => match value {
-                Some(v) => values.insert(v.into_cow()),
+                Some(v) => values.insert(v),
                 None => false,
             },
             Self::List(list) => match value {
@@ -1941,16 +1955,7 @@ impl AggregateAccumulator {
                 0
             }
             (Self::Min(_), Self::Min(None)) | (Self::Max(_), Self::Max(None)) => 0,
-            (Self::CountDistinct(a), Self::CountDistinct(b)) => {
-                a.counted += b.counted;
-                let held = b.items.len();
-                let kept = b
-                    .items
-                    .into_iter()
-                    .filter(|v| a.insert(Cow::Borrowed(v)))
-                    .count();
-                held - kept
-            }
+            (Self::CountDistinct(a), Self::CountDistinct(b)) => a.merge(b),
             (Self::Stats { acc, .. }, Self::Stats { acc: other, .. }) => {
                 acc.merge(&other);
                 0
@@ -1994,15 +1999,7 @@ impl AggregateAccumulator {
                 a.extend(b);
                 0
             }
-            (Self::Unique { values: a, .. }, Self::Unique { values: b, .. }) => {
-                let held = b.items.len();
-                let kept = b
-                    .items
-                    .into_iter()
-                    .filter(|v| a.insert(Cow::Borrowed(v)))
-                    .count();
-                held - kept
-            }
+            (Self::Unique { values: a, .. }, Self::Unique { values: b, .. }) => a.merge(b),
             (Self::ArgBest { best, max }, Self::ArgBest { best: Some(b), .. }) => {
                 let wanted = if *max { Greater } else { Less };
                 let take = match best {
@@ -3535,6 +3532,40 @@ mod merges {
     }
 
     #[test]
+    fn stored_and_owned_keys_share_the_same_distinct_index() {
+        let mut keys = DistinctValues::default();
+        for (datum, owned) in [
+            (Datum::Str("open"), json!("open")),
+            (Datum::Num(2.into()), json!(2.0)),
+            (Datum::Bool(false), json!(false)),
+            (Datum::Null, Value::Null),
+        ] {
+            assert!(keys.insert(datum));
+            assert!(!keys.insert_owned(owned));
+        }
+        let a = 9007199254740992_u64;
+        assert!(keys.insert_owned(json!(a)));
+        assert!(keys.insert_owned(json!(a + 1)));
+        assert!(!keys.insert_owned(json!(a as f64)));
+        let mut other = keys.duplicate();
+        assert!(other.insert(Datum::Str("done")));
+        assert_eq!(keys.merge(other), 6);
+        assert!(!keys.insert(Datum::Str("done")));
+        assert_eq!(
+            keys.items,
+            [
+                json!("open"),
+                json!(2),
+                json!(false),
+                Value::Null,
+                json!(a),
+                json!(a + 1),
+                json!("done")
+            ]
+        );
+    }
+
+    #[test]
     fn held_values_merge_and_say_what_they_drop() {
         let rows = [json!(1), json!(2), json!(2), json!(3), json!(1.0)];
         assert_eq!(same_as_one_fold("COUNT_DISTINCT", &rows, 2), 2);
@@ -3558,10 +3589,12 @@ mod merges {
         let AggregateAccumulator::Unique { values, .. } = &original else {
             panic!("UNIQUE holds its values");
         };
-        let copy = values.duplicate();
+        let mut copy = values.duplicate();
         assert_eq!(copy.items, values.items);
         assert_eq!(copy.counted, values.counted);
-        assert_eq!(copy.index.len(), values.index.len());
+        for value in &values.items {
+            assert!(!copy.insert(Datum::of(Cow::Borrowed(value))));
+        }
     }
 
     #[test]

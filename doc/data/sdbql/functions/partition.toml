@@ -14,6 +14,7 @@ It does in one pass what two [[FILTER]] calls with opposite conditions do in two
 '''
 
 notes = '''
+- For a bound array and a field path, the executor reads the predicate in place. The two output arrays together still contain every input row.
 - `null`, `false`, `0` and `""` are falsy; anything else is truthy. With a path, an element that lacks the attribute goes to `fail`.
 - Both `pass` and `fail` are always there, as empty arrays when no element went to that side.
 - A `null` array gives `null` with a path. With a lambda the same call fails: `PARTITION expects an array as first argument, got Null`.

@@ -16,9 +16,10 @@ use std::sync::{Arc, OnceLock, Weak};
 
 pub(super) const MIN_HASH_LEN: usize = 16;
 
-// Keep every position. Above 2^53 a float can equal two distinct
-// integers, so deduplicating candidates can lose a match.
-#[derive(Debug)]
+// Index into either the complete input (membership) or the first
+// representatives seen so far (distinct). Above 2^53 a float can equal
+// two distinct integers, so these indexes must never be interchanged.
+#[derive(Debug, Default, Clone)]
 pub(super) struct Positions {
     seed: RandomState,
     heads: HashMap<u64, usize, PreHashedBuild>,
@@ -53,6 +54,48 @@ impl Positions {
             }
         }
         Self { seed, heads, links }
+    }
+
+    #[inline]
+    fn datum_hash(&self, d: &Datum<'_>) -> u64 {
+        match d {
+            Datum::Str(s) => self.seed.hash_one(*s),
+            Datum::Num(n) => fingerprint(&self.seed, &Value::Number(n.clone())),
+            Datum::Bool(b) => fingerprint(&self.seed, &Value::Bool(*b)),
+            Datum::Null => fingerprint(&self.seed, &Value::Null),
+            Datum::Val(v) => fingerprint(&self.seed, v),
+        }
+    }
+
+    /// For DISTINCT folds only. Index the next position if this key is
+    /// new. The caller appends the key to `keys` exactly when this returns
+    /// true. Membership indexes must keep *all* positions via `build`.
+    pub(super) fn insert_distinct<T: std::borrow::Borrow<Value>>(
+        &mut self,
+        keys: &[T],
+        key: &Datum<'_>,
+    ) -> bool {
+        use std::collections::hash_map::Entry;
+        let next = keys.len();
+        match self.heads.entry(self.datum_hash(key)) {
+            Entry::Vacant(slot) => {
+                slot.insert(next);
+            }
+            Entry::Occupied(mut head) => {
+                let mut pos = *head.get();
+                while let Some(previous) = keys.get(pos) {
+                    if key.eq_value(previous.borrow()) {
+                        return false;
+                    }
+                    pos = self.links.get(pos).copied().unwrap_or(usize::MAX);
+                }
+                // Unequal keys with one hash, including adjacent integers
+                // above 2^53. Only such collisions need an extra link.
+                self.links.resize(next, usize::MAX);
+                self.links.push(head.insert(next));
+            }
+        }
+        true
     }
 
     #[inline]
@@ -172,14 +215,7 @@ impl Probes {
                 _ => rhs.iter().any(|v| d.eq_value(v)),
             };
         };
-        let hash = match d {
-            Datum::Str(s) => return index.contains_str(rhs, s),
-            Datum::Num(n) => fingerprint(&index.seed, &Value::Number(n.clone())),
-            Datum::Bool(b) => fingerprint(&index.seed, &Value::Bool(*b)),
-            Datum::Null => fingerprint(&index.seed, &Value::Null),
-            Datum::Val(v) => fingerprint(&index.seed, v),
-        };
-        index.lookup(rhs, hash, |v| d.eq_value(v))
+        index.lookup(rhs, index.datum_hash(d), |v| d.eq_value(v))
     }
 }
 

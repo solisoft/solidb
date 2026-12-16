@@ -2,9 +2,11 @@
 //!
 //! FIRST, LAST, LENGTH, REVERSE, SORTED, UNIQUE, FLATTEN, etc.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use super::super::datum::Datum;
 use super::super::membership::{Positions, Probes};
 use super::super::{compare_values, hash_value, to_bool, values_equal, ValueSet};
 use crate::error::{DbError, DbResult};
@@ -79,10 +81,26 @@ fn resolve_position(pos: i64, len: usize) -> Option<usize> {
     }
 }
 
-/// Keep the first occurrence of each value, in order.
-fn dedup_values(items: Vec<Value>) -> Vec<Value> {
-    let mut seen = ValueSet::with_capacity(items.len());
-    items.into_iter().filter(|v| seen.insert(v)).collect()
+/// Keep references only to keys that survived earlier comparisons.
+/// As in a streaming COLLECT, a discarded key never hides a later one.
+fn distinct_by<'a>(
+    items: &'a [Value],
+    key_of: impl Fn(&'a Value) -> &'a Value,
+) -> impl Iterator<Item = &'a Value> {
+    let mut index = Positions::default();
+    let mut keys = Vec::new();
+    items.iter().filter(move |item| {
+        let key = key_of(item);
+        let fresh = index.insert_distinct(&keys, &Datum::Val(Cow::Borrowed(key)));
+        if fresh {
+            keys.push(key);
+        }
+        fresh
+    })
+}
+
+pub(in crate::sdbql::executor) fn count_distinct(items: &[Value]) -> Value {
+    Value::from(distinct_by(items, |v| v).count())
 }
 
 /// Overlap is symmetric. Prefer indexing the larger array, then whichever
@@ -414,7 +432,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 return Ok(Some(Value::Null));
             }
             let arr = array_arg(name, &args[0], "first")?;
-            let mut sorted = dedup_values(arr.clone());
+            let mut sorted: Vec<_> = distinct_by(arr, |v| v).cloned().collect();
             sorted.sort_by(compare_values);
             Ok(Some(Value::Array(sorted)))
         }
@@ -423,7 +441,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let arr = args[0].as_array().ok_or_else(|| {
                 DbError::ExecutionError("UNIQUE: argument must be an array".to_string())
             })?;
-            Ok(Some(Value::Array(dedup_values(arr.clone()))))
+            Ok(Some(Value::Array(distinct_by(arr, |v| v).cloned().collect())))
         }
         "FLATTEN" => {
             if args.is_empty() {
@@ -769,7 +787,8 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 }
             }
             if unique {
-                arr = dedup_values(arr);
+                let mut seen = ValueSet::with_capacity(arr.len());
+                arr.retain(|v| seen.insert(v));
             }
             Ok(Some(Value::Array(arr)))
         }
@@ -1033,74 +1052,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 )))
             }
         }
-        "DISTINCT_BY" | "ARRAY_UNIQUE_BY" | "COUNT_DISTINCT_BY" => {
-            if args.len() != 2 {
-                return Err(DbError::ExecutionError(
-                    "DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)"
-                        .to_string(),
-                ));
-            }
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = array_arg(name, &args[0], "the first")?;
-            let path = args[1].as_str().ok_or_else(|| {
-                DbError::ExecutionError(
-                    "DISTINCT_BY: second argument must be an attribute path or a lambda"
-                        .to_string(),
-                )
-            })?;
-            let mut seen = ValueSet::with_capacity(arr.len());
-            let unique = arr.iter().filter(|item| {
-                seen.insert(super::misc::lookup_path(item, path).unwrap_or(&Value::Null))
-            });
-            Ok(Some(if name == "COUNT_DISTINCT_BY" {
-                Value::from(unique.count())
-            } else {
-                Value::Array(unique.cloned().collect())
-            }))
-        }
-
-        // Path forms; `KEY_BY(arr, x -> …)` / `COUNT_BY(arr, x -> …)` are
-        // evaluated by the executor's lambda dispatch with the same helpers.
-        "KEY_BY" | "COUNT_BY" => {
-            let path = match (name, args.len()) {
-                ("COUNT_BY", 1) => None,
-                (_, 2) => Some(args[1].as_str().ok_or_else(|| {
-                    DbError::ExecutionError(format!(
-                        "{name}: second argument must be an attribute path or a lambda"
-                    ))
-                })?),
-                _ => {
-                    return Err(DbError::ExecutionError(format!(
-                        "{name} requires {} arguments",
-                        if name == "COUNT_BY" { "1-2" } else { "2" }
-                    )))
-                }
-            };
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = array_arg(name, &args[0], "the first")?;
-            let key_of = |item: &Value| -> Value {
-                match path {
-                    None => item.clone(),
-                    Some(p) => super::misc::lookup_path(item, p)
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                }
-            };
-            let mut out = serde_json::Map::new();
-            for item in arr {
-                let key = key_of(item);
-                if name == "KEY_BY" {
-                    key_by_insert(&mut out, &key, item.clone());
-                } else {
-                    count_by_insert(&mut out, &key);
-                }
-            }
-            Ok(Some(Value::Object(out)))
-        }
         "MODE" => {
             check_args(name, args, 1)?;
             if args[0].is_null() {
@@ -1172,40 +1123,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                     .collect(),
             )))
         }
-        // Path forms (`SUM_BY(arr, "qty")`, `PARTITION(arr, "active")`);
-        // the lambda forms are evaluated by the executor's lambda dispatch.
-        "SUM_BY" | "PARTITION" => {
-            if args.len() != 2 {
-                return Err(DbError::ExecutionError(format!(
-                    "{name} requires 2 arguments: array, an attribute path or a lambda"
-                )));
-            }
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = array_arg(name, &args[0], "the first")?;
-            let path = args[1].as_str().ok_or_else(|| {
-                DbError::ExecutionError(format!(
-                    "{name}: second argument must be an attribute path or a lambda"
-                ))
-            })?;
-            let at = |item: &Value| super::misc::lookup_path(item, path).cloned();
-            if name == "SUM_BY" {
-                let mut sum = super::math::NumberSum::default();
-                for item in arr {
-                    if let Some(v) = super::misc::lookup_path(item, path) {
-                        sum.push(v);
-                    }
-                }
-                return Ok(Some(sum.finish()));
-            }
-            let mut split = Partition::default();
-            for item in arr {
-                let keep = at(item).is_some_and(|v| crate::sdbql::executor::to_bool(&v));
-                split.push(keep, item.clone());
-            }
-            Ok(Some(split.finish()))
-        }
         // TOP_K(arr, k, [key path | null], ["desc" | "asc"]); the lambda
         // form `TOP_K(arr, k, x -> key, order?)` is the executor's.
         "TOP_K" if (2..=4).contains(&args.len()) => Ok(Some(top_k_array(&args[0], &args[1..])?)),
@@ -1269,35 +1186,143 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             arr.shuffle(&mut rand::thread_rng());
             Ok(Some(Value::Array(arr)))
         }
-        // The lambda form, `MIN_BY(arr, x -> x.price)`, is evaluated by the
-        // executor's higher-order function dispatch; this is the field-path
-        // form, `MIN_BY(arr, "price")`.
-        "MIN_BY" | "MAX_BY" => {
-            check_args(name, args, 2)?;
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = array_arg(name, &args[0], "the first")?;
-            let path = args[1].as_str().ok_or_else(|| {
-                DbError::ExecutionError(format!(
-                    "{name}: second argument must be an attribute path or a lambda"
-                ))
-            })?;
-            let want = if name == "MIN_BY" {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Greater
+        _ => FieldOp::from_name(name).map(|op| op.by_path(name, args)).transpose(),
+    }
+}
+
+/// Operations that can read their keys directly from the input. Field paths
+/// and simple lambda reads have different lookup rules, but share the fold.
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::sdbql::executor) enum FieldOp {
+    Sum,
+    Partition,
+    Min,
+    Max,
+    Key,
+    Count,
+    Distinct,
+    CountDistinct,
+}
+
+impl FieldOp {
+    pub(in crate::sdbql::executor) fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "SUM_BY" => Self::Sum,
+            "PARTITION" => Self::Partition,
+            "MIN_BY" => Self::Min,
+            "MAX_BY" => Self::Max,
+            "KEY_BY" => Self::Key,
+            "COUNT_BY" => Self::Count,
+            "DISTINCT_BY" | "ARRAY_UNIQUE_BY" => Self::Distinct,
+            "COUNT_DISTINCT_BY" => Self::CountDistinct,
+            _ => return None,
+        })
+    }
+
+    pub(in crate::sdbql::executor) fn by_path<T: std::borrow::Borrow<Value>>(
+        self,
+        name: &str,
+        args: &[T],
+    ) -> DbResult<Value> {
+        let distinct = matches!(self, Self::Distinct | Self::CountDistinct);
+        let object = matches!(self, Self::Key | Self::Count);
+        if args.len() != 2 && !(self == Self::Count && args.len() == 1) {
+            let message = match self {
+                Self::Distinct | Self::CountDistinct => {
+                    "DISTINCT_BY requires 2 arguments: array, key (an attribute path or a lambda)"
+                        .to_string()
+                }
+                Self::Key => "KEY_BY requires 2 arguments".to_string(),
+                Self::Count => "COUNT_BY requires 1-2 arguments".to_string(),
+                Self::Min | Self::Max => format!("{name} requires 2 argument(s)"),
+                _ => format!("{name} requires 2 arguments: array, an attribute path or a lambda"),
             };
-            let mut best: Option<(Value, usize)> = None;
-            for (i, item) in arr.iter().enumerate() {
-                let key = super::misc::lookup_path(item, path)
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                keep_extreme(&mut best, key, i, want);
-            }
-            Ok(Some(best.map_or(Value::Null, |(_, i)| arr[i].clone())))
+            return Err(DbError::ExecutionError(message));
         }
-        _ => Ok(None),
+        let path = args.get(1).and_then(|v| v.borrow().as_str());
+        let invalid_path = || {
+            let label = if distinct { "DISTINCT_BY" } else { name };
+            DbError::ExecutionError(format!(
+                "{label}: second argument must be an attribute path or a lambda"
+            ))
+        };
+        // KEY_BY and COUNT_BY validate the path even for a null input.
+        if object && args.len() == 2 && path.is_none() {
+            return Err(invalid_path());
+        }
+        let input = args[0].borrow();
+        if input.is_null() {
+            return Ok(Value::Null);
+        }
+        let arr = array_arg(name, input, "the first")?;
+        if args.len() == 1 {
+            return Ok(self.apply(arr, |v| v));
+        }
+        let path = path.ok_or_else(invalid_path)?;
+        Ok(self.apply(arr, |v| {
+            super::misc::lookup_path(v, path).unwrap_or(&Value::Null)
+        }))
+    }
+
+    pub(in crate::sdbql::executor) fn apply<'a>(
+        self,
+        arr: &'a [Value],
+        key_of: impl Fn(&'a Value) -> &'a Value,
+    ) -> Value {
+        match self {
+            Self::Sum => {
+                let mut sum = super::math::NumberSum::default();
+                for item in arr {
+                    sum.push(key_of(item));
+                }
+                sum.finish()
+            }
+            Self::Partition => {
+                let mut split = Partition::default();
+                for item in arr {
+                    split.push(to_bool(key_of(item)), item.clone());
+                }
+                split.finish()
+            }
+            Self::Min | Self::Max => {
+                let want = if self == Self::Min {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Greater
+                };
+                let mut best = None;
+                for item in arr {
+                    keep_extreme(&mut best, key_of(item), item, want);
+                }
+                best.map_or(Value::Null, |(_, item)| item.clone())
+            }
+            Self::Count => {
+                let mut out = serde_json::Map::new();
+                for item in arr {
+                    count_by_insert(&mut out, key_of(item));
+                }
+                Value::Object(out)
+            }
+            Self::Key => {
+                // Keep only positions until the last row per key is known.
+                let mut out = serde_json::Map::new();
+                for (i, item) in arr.iter().enumerate() {
+                    key_by_insert(&mut out, key_of(item), Value::from(i));
+                }
+                for slot in out.values_mut() {
+                    *slot = arr[slot.as_u64().unwrap() as usize].clone();
+                }
+                Value::Object(out)
+            }
+            Self::Distinct | Self::CountDistinct => {
+                let unique = distinct_by(arr, key_of);
+                if self == Self::CountDistinct {
+                    Value::from(unique.count())
+                } else {
+                    Value::Array(unique.cloned().collect())
+                }
+            }
+        }
     }
 }
 
@@ -1401,18 +1426,18 @@ impl Partition {
     }
 }
 
-pub fn keep_extreme<T>(
-    best: &mut Option<(Value, T)>,
-    key: Value,
+pub fn keep_extreme<K: std::borrow::Borrow<Value>, T>(
+    best: &mut Option<(K, T)>,
+    key: K,
     item: T,
     want: std::cmp::Ordering,
 ) {
-    if key.is_null() {
+    if key.borrow().is_null() {
         return;
     }
     let better = match best {
         None => true,
-        Some((best_key, _)) => compare_values(&key, best_key) == want,
+        Some((best_key, _)) => compare_values(key.borrow(), best_key.borrow()) == want,
     };
     if better {
         *best = Some((key, item));
@@ -1424,22 +1449,29 @@ const MAX_TRANSPOSE_CELLS: usize = 10_000_000;
 
 /// The object key for a `KEY_BY` / `COUNT_BY` key: its string form (`2.0`
 /// is `"2"`), or `None` for null, which is skipped.
-fn object_key(key: &Value) -> Option<String> {
-    (!key.is_null()).then(|| super::string::stringify(key))
+fn object_key(key: &Value) -> Option<Cow<'_, str>> {
+    (!key.is_null()).then(|| super::string::text_of(key))
 }
 
 /// One step of `KEY_BY`: the last item with a given key wins.
 pub fn key_by_insert(out: &mut serde_json::Map<String, Value>, key: &Value, item: Value) {
     if let Some(k) = object_key(key) {
-        out.insert(k, item);
+        if let Some(slot) = out.get_mut(k.as_ref()) {
+            *slot = item;
+        } else {
+            out.insert(k.into_owned(), item);
+        }
     }
 }
 
 /// One step of `COUNT_BY`.
 pub fn count_by_insert(out: &mut serde_json::Map<String, Value>, key: &Value) {
     if let Some(k) = object_key(key) {
-        let n = out.get(&k).and_then(Value::as_u64).unwrap_or(0);
-        out.insert(k, Value::from(n + 1));
+        if let Some(slot) = out.get_mut(k.as_ref()) {
+            *slot = Value::from(slot.as_u64().unwrap_or(0) + 1);
+        } else {
+            out.insert(k.into_owned(), Value::from(1));
+        }
     }
 }
 

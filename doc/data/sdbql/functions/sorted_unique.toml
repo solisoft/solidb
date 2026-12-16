@@ -19,6 +19,7 @@ As an aggregate, prefer it to `UNIQUE` whenever the list is shown or compared: i
 '''
 
 notes = '''
+- For a bound array, `COUNT(SORTED_UNIQUE(@ids))` can count distinct values without building or sorting the result array.
 - Unlike `SORTED` and `UNIQUE`, the function accepts `null` and returns `null`. Any other value that is not an array fails with `SORTED_UNIQUE: first argument must be an array`.
 - A `null` among the values is kept, once, and comes first. In the aggregate form a row whose value is `null` adds it.
 - When `1` and `1.0` both occur, the one that comes first in `array` is the one kept: `SORTED_UNIQUE([2.0, 1, 2])` is `[1, 2.0]`.

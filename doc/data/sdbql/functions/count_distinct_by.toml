@@ -6,6 +6,10 @@ since = "3.8.0"
 see_also = ["DISTINCT_BY", "COUNT_BY"]
 description = "Counts distinct keys. Pass a field path or a lambda. Missing keys and null belong to the same group."
 
+notes = '''
+- Both `COUNT_DISTINCT_BY(@rows, "scope")` and `COUNT_DISTINCT_BY(@rows, r -> r.scope)` can count keys directly without copying the input documents.
+'''
+
 [[params]]
 name = "rows"
 type = "array"

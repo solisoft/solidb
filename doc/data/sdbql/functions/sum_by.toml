@@ -16,6 +16,7 @@ It is for an array inside one row. To add over the *rows* of a query, use `AGGRE
 '''
 
 notes = '''
+- With a bound array, a path such as `"work.hours"` lets the executor sum the values directly without copying the input documents.
 - A `null` array gives `null` with a path. With a lambda the same call fails: `SUM_BY expects an array as first argument, got Null`. Write `SUM_BY(doc.items ?? [], …)` for an attribute that may be missing.
 - A first argument that is neither `null` nor an array fails with `SUM_BY: the first argument must be an array`; a `value` that is neither text nor a lambda with `SUM_BY: second argument must be an attribute path or a lambda`.
 - `value` is required: `SUM_BY(arr)` fails with `SUM_BY requires 2 arguments: array, an attribute path or a lambda`. To add the elements themselves, use [[SUM]].

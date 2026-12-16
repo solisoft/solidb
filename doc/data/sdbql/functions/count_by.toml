@@ -14,6 +14,7 @@ When you need the elements of each group and not only how many there are, use [[
 '''
 
 notes = '''
+- Both `COUNT_BY(@rows, "status")` and `COUNT_BY(@rows, r -> r.status)` can count in place. Repeated string keys update the same counter.
 - The attributes of an object are text, so every key is written as text: `1`, `1.0` and `"1"` are counted together under `"1"`, `true` becomes `"true"`, an array or an object its JSON text.
 - An element whose key is `null`, or whose attribute is missing, is not counted.
 - The attributes come back in alphabetical order, not by count. To rank them: `SORT_BY(ENTRIES(COUNT_BY(arr)), e -> -e[1])`.

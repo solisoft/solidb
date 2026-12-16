@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [Field aggregates](docs/field-aggregates.md) such as `SUM_BY`, `COUNT_BY`, `KEY_BY`, `DISTINCT_BY` and `MAX_BY` can read bound documents directly. This also applies to simple lambdas such as `r -> r.status`.
+- `COLLECT` can count distinct strings without copying repeated values. `COUNT_DISTINCT` and `UNIQUE` share the same equality checks on arrays. `LENGTH` and `COUNT` can skip building and sorting distinct arrays.
 - ANY IN and NONE IN can reuse a large permission list on either side. SDBQL also reuses lists selected by a row key, such as `@policy[d.group]`, and checks consecutive string IDs faster in ALL IN, CONTAINS_ALL and MINUS emptiness tests.
 - LENGTH and COUNT can measure array set operations without building a result array. Empty-set checks stop at the first qualifying value. Eligible scans read stored arrays directly for checks such as `LENGTH(MINUS(d.scopes, @allowed)) == 0`.
 - MINUS, DIFFERENCE, INTERSECTION, INTERSECTION_COUNT and REMOVE_VALUES can reuse a large bound list across documents. Membership checks hash each lookup key once.

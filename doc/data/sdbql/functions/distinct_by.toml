@@ -14,6 +14,7 @@ Since the first element wins, the order of `array` decides which one is kept. So
 '''
 
 notes = '''
+- For a bound array and a field path, the executor reads keys in place and copies only the first row for each key. Use [[COUNT_DISTINCT_BY]] when you only need the count.
 - Keys are compared by value, as [[UNIQUE]] compares elements: `1` and `1.0` are the same key, `1` and `"1"` are not. [[KEY_BY]] and [[COUNT_BY]] differ here, since they turn keys into text.
 - `null` is a key like any other, and a missing attribute reads as `null`: the first such element is kept, the next ones are dropped.
 - A `null` array gives `null` with a path. With a lambda the same call fails: `DISTINCT_BY expects an array as first argument, got Null`.

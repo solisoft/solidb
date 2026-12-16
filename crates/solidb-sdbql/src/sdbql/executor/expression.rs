@@ -5,6 +5,7 @@
 //! - evaluate_filter_with_context: Filter expression evaluation
 //! - evaluate_hof_with_lambda: Higher-order function evaluation
 
+use super::aggregation::DistinctValues;
 use super::execution::clauses::ROWS_BETWEEN_CHECKS;
 use super::window::generate_window_key;
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use serde_json::{json, Value};
 use super::types::Context;
 use super::{
     compare_key_rows, compare_values, evaluate_binary_op, evaluate_unary_op, get_field_ref,
-    get_field_value, hash_value, to_bool, values_equal, QueryExecutor, ValueSet,
+    get_field_value, hash_value, to_bool, values_equal, QueryExecutor,
 };
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::*;
@@ -985,12 +986,12 @@ impl<'a> QueryExecutor<'a> {
             "DISTINCT_BY" | "ARRAY_UNIQUE_BY" | "COUNT_DISTINCT_BY" => {
                 // The first element of each key, in order (card #1137).
                 let mut scope = LambdaScope::new(self, params, body, ctx);
-                let mut seen = ValueSet::with_capacity(arr.len());
+                let mut seen = DistinctValues::default();
                 let mut out = Vec::new();
                 let mut count = 0usize;
                 for item in arr {
                     let (key, item) = scope.eval_keep(self, item)?;
-                    if seen.insert(&key) {
+                    if seen.insert_owned(key) {
                         count += 1;
                         if name != "COUNT_DISTINCT_BY" {
                             out.push(item);
@@ -1286,7 +1287,7 @@ impl<'a> QueryExecutor<'a> {
 /// A parameter or a single field of it. Resolve once per lambda invocation,
 /// without keeping any item, outer scope or bind across invocations.
 #[derive(Clone, Copy)]
-enum Input<'a> {
+pub(super) enum Input<'a> {
     Item,
     Field(&'a str),
 }
@@ -1302,7 +1303,17 @@ impl<'a> Input<'a> {
         }
     }
 
-    fn read(self, item: &Value) -> &Value {
+    pub(super) fn from_lambda(selector: &'a Expression) -> Option<Self> {
+        let Expression::Lambda { params, body } = selector else {
+            return None;
+        };
+        let [param] = params.as_slice() else {
+            return None;
+        };
+        Self::compile(param, body)
+    }
+
+    pub(super) fn read(self, item: &Value) -> &Value {
         match self {
             Self::Item => item,
             Self::Field(field) => get_field_ref(item, field).unwrap_or(&Value::Null),

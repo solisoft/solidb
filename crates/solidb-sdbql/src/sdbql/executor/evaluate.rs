@@ -6,7 +6,11 @@
 
 use serde_json::{json, Value};
 
-use super::builtins::{array::SetOutput, Route};
+use super::builtins::{
+    array::{FieldOp, SetOutput},
+    Route,
+};
+use super::expression::Input;
 use super::types::Context;
 use super::utils::number_from_f64;
 use super::{compare_values, get_field_ref, to_bool, QueryExecutor};
@@ -293,6 +297,19 @@ impl<'a> QueryExecutor<'a> {
                 .collect::<DbResult<Vec<_>>>()?;
             return self.bm25(evaluated, source);
         }
+        if let [source, selector] = args {
+            if let Some(op) = FieldOp::from_name(name) {
+                if plain_args(args) {
+                    return self.with_borrowed_args(args, ctx, |values| op.by_path(name, values));
+                }
+                // Non-arrays and more complex lambdas retain normal dispatch.
+                if let Some(input) = Input::from_lambda(selector) {
+                    if let Some(Value::Array(rows)) = self.resolve_ref(source, ctx) {
+                        return Ok(op.apply(rows, |v| input.read(v)));
+                    }
+                }
+            }
+        }
         if args.iter().any(|a| matches!(a, Expression::Lambda { .. })) {
             let mut evaluated_args = Vec::with_capacity(args.len());
             for arg in args {
@@ -322,6 +339,16 @@ impl<'a> QueryExecutor<'a> {
             "LENGTH" | "COUNT" if args.len() == 1 => {
                 if let Some((inner, inputs)) = array_set(&args[0]) {
                     return self.evaluate_set(inner, inputs, ctx, SetOutput::Length);
+                }
+                // Sorting and copying distinct values cannot change their
+                // count. Leave non-arrays to the original null/error rules.
+                if let Expression::FunctionCall { name, args } = &args[0] {
+                    if let ("UNIQUE" | "SORTED_UNIQUE", [input]) = (name.as_str(), args.as_slice())
+                    {
+                        if let Some(Value::Array(items)) = self.resolve_ref(input, ctx) {
+                            return Ok(super::builtins::array::count_distinct(items));
+                        }
+                    }
                 }
                 if let Expression::Subquery(query) = &args[0] {
                     if let Some(n) = self.try_index_count_rows(query, ctx)? {

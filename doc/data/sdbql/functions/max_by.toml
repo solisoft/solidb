@@ -18,6 +18,7 @@ In both forms a `null` key is skipped, and of two equal keys the earlier element
 '''
 
 notes = '''
+- For a bound array and a field path, the executor compares keys in place and copies just the winning row.
 - An element whose key is `null`, or whose attribute is missing, is never returned. When every key is `null`, or the array is empty, the result is `null`.
 - Keys of different types are ordered by type before value: any text is larger than any number, any array larger than any text. Keep the keys of one type.
 - A `null` array gives `null` with a path. With a lambda the same call fails: `MAX_BY expects an array as first argument, got Null`.
