@@ -3,6 +3,7 @@ category = "aggregate"
 signature = "SUM_BY_KEY(key, amount)"
 summary = "Returns one sum per distinct key within a group."
 forms = ["aggregate"]
+since = "3.8.4"
 see_also = ["SUM", "SUM_IF", "OBJECT_AGG", "COUNT_DISTINCT"]
 
 description = '''

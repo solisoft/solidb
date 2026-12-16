@@ -6,7 +6,7 @@
  "forms": [
   "aggregate"
  ],
- "since": null,
+ "since": "3.8.4",
  "summary": "Returns one sum per distinct key within a group.",
  "summary_html": "Returns one sum per distinct key within a group.",
  "signatures": [

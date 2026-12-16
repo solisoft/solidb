@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.8.4](https://github.com/solisoft/solidb/compare/v3.8.3...v3.8.4) (2026-12-16)
+
 - [`SUM_BY_KEY(key, amount)`](docs/collect-performance.md) computes several distributions in a single `COLLECT AGGREGATE` without retaining the input rows.
 - For large numbers of groups, eligible scans can use fewer parallel partitions. A final `SORT` on a sum or count with a small `LIMIT` can select winners before building result rows.
 
