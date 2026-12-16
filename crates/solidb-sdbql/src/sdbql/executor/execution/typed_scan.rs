@@ -326,7 +326,16 @@ impl<'e> Compiler<'e, '_> {
                     ArrayQuantifier::None => Quantifier::None,
                     ArrayQuantifier::AtLeast(n) => Quantifier::AtLeast(self.constant(n)?.as_f64()?),
                 };
-                self.array_filter(left, right, q, matches!(op, BinaryOperator::NotIn), false)
+                let negated = matches!(op, BinaryOperator::NotIn);
+                self.array_filter(left, right, q, negated, false)
+                    .or_else(|| {
+                        let reverse = if q.overlap_test(negated)? {
+                            Quantifier::Any
+                        } else {
+                            Quantifier::None
+                        };
+                        self.array_filter(right, left, reverse, false, false)
+                    })
             }
             Expression::FunctionCall { name, args }
                 if args.len() == 2 && matches!(name.as_str(), "CONTAINS_ANY" | "CONTAINS_ALL") =>

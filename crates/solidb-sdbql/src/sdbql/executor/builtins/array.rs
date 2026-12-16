@@ -135,7 +135,7 @@ fn contains_several<T: std::borrow::Borrow<Value>>(
             let local = Probes::default();
             let shared = cached(0);
             let set = shared.as_deref().unwrap_or(&local);
-            wanted.iter().all(|v| set.contains(items, v))
+            set.contains_all(items, wanted)
         }
         Value::String(text) => {
             if let Some(other) = wanted.iter().find(|value| !value.is_string()) {
@@ -333,6 +333,9 @@ pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
     };
     // A single qualifying value settles emptiness, regardless of duplicates.
     if let SetOutput::Test { nonempty } = output {
+        if !intersection && others.is_empty() {
+            return Ok(Value::Bool(probes.contains_all(second, first) != nonempty));
+        }
         // Keep the first early exit free of index construction. For a
         // long subset check, avoid scanning the whole lookup array four
         // times when the first value passed.

@@ -5,19 +5,38 @@ An empty left array satisfies ALL and NONE and fails ANY. Either operand
 being a non-array makes quantified IN and NOT IN false. Duplicates on the
 left each count towards AT LEAST.
 
-For a shared right array of at least 16 elements, the fifth probe builds
-an index unless a set operation has already built it. Probes accumulate
-across rows for a bound parameter, a static path
-such as `@policy.allowed`, a shared LET binding or a flat array literal,
-even for one-element left arrays. The executor borrows these arrays and
-discards the index at the next execution.
-A different binding under the same name starts fresh. For computed
-right operands such as a field of the current document, the index is
-local to the comparison and requires at least 16 left elements. Hash matches are
-checked recursively, including numeric equality in objects. Keeping all
-positions avoids losing a match when two different integers round to the
-same float. Expected time is O(a+b) for fixed-size values, additional
-space O(b). Long collision chains can still cost O(a×b). No write cost.
+For repeated probes of a shared array with at least 16 elements, the fifth
+probe normally builds a lookup index. Set operations and large subset checks
+can build it earlier. The executor can reuse an index across rows for a
+bind parameter, a path into a bind or shared LET value, or a flat array
+literal on the right of a quantified comparison.
+
+In `d.scopes ANY IN @policy[d.group]`, each distinct array selected from
+the bound object gets its own lookup. This also applies to array indexing
+such as `@policy.groups[d.number]`. The path must resolve by reference.
+A key computed by a function may require a temporary value and lose reuse.
+A new LET value under the same name starts fresh. A field of a row-local
+document normally gets only a local index.
+
+For two arrays, ANY IN, NONE IN, ALL NOT IN and AT LEAST with IN and a
+threshold greater than zero and at most one depend only on whether the
+arrays overlap. A short right array can probe the shared left array.
+For example, both `@allowed ANY IN d.scopes` and `d.scopes ANY IN @allowed`
+can read the document array directly from stored bytes. Higher thresholds
+still count duplicate occurrences on the left.
+
+For large subset checks such as ALL IN, CONTAINS_ALL and two-array
+`LENGTH(MINUS(a,b)) == 0`, the first search can locate the start of a run.
+If the next string ID matches the previous position or a neighbor in either
+direction, that match needs no index. At a gap, lookup resumes against
+the full array. The arrays need no sorting.
+
+For fixed-size values, expected time is O(a+b) for one comparison. Long
+collision chains can still cost O(a×b). The index checks equality recursively
+and retains every candidate. It allocates a link per position only when a
+fingerprint repeats, saving 338,080 bytes for 42,260 distinct fingerprints
+on a 64-bit build. Memory grows with the sum of the lengths of the indexed
+lists in one execution. Indexes have no write cost and expire at query reset.
 
 ## Indexed lookup and equality
 
@@ -122,7 +141,45 @@ Ryzen 7 255, one warm-up and 21 measured executions, median / p95 in
 milliseconds (11th and 20th sorted values). All direct executor runs
 use the CI profile with the result cache bypassed.
 
-### Set lengths and empty-set checks
+### Permission lists on either side
+
+The `permission_lookup_timings` test uses 256 documents with the two
+scopes described above. The bind `@p` contains two separate copies of
+the 42,260 IDs. The last query alternates between them. The LET case
+includes binding `LET policy = @p`. A separate correctness test alternates
+between lists with different permissions.
+
+| Filter | 9c2eaf59 | Optimized |
+|---|---:|---:|
+| `@p.a ANY IN d.scopes` | 138.45 / 141.28 | .525 / .734 |
+| `@p.a NONE IN d.scopes` | 138.38 / 141.38 | .521 / .541 |
+| `@p.a ALL NOT IN d.scopes` | 139.43 / 144.45 | .522 / .563 |
+| `d.scopes ANY IN policy.a` | 23.27 / 24.94 | 3.35 / 3.54 |
+| `d.scopes ANY IN @p[d.group]` | 22.60 / 23.97 | 1.49 / 2.06 |
+
+On 408,000 documents the typed scan took 11.35 / 12.41 ms for
+`d.scopes ANY IN @allowed` and 11.48 / 12.35 ms with the operands reversed.
+These synthetic counts exclude transport and application work.
+
+### Ordered and shuffled subset checks
+
+For 42,260 reversed IDs, the same-profile baseline at 9c2eaf59 measured
+1.407 / 1.453 ms for ALL IN and 1.036 / 1.065 ms for the MINUS emptiness
+check. The optimized build gave the results below. The shuffled cases use
+the same seeded permutation, with one replacement for each miss case.
+The middle slice contains 20,000 consecutive IDs starting at position
+10,001. No other input array is shortened.
+
+| Input | `@a ALL IN @b` | `LENGTH(MINUS(@a, @b)) == 0` |
+|---|---:|---:|
+| Same order | .109 / .151 | .105 / .114 |
+| Reversed | .274 / .278 | .276 / .301 |
+| Middle slice | .073 / .081 | .069 / .077 |
+| Shuffled | 1.255 / 1.713 | 1.268 / 1.613 |
+| First item missing | .020 / .040 | .020 / .026 |
+| Last item missing | 1.222 / 1.306 | 1.200 / 1.436 |
+
+### Set lengths and empty-set checks at 9c2eaf59
 
 The same `per_document_timings` test ran before and after the change,
 with typed scans enabled. Each expression filters 408,000 stored documents

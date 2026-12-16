@@ -7,7 +7,7 @@
 //!
 //! The expression evaluator dispatches both variants here.
 
-use super::super::membership::{Probes, MIN_HASH_LEN};
+use super::super::membership::{linear_contains, Probes, MIN_HASH_LEN};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -31,6 +31,17 @@ pub(super) enum Quantifier {
 }
 
 impl Quantifier {
+    /// Whether this test reduces to the presence (true) or absence
+    /// (false) of any overlap. Higher thresholds count left duplicates.
+    pub(super) fn overlap_test(self, negated: bool) -> Option<bool> {
+        match (self, negated) {
+            (Self::Any, false) => Some(true),
+            (Self::AtLeast(n), false) if n > 0.0 && n <= 1.0 => Some(true),
+            (Self::None, false) | (Self::All, true) => Some(false),
+            _ => None,
+        }
+    }
+
     pub(super) fn test<E>(self, results: impl Iterator<Item = Result<bool, E>>) -> Result<bool, E> {
         if matches!(self, Self::AtLeast(n) if n <= 0.0) {
             return Ok(true);
@@ -73,25 +84,15 @@ impl<'a> QueryExecutor<'a> {
         let Value::Array(items) = left_val.as_ref() else {
             return Ok(Value::Bool(false));
         };
-        let membership = matches!(op, BinaryOperator::In | BinaryOperator::NotIn);
-        if membership && !right_val.is_array() {
-            return Ok(Value::Bool(false));
-        }
-        let indexed = right_val
-            .as_array()
-            .filter(|rhs| membership && rhs.len() >= MIN_HASH_LEN && !items.is_empty());
-        let shared = indexed.and_then(|_| self.quantified_probes(right, ctx, &right_val));
-        let local = Probes::default();
-        let probes = shared
-            .as_deref()
-            .or_else(|| (items.len() >= MIN_HASH_LEN).then_some(&local));
-        let matches = |item: &Value| -> DbResult<bool> {
-            if let (Some(rhs), Some(probes)) = (indexed, probes) {
-                return Ok(probes.contains(rhs, item) != matches!(op, BinaryOperator::NotIn));
+        let membership = match op {
+            BinaryOperator::In | BinaryOperator::NotIn => {
+                let Value::Array(rhs) = right_val.as_ref() else {
+                    return Ok(Value::Bool(false));
+                };
+                Some((rhs, matches!(op, BinaryOperator::NotIn)))
             }
-            Ok(to_bool(&evaluate_binary_op(item, op, &right_val)?))
+            _ => None,
         };
-
         let quantifier = match quantifier {
             ArrayQuantifier::Any => Quantifier::Any,
             ArrayQuantifier::All => Quantifier::All,
@@ -106,7 +107,60 @@ impl<'a> QueryExecutor<'a> {
                 }
             },
         };
-        quantifier.test(items.iter().map(matches)).map(Value::Bool)
+        let Some((rhs, negated)) = membership else {
+            return quantifier
+                .test(
+                    items
+                        .iter()
+                        .map(|item| evaluate_binary_op(item, op, &right_val).map(|v| to_bool(&v))),
+                )
+                .map(Value::Bool);
+        };
+
+        // A short row list can probe the same large left parameter
+        // across rows. Do not retain a computed temporary.
+        if items.len() >= MIN_HASH_LEN && items.len() > rhs.len() {
+            if let (Some(expected), Cow::Borrowed(value)) =
+                (quantifier.overlap_test(negated), &left_val)
+            {
+                if rhs.is_empty() {
+                    return Ok(Value::Bool(!expected));
+                }
+                if let Some(set) = self.shared_probes(left, ctx, value) {
+                    let found = rhs.iter().any(|v| set.contains(items, v));
+                    return Ok(Value::Bool(found == expected));
+                }
+            }
+        }
+
+        let shared = match &right_val {
+            Cow::Borrowed(v) if rhs.len() >= MIN_HASH_LEN && !items.is_empty() => {
+                self.quantified_probes(right, ctx, v)
+            }
+            _ => None,
+        };
+        let local = Probes::default();
+        let probes = shared.as_deref().or_else(|| {
+            (items.len() >= MIN_HASH_LEN && rhs.len() >= MIN_HASH_LEN).then_some(&local)
+        });
+        if let Some(set) = probes {
+            match (quantifier, negated) {
+                (Quantifier::All, false) | (Quantifier::None, true) => {
+                    return Ok(Value::Bool(set.contains_all(rhs, items)))
+                }
+                (Quantifier::Any, true) => return Ok(Value::Bool(!set.contains_all(rhs, items))),
+                _ => {}
+            }
+        }
+        quantifier
+            .test(items.iter().map(|item| {
+                let found = match probes {
+                    Some(set) => set.contains(rhs, item),
+                    None => linear_contains(rhs, item),
+                };
+                Ok(found != negated)
+            }))
+            .map(Value::Bool)
     }
 
     /// Evaluate an inline array expression:

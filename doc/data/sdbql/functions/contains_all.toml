@@ -12,7 +12,7 @@ Returns `true` when `haystack` holds every one of the `values`, and `false` when
 
 The order of the `values` does not matter, a value listed twice needs to be there once, and `haystack` may hold more than what is asked for.
 
-The usual place for it is a tag filter that narrows: `FILTER CONTAINS_ALL(doc.tags, @wanted)` keeps the documents that carry all the wanted tags, where [[CONTAINS_ANY]] keeps those that carry one of them. It replaces `LENGTH(INTERSECTION(doc.tags, @wanted)) == LENGTH(@wanted)`, which builds an array and answers `false` when `@wanted` repeats a tag.
+The usual place for it is a tag filter that narrows: `FILTER CONTAINS_ALL(doc.tags, @wanted)` keeps the documents that carry all the wanted tags, where [[CONTAINS_ANY]] keeps those that carry one of them. It replaces `LENGTH(INTERSECTION(doc.tags, @wanted)) == LENGTH(@wanted)`, which answers `false` when `@wanted` repeats a tag.
 
 `values` is always an array, even for a single value. When it is empty there is nothing to miss, and the answer is `true`.
 
@@ -32,7 +32,7 @@ notes = '''
 - In a text, case and accents count, the empty text `""` is found in every text, and each value is searched on its own: `CONTAINS_ALL("abc", ["ab", "bc"])` is `true` although the two pieces overlap.
 - It does not say that the two arrays hold the same values: `CONTAINS_ALL([1, 2, 3], [1])` is `true`. For that, ask both ways: `CONTAINS_ALL(a, b) AND CONTAINS_ALL(b, a)`.
 - To know which values are missing, `MINUS(values, haystack)` returns them; see [[MINUS]].
-- With an array bind parameter as the haystack, a direct call can reuse the membership set across rows. Otherwise, one or two requested values are compared directly. Larger searches can build a temporary hash set.
+- Pass a shared permission list first, as in `CONTAINS_ALL(@allowed, d.scopes)`, to reuse its lookup index across documents. Consecutive string IDs can be checked directly.
 - It takes exactly two arguments: `CONTAINS_ALL requires 2 arguments: an array or a text, and the values to look for`.
 '''
 

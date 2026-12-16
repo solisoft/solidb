@@ -5,6 +5,19 @@ use solidb_sdbql::{
 };
 use std::time::Instant;
 
+/// Warm once, then report the median and nearest-rank p95.
+fn measure(label: &str, run: impl Fn()) {
+    run();
+    let mut times = Vec::with_capacity(21);
+    for _ in 0..21 {
+        let start = Instant::now();
+        run();
+        times.push(start.elapsed());
+    }
+    times.sort();
+    println!("{label} {:?} {:?}", times[10], times[19]);
+}
+
 #[test]
 #[ignore = "timing, direct executor without result cache"]
 fn timings() {
@@ -30,15 +43,7 @@ fn timings() {
                     [json!(!expr.contains("NONE"))]
                 )
             };
-            run();
-            let mut times = Vec::new();
-            for _ in 0..21 {
-                let t = Instant::now();
-                run();
-                times.push(t.elapsed());
-            }
-            times.sort();
-            println!("{n} {expr} {:?} {:?}", times[10], times[19]);
+            measure(&format!("{n} {expr}"), run);
         }
     }
 }
@@ -126,6 +131,7 @@ fn per_document_timings() {
         for (expr, typed) in [
             ("d.scopes ANY IN @allowed", false),
             ("d.scopes ANY IN @allowed", true),
+            ("@allowed ANY IN d.scopes", true),
             ("LENGTH(MINUS(d.scopes, @allowed)) == 0", true),
             ("LENGTH(INTERSECTION(d.scopes, @allowed)) > 0", true),
         ] {
@@ -146,18 +152,7 @@ fn per_document_timings() {
             )
             .with_typed_collect(typed);
             let run = || assert_eq!(exec.execute(&query).unwrap(), [json!(rows / 2)]);
-            run();
-            let mut times = Vec::new();
-            for _ in 0..21 {
-                let t = Instant::now();
-                run();
-                times.push(t.elapsed());
-            }
-            times.sort();
-            println!(
-                "{rows} rows {expr} typed={typed} {:?} {:?}",
-                times[10], times[19]
-            );
+            measure(&format!("{rows} rows {expr} typed={typed}"), run);
         }
     }
 }
@@ -261,6 +256,10 @@ fn stored_membership_matches_expression_evaluation() {
             && matches!(
                 filter,
                 "d.data.s ANY IN @p.ids"
+                    | "@p.ids ANY IN d.data.s"
+                    | "@p.ids NONE IN d.data.s"
+                    | "@p.ids ALL NOT IN d.data.s"
+                    | "@p.ids AT LEAST (0.5) IN d.data.s"
                     | "CONTAINS_ANY(d.data.s,@p.ids)"
                     | "LENGTH(MINUS(d.data.s,@p.ids)) == 0"
                     | "0 < INTERSECTION_COUNT(@p.ids,d.data.s)"
@@ -302,6 +301,13 @@ fn stored_membership_matches_expression_evaluation() {
         }
         for f in [
             "d.data.s ANY IN @p.ids",
+            "@p.ids ANY IN d.data.s",
+            "@p.ids NONE IN d.data.s",
+            "@p.ids ALL NOT IN d.data.s",
+            "@p.ids AT LEAST (0.5) IN d.data.s",
+            "@p.ids AT LEAST (2) IN d.data.s",
+            "@p.ids ANY NOT IN d.data.s",
+            "@p.ids ALL IN d.data.s",
             "d.data.s ALL NOT IN @p.ids",
             "d.data.s NONE IN @p.ids",
             "d.data.s AT LEAST (0) IN @p.ids",
@@ -348,15 +354,7 @@ fn per_row_set_timings() {
         let q = parse(&format!("FOR i IN 1..64 LET a = [i > 0 ? 'absent' : 'unused','xl20-P042260','absent'] RETURN {name}(a, @policy.ids)")).unwrap();
         let expected = vec![expected; 64];
         let run = || assert_eq!(exec.execute(&q).unwrap(), expected);
-        run();
-        let mut times = Vec::new();
-        for _ in 0..21 {
-            let start = Instant::now();
-            run();
-            times.push(start.elapsed());
-        }
-        times.sort();
-        println!("64 rows {name} {:?} {:?}", times[10], times[19]);
+        measure(&format!("64 rows {name}"), run);
     }
 }
 
@@ -488,15 +486,7 @@ fn set_length_timings() {
     ] {
         let q = parse(&format!("RETURN {expr}")).unwrap();
         let run = || assert_eq!(exec.execute(&q).unwrap(), std::slice::from_ref(&expected));
-        run();
-        let mut times = Vec::new();
-        for _ in 0..21 {
-            let start = Instant::now();
-            run();
-            times.push(start.elapsed());
-        }
-        times.sort();
-        println!("{expr} {:?} {:?}", times[10], times[19]);
+        measure(expr, run);
     }
 }
 
@@ -603,5 +593,167 @@ fn lengths_and_empty_tests_match_materialized_sets() {
         "LENGTH(UNION(@a,@ids,@missing)) != 0",
     ] {
         assert!(run(expr).is_err(), "{expr}");
+    }
+}
+
+#[test]
+#[ignore = "timing, permission arrays on either side of quantified membership"]
+fn permission_lookup_timings() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    engine.create_database("xl".into()).unwrap();
+    let db = engine.get_database("xl").unwrap();
+    let c = db.get_or_create_collection("actions").unwrap();
+    let ids = (1..=42260)
+        .map(|i| json!(format!("xl20-P{i:06}")))
+        .collect::<Vec<_>>();
+    c.insert_batch(
+        (0..256)
+            .map(|i| {
+                json!({
+                    "group":if i%2==0 {"a"} else {"b"},
+                    "scopes":["missing",if i%2==0 {"xl20-P042260"} else {"absent"}]
+                })
+            })
+            .collect(),
+    )
+    .unwrap();
+    let exec = QueryExecutor::with_database_and_bind_vars(
+        &engine,
+        "xl".into(),
+        [("p".into(), json!({"a":ids,"b":ids}))].into(),
+    );
+    for (prefix, filter) in [
+        ("", "@p.a ANY IN d.scopes"),
+        ("", "@p.a NONE IN d.scopes"),
+        ("", "@p.a ALL NOT IN d.scopes"),
+        ("LET policy = @p", "d.scopes ANY IN policy.a"),
+        ("", "d.scopes ANY IN @p[d.group]"),
+    ] {
+        let q = parse(&format!(
+            "{prefix} FOR d IN actions FILTER {filter} COLLECT WITH COUNT INTO n RETURN n"
+        ))
+        .unwrap();
+        let run = || assert_eq!(exec.execute(&q).unwrap(), [json!(128)], "{filter}");
+        measure(filter, run);
+    }
+}
+
+#[test]
+fn reverse_overlap_preserves_direction_and_left_multiplicity() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let mut ids = vec![json!("x"); 32];
+    ids.extend([
+        json!(null),
+        json!({"n":1}),
+        json!(9007199254740992_u64),
+        json!(9007199254740992.0),
+    ]);
+    let rows =
+        json!([[],["x"],["x","x"],["other"],[null],[{"n":1.0}],[9007199254740993_u64],null,{}]);
+    let exec = QueryExecutor::with_bind_vars(
+        &engine,
+        [("ids".into(), json!(ids)), ("rows".into(), rows.clone())].into(),
+    );
+    for op in ["IN", "NOT IN"] {
+        let q = parse(&format!(
+            "FOR r IN @rows RETURN [
+            @ids ANY {op} r, @ids NONE {op} r, @ids ALL {op} r,
+            @ids AT LEAST (0) {op} r, @ids AT LEAST (0.5) {op} r,
+            @ids AT LEAST (1) {op} r, @ids AT LEAST (1.5) {op} r]"
+        ))
+        .unwrap();
+        let expected = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let Some(rhs) = row.as_array() else {
+                    return json!([false, false, false, false, false, false, false]);
+                };
+                let hits = ids
+                    .iter()
+                    .filter(|v| rhs.iter().any(|w| values_equal(v, w)) == (op == "IN"))
+                    .count();
+                json!([
+                    hits > 0,
+                    hits == 0,
+                    hits == ids.len(),
+                    true,
+                    hits > 0,
+                    hits > 0,
+                    hits >= 2
+                ])
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(exec.execute(&q).unwrap(), expected, "{op}");
+    }
+}
+
+#[test]
+fn dynamic_permission_lists_do_not_alias() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let a = (0..32).collect::<Vec<_>>();
+    let b = (32..64).collect::<Vec<_>>();
+    let p = json!({"a":a,"b":b,"groups":[a,b]});
+    let exec = QueryExecutor::with_bind_vars(&engine, [("p".into(), p)].into());
+    let q = parse(
+        "LET policy = @p
+        FOR i IN 0..31
+        LET group = i % 2 == 0 ? 'a' : 'b'
+        LET changing = i % 2 == 0 ? {ids:@p.a} : {ids:@p.b}
+        RETURN [1 IN @p[group], [1] ANY IN @p.groups[i % 2], @p[group] ANY IN [1],
+                [1] ANY IN policy[group], CONTAINS_ANY([1], policy[group]),
+                1 IN changing.ids, [1] ANY IN changing.ids,
+                1 IN @p[CONCAT('',group)], [1] ANY IN @p[CONCAT('',group)],
+                LENGTH(MINUS([1], @p[group])) == 0]",
+    )
+    .unwrap();
+    let expected = (0..32)
+        .map(|i| json!(vec![i % 2 == 0; 10]))
+        .collect::<Vec<_>>();
+    assert_eq!(exec.execute(&q).unwrap(), expected);
+    assert!(exec
+        .execute(&parse("RETURN [1] ANY IN @p[@missing]").unwrap())
+        .is_err());
+}
+
+#[test]
+#[ignore = "timing, subset order and misses"]
+fn subset_timings() {
+    use rand::{seq::SliceRandom, SeedableRng};
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let b = (1..=42260)
+        .map(|i| json!(format!("xl20-P{i:06}")))
+        .collect::<Vec<_>>();
+    let mut shuffled = b.clone();
+    shuffled.shuffle(&mut rand::rngs::StdRng::seed_from_u64(42));
+    for case in ["ordered", "middle", "shuffled", "first miss", "last miss"] {
+        let mut a = match case {
+            "middle" => b[10000..30000].to_vec(),
+            "ordered" => b.clone(),
+            _ => shuffled.clone(),
+        };
+        match case {
+            "first miss" => a[0] = json!("absent"),
+            "last miss" => *a.last_mut().unwrap() = json!("absent"),
+            _ => {}
+        }
+        let exec = QueryExecutor::with_bind_vars(
+            &engine,
+            [
+                ("a".into(), Value::Array(a)),
+                ("b".into(), Value::Array(b.clone())),
+            ]
+            .into(),
+        );
+        for expr in ["@a ALL IN @b", "LENGTH(MINUS(@a,@b)) == 0"] {
+            let q = parse(&format!("RETURN {expr}")).unwrap();
+            let run = || assert_eq!(exec.execute(&q).unwrap(), [json!(!case.ends_with("miss"))]);
+            measure(&format!("{case} {expr}"), run);
+        }
     }
 }

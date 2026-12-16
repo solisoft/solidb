@@ -41,27 +41,43 @@ impl Positions {
     pub(super) fn build(rhs: &[Value]) -> Self {
         let seed = RandomState::default();
         let mut heads = HashMap::with_capacity_and_hasher(rhs.len(), PreHashedBuild::default());
-        let links = rhs
-            .iter()
-            .enumerate()
-            .map(|(i, v)| heads.insert(fingerprint(&seed, v), i).unwrap_or(usize::MAX))
-            .collect();
+        // A distinct list usually has no collisions. Allocate the chain
+        // only if two positions actually have the same fingerprint.
+        let mut links = Vec::new();
+        for (i, v) in rhs.iter().enumerate() {
+            if let Some(previous) = heads.insert(fingerprint(&seed, v), i) {
+                if links.is_empty() {
+                    links.resize(rhs.len(), usize::MAX);
+                }
+                links[i] = previous;
+            }
+        }
         Self { seed, heads, links }
     }
 
+    #[inline]
+    fn contains_str(&self, rhs: &[Value], text: &str) -> bool {
+        self.lookup(rhs, self.seed.hash_one(text), |v| v.as_str() == Some(text))
+    }
+
+    #[inline]
     pub(super) fn contains(&self, rhs: &[Value], item: &Value) -> bool {
+        if let Value::String(text) = item {
+            return self.contains_str(rhs, text);
+        }
         self.lookup(rhs, fingerprint(&self.seed, item), |v| {
             values_equal(item, v)
         })
     }
 
+    #[inline]
     fn lookup(&self, rhs: &[Value], hash: u64, equal: impl Fn(&Value) -> bool) -> bool {
         let mut pos = self.heads.get(&hash).copied().unwrap_or(usize::MAX);
         while let Some(candidate) = rhs.get(pos) {
             if equal(candidate) {
                 return true;
             }
-            pos = self.links[pos];
+            pos = self.links.get(pos).copied().unwrap_or(usize::MAX);
         }
         false
     }
@@ -108,11 +124,45 @@ impl Probes {
         Some(self.positions.get_or_init(|| Positions::build(rhs)))
     }
 
+    #[inline]
     pub(super) fn contains(&self, rhs: &[Value], item: &Value) -> bool {
         match self.index(rhs) {
             Some(index) => index.contains(rhs, item),
             None => linear_contains(rhs, item),
         }
+    }
+
+    /// Lists of IDs often follow the same ordering, even if a page
+    /// starts partway through the permission list or runs backwards.
+    /// Use the first linear probe to find a starting position. A nearby
+    /// match proves membership, but a miss must search the full list.
+    pub(super) fn contains_all(&self, rhs: &[Value], items: &[Value]) -> bool {
+        if items.len() < MIN_HASH_LEN || rhs.len() < MIN_HASH_LEN {
+            return items.iter().all(|v| self.contains(rhs, v));
+        }
+        if let Some(index) = self.index(rhs) {
+            return items.iter().all(|v| index.contains(rhs, v));
+        }
+
+        let first = &items[0];
+        let pos = match first {
+            Value::String(s) => rhs.iter().position(|v| v.as_str() == Some(s)),
+            _ => rhs.iter().position(|v| values_equal(first, v)),
+        };
+        let Some(mut pos) = pos else { return false };
+        let mut rest = &items[1..];
+        while let [Value::String(s), tail @ ..] = rest {
+            if rhs.get(pos + 1).and_then(Value::as_str) == Some(s) {
+                pos += 1;
+            } else if pos > 0 && rhs[pos - 1].as_str() == Some(s) {
+                pos -= 1;
+            } else if rhs[pos].as_str() != Some(s) {
+                break;
+            }
+            rest = tail;
+        }
+        self.prepare(rhs, rest.len());
+        rest.iter().all(|v| self.contains(rhs, v))
     }
 
     pub(super) fn contains_datum(&self, rhs: &[Value], d: &Datum<'_>) -> bool {
@@ -123,7 +173,7 @@ impl Probes {
             };
         };
         let hash = match d {
-            Datum::Str(s) => index.seed.hash_one(s),
+            Datum::Str(s) => return index.contains_str(rhs, s),
             Datum::Num(n) => fingerprint(&index.seed, &Value::Number(n.clone())),
             Datum::Bool(b) => fingerprint(&index.seed, &Value::Bool(*b)),
             Datum::Null => fingerprint(&index.seed, &Value::Null),
@@ -134,24 +184,35 @@ impl Probes {
 }
 
 #[derive(Default)]
+struct Binding {
+    owner: Weak<Value>,
+    arrays: HashMap<usize, Arc<Probes>>,
+}
+
+#[derive(Default)]
 pub(super) struct Cache {
     // Bind values are immutable for the lifetime of the executor. Key by
     // the resolved array so different paths into one bind cannot alias.
     binds: HashMap<usize, Arc<Probes>>,
-    variables: HashMap<String, (Weak<Value>, usize, Arc<Probes>)>,
+    variables: HashMap<String, Binding>,
     literals: HashMap<usize, (Weak<Expression>, Arc<Probes>)>,
 }
 
 fn root(mut expr: &Expression) -> &Expression {
-    while let Expression::FieldAccess(base, _) | Expression::OptionalFieldAccess(base, _) = expr {
+    while let Expression::FieldAccess(base, _)
+    | Expression::OptionalFieldAccess(base, _)
+    | Expression::ArrayAccess(base, _)
+    | Expression::DynamicFieldAccess(base, _) = expr
+    {
         expr = base;
     }
     expr
 }
 
 impl QueryExecutor<'_> {
-    /// Only cache arrays borrowed from a stable source. In particular a
-    /// missing @bind can resolve to a row-local backtick variable.
+    /// Pass only a value borrowed via resolve_ref. A computed key can
+    /// produce a temporary array whose address might be reused next row.
+    /// A missing @bind can resolve to a row-local backtick variable.
     pub(super) fn shared_probes(
         &self,
         expr: &Expression,
@@ -173,23 +234,26 @@ impl QueryExecutor<'_> {
                     .or_default()
                     .clone(),
             ),
-            // Document fields change on each row. Only retain a direct LET
-            // binding here. Bind paths above are immutable across rows.
-            Expression::Variable(name) if matches!(expr, Expression::Variable(_)) => {
+            Expression::Variable(name) => {
                 let binding = ctx.get_shared(name)?;
-                // A weak reference prevents address reuse and makes mutations
-                // copy-on-write. A new row replaces the previous entry.
-                let mut cache = self.caches.membership.lock();
-                if let Some((old, old_id, probes)) = cache.variables.get(name) {
-                    if *old_id == id && old.as_ptr() == Arc::as_ptr(binding) {
-                        return Some(probes.clone());
-                    }
+                // A nested path on a row-local document changes on every
+                // iteration. Only retain paths on a shared outer binding.
+                if !matches!(expr, Expression::Variable(_)) && Arc::strong_count(binding) == 1 {
+                    return None;
                 }
-                let probes = Arc::new(Probes::default());
-                cache
-                    .variables
-                    .insert(name.clone(), (Arc::downgrade(binding), id, probes.clone()));
-                Some(probes)
+                let mut cache = self.caches.membership.lock();
+                let entry = match cache.variables.get_mut(name) {
+                    Some(entry) => entry,
+                    None => cache.variables.entry(name.clone()).or_default(),
+                };
+                // A weak reference prevents address reuse and ensures a
+                // mutation moves the owner. Dynamic keys may alternate
+                // between several arrays in the same immutable object.
+                if entry.owner.as_ptr() != Arc::as_ptr(binding) {
+                    entry.owner = Arc::downgrade(binding);
+                    entry.arrays.clear();
+                }
+                Some(entry.arrays.entry(id).or_default().clone())
             }
             _ => None,
         }
@@ -224,5 +288,43 @@ impl QueryExecutor<'_> {
 impl Cache {
     pub(super) fn is_empty(&self) -> bool {
         self.variables.is_empty() && self.binds.is_empty() && self.literals.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn subset_walk_falls_back_to_full_membership() {
+        let rhs: Vec<_> = (0..64).map(|i| json!(format!("id{i}"))).collect();
+        let mut items: Vec<_> = rhs[10..42].iter().rev().cloned().collect();
+        let set = Probes::default();
+        assert!(set.contains_all(&rhs, &items));
+        assert!(set.positions.get().is_none());
+
+        // Repeated ID, direction change and then a non-adjacent match.
+        items[1] = items[0].clone();
+        items[2] = rhs[42].clone();
+        items[3] = rhs[0].clone();
+        assert!(set.contains_all(&rhs, &items));
+        assert!(set.positions.get().is_some());
+        for pos in [0, 1, 7, items.len() - 1] {
+            let mut missing = items.clone();
+            missing[pos] = json!("absent");
+            assert!(!Probes::default().contains_all(&rhs, &missing));
+            assert!(!set.contains_all(&rhs, &missing));
+        }
+    }
+
+    #[test]
+    fn chains_are_allocated_only_on_a_repeated_fingerprint() {
+        let rhs = [json!(9007199254740992.0), json!(9007199254740992_u64)];
+        assert!(Positions::build(&rhs[..1]).links.is_empty());
+        let index = Positions::build(&rhs);
+        assert!(!index.links.is_empty());
+        // The probe equals only the first candidate in insertion order.
+        assert!(index.contains(&rhs, &json!(9007199254740993_u64)));
     }
 }

@@ -796,6 +796,17 @@ A quantifier between an array and a comparison applies the comparison to
 every element. `ANY` wants one element to pass, `ALL` every element, `NONE`
 no element, and `AT LEAST (n)` at least `n` of them.
 
+For two arrays, `c.tags ANY IN @wanted` and `@wanted ANY IN c.tags` both
+test for overlap. The engine can reuse the bound list on either side.
+The same applies to `NONE IN` and `ALL NOT IN`, which both check that
+the arrays have no common value. With `c.tags ANY IN @policy[c.group]`,
+the lookup follows the group's list on each row.
+
+Order matters for `ALL IN`. To require every tag on a customer to be
+allowed, use `c.tags ALL IN @allowed`. To require the customer to have
+every requested tag, use `@wanted ALL IN c.tags`. The left array also
+determines which duplicates count towards `AT LEAST (n)`.
+
 ```sdbql
 FOR c IN customers
   FILTER c.tags ANY IN @wanted

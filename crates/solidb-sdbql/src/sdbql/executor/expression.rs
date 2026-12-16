@@ -497,22 +497,24 @@ impl<'a> QueryExecutor<'a> {
                     };
                     let right_owned;
                     let right_val = match self.resolve_ref(right, ctx) {
-                        Some(v) => v,
+                        Some(v) => {
+                            if matches!(op, BinaryOperator::In | BinaryOperator::NotIn) {
+                                if let (Value::Array(items), Some(probes)) =
+                                    (v, self.shared_probes(right, ctx, v))
+                                {
+                                    return Ok(Value::Bool(
+                                        probes.contains(items, left_val)
+                                            != matches!(op, BinaryOperator::NotIn),
+                                    ));
+                                }
+                            }
+                            v
+                        }
                         None => {
                             right_owned = self.evaluate_expr_with_context(right, ctx)?;
                             &right_owned
                         }
                     };
-                    if matches!(op, BinaryOperator::In | BinaryOperator::NotIn) {
-                        if let Some(items) = right_val.as_array() {
-                            if let Some(probes) = self.shared_probes(right, ctx, right_val) {
-                                return Ok(Value::Bool(
-                                    probes.contains(items, left_val)
-                                        != matches!(op, BinaryOperator::NotIn),
-                                ));
-                            }
-                        }
-                    }
                     evaluate_binary_op(left_val, op, right_val)
                 }
             },
