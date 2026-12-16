@@ -13,6 +13,7 @@ For the first match alone, use [[FIND_FIRST]]. For both the elements that pass a
 '''
 
 notes = '''
+- For a bound array, `LENGTH(FILTER(@rows, r -> r.status == "open"))` counts matching rows without building an array. The predicate still runs for every row.
 - `array` must be an array. `null`, text or an object fail with `FILTER expects an array as first argument, got Null`. Give an attribute that may be missing a fallback: `FILTER(doc.tags ?? [], …)`.
 - A predicate that raises an error fails the call; the element is not read as a non-match. The clause behaves differently: it drops a row whose condition fails, see [[filter]].
 - The elements come back as they are. To change them as well, feed the result to [[MAP]].

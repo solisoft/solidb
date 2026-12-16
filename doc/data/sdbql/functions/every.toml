@@ -15,6 +15,7 @@ Written directly after `AGGREGATE name =`, the call is the aggregate and takes o
 '''
 
 notes = '''
+- With an array and a lambda, `EVERY(@rows, r -> r.active)` can stop at the first falsy value without copying the input documents.
 - The two forms treat `null` differently. The function reads a `null` from the predicate as false: `EVERY([1, null], x -> x)` is `false`. The aggregate skips the rows where the condition is `null`.
 - `AGGREGATE ok = EVERY(o.items, i -> …)` fails with `The aggregate EVERY takes one argument`. Nest the function inside the aggregate instead.
 - Outside `AGGREGATE`, a call without a lambda fails with `Unknown function: EVERY`.

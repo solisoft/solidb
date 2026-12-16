@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- [Array lambdas](docs/array-lambdas.md) can read bound rows in place, including nested fields. `FIND` and `FIND_INDEX` can stop without copying later rows. `COUNT` and `LENGTH` can skip building the output of `FILTER`, `MAP`, `FILTER_MAP`, `FLAT_MAP`, `TAKE_WHILE` and `DROP_WHILE`.
 - [Field aggregates](docs/field-aggregates.md) such as `SUM_BY`, `COUNT_BY`, `KEY_BY`, `DISTINCT_BY` and `MAX_BY` can read bound documents directly. This also applies to simple lambdas such as `r -> r.status`.
 - `COLLECT` can count distinct strings without copying repeated values. `COUNT_DISTINCT` and `UNIQUE` share the same equality checks on arrays. `LENGTH` and `COUNT` can skip building and sorting distinct arrays.
 - ANY IN and NONE IN can reuse a large permission list on either side. SDBQL also reuses lists selected by a row key, such as `@policy[d.group]`, and checks consecutive string IDs faster in ALL IN, CONTAINS_ALL and MINUS emptiness tests.

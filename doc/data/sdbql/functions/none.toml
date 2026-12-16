@@ -13,6 +13,7 @@ To check that one given value is absent, `value NOT IN array` or `array NONE == 
 '''
 
 notes = '''
+- For a bound array, `NONE(@rows, r -> r.active)` can stop at the first truthy value without copying the input documents.
 - `array` must be an array. `null` fails with `NONE expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped, so a document without the array is left out even though none of its elements match. Write `NONE(doc.tags ?? [], …)` to keep it.
 - In the quantifier form `SATISFIES` takes everything to its right: `NONE t IN c.tags SATISFIES t == "vip" AND c.country == "FR"` tests each tag against the whole `AND`. Put the quantifier in parentheses to end it sooner. `NONE(t IN c.tags SATISFIES t == "vip")` is accepted too.
 - The test stops at the first match. Later elements are not evaluated.

@@ -13,6 +13,7 @@ To test for one given value, `value IN array` is shorter. For the matching eleme
 '''
 
 notes = '''
+- For a bound array, `SOME(@rows, r -> r.active)` can read each field in place and stop at the first truthy value.
 - The search stops at the first match. Later elements are not evaluated, so an error they would raise does not surface.
 - `array` must be an array. `null` fails with `SOME expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped. Write `SOME(doc.tags ?? [], …)` to treat a missing array as empty.
 - Without a lambda the call fails with `Unknown function: SOME`.

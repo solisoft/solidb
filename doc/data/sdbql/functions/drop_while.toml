@@ -13,6 +13,7 @@ It is not [[FILTER]] with the condition reversed. `FILTER(array, x -> NOT (x < 3
 '''
 
 notes = '''
+- For a bound array, `LENGTH(DROP_WHILE(@rows, r -> r.active))` can calculate the remaining length as soon as the predicate first fails.
 - `array` must be an array. `null` fails with `DROP_WHILE expects an array as first argument, got Null`, a text with `DROP_WHILE expects an array as first argument, got String("abc")`. In a [[filter]] clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: `DROP_WHILE(doc.tags ?? [], …)`.
 - Without a lambda the call fails with `DROP_WHILE takes an array and a lambda: DROP_WHILE(array, x -> condition)`. To leave out the first `n` elements, use [[DROP]].
 - An empty array gives `[]`. When every element passes the test the result is `[]`; when the first one fails it, the whole array comes back.

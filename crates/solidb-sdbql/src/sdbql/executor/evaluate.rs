@@ -311,6 +311,11 @@ impl<'a> QueryExecutor<'a> {
             }
         }
         if args.iter().any(|a| matches!(a, Expression::Lambda { .. })) {
+            if let Some((source, tail)) = args.split_first() {
+                if let Some(result) = self.borrowed_array_lambda(name, source, tail, ctx, false) {
+                    return result;
+                }
+            }
             let mut evaluated_args = Vec::with_capacity(args.len());
             for arg in args {
                 if matches!(arg, Expression::Lambda { .. }) {
@@ -339,6 +344,9 @@ impl<'a> QueryExecutor<'a> {
             "LENGTH" | "COUNT" if args.len() == 1 => {
                 if let Some((inner, inputs)) = array_set(&args[0]) {
                     return self.evaluate_set(inner, inputs, ctx, SetOutput::Length);
+                }
+                if let Some(result) = self.borrowed_lambda_length(&args[0], ctx) {
+                    return result;
                 }
                 // Sorting and copying distinct values cannot change their
                 // count. Leave non-arrays to the original null/error rules.

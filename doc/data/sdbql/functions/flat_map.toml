@@ -13,6 +13,7 @@ Use it when an element gives zero, one or several results: every line of several
 '''
 
 notes = '''
+- For a bound array, `LENGTH(FLAT_MAP(@rows, r -> r.tags))` adds the length of each array result and counts each other result once, including null.
 - A `null` returned by the function is appended as `null`, not skipped. Return `[]` to add nothing: `FLAT_MAP(docs, d -> d.tags ?? [])`.
 - `array` must be an array. `null` fails with `FLAT_MAP expects an array as first argument, got Null`.
 - The order is that of `array`, then that of each returned array. Nothing is deduplicated: wrap the call in [[UNIQUE]] for distinct values.

@@ -13,6 +13,7 @@ Unlike `ANY` and `NONE`, `ALL` has no quantifier form: `ALL x IN array SATISFIES
 '''
 
 notes = '''
+- On a bound array, a predicate such as `r -> r.active` reads each field in place and stops at the first falsy value.
 - An empty array passes. When it must not, test the length too: `LENGTH(doc.tags) > 0 AND ALL(doc.tags, …)`.
 - The test stops at the first element that fails. Later elements are not evaluated.
 - `array` must be an array. `null` fails with `ALL expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped. Write `ALL(doc.tags ?? [], …)` to treat a missing array as empty, which then passes.

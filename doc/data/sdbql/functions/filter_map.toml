@@ -7,6 +7,10 @@ since = "3.8.0"
 see_also = ["FILTER", "MAP"]
 description = """Filters an array and maps the retained elements in input order. For each match the mapper runs before the next predicate. This avoids an intermediate filtered array. With functions that read mutable state the evaluation order can differ from MAP over FILTER."""
 
+notes = '''
+- For a bound array, `COUNT` and `LENGTH` can skip building the result array. Every matching row still runs its mapper before the next predicate.
+'''
+
 [[params]]
 name = "array"
 type = "array"

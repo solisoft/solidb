@@ -18,6 +18,7 @@ The call `ANY(array, x -> …)` does not parse. The parser reads `ANY` as the st
 '''
 
 notes = '''
+- With a bound array, `@rows |> ANY(r -> r.active)` can read each field in place and stop at the first truthy value.
 - `SATISFIES` takes everything to its right. `ANY t IN c.tags SATISFIES t == "vip" OR c.age > 50` tests each tag against the whole `OR`. Put the quantifier in parentheses to end it sooner: `(ANY t IN c.tags SATISFIES t == "vip") OR c.age > 50`.
 - Without `SATISFIES`, `ANY x IN array` is `true` when the array has at least one element.
 - `array` must be an array. `null` fails with `ANY expects an array as first argument, got Null`. In a [[filter]] clause that error does not stop the query: the row is dropped. Write `ANY t IN c.tags ?? [] SATISFIES …` to treat a missing array as empty.
