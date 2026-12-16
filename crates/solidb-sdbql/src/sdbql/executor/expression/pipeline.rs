@@ -3,8 +3,9 @@
 //! early, so never defer an error or side effect.
 use super::super::{
     builtins::{
-        array::{nth_index, resolve_position, search_result, ArraySlice},
+        array::{nth_index, resolve_position, search_result, ArraySlice, DistinctOutput},
         math::ArrayFold,
+        misc::lookup_path,
     },
     datum::{CmpOp, Datum},
     membership::linear_position,
@@ -65,7 +66,50 @@ pub(super) struct Pipeline<'a> {
     steps: Vec<Step<'a>>,
 }
 
+/// The same array can be the first argument or the left side of a pipe.
+fn array_call(expr: &Expression) -> Option<(&str, &Expression, &[Expression])> {
+    match expr {
+        Expression::FunctionCall { name, args } => {
+            let (source, tail) = args.split_first()?;
+            Some((name, source, tail))
+        }
+        Expression::Pipeline { left, right } => {
+            let Expression::FunctionCall { name, args } = right.as_ref() else {
+                return None;
+            };
+            Some((name, left, args))
+        }
+        _ => None,
+    }
+}
+
 impl<'a> Pipeline<'a> {
+    /// Also return the original array when a search can reuse its index.
+    fn from_source(
+        exec: &'a QueryExecutor<'_>,
+        source: &'a Expression,
+        ctx: &'a Context,
+    ) -> Option<(Self, Option<&'a Value>)> {
+        let resolved = exec.resolve_ref(source, ctx);
+        let input = match resolved {
+            Some(Value::Array(rows)) => Self {
+                rows: rows.iter(),
+                steps: Vec::new(),
+            },
+            Some(_) => return None,
+            None => Self::compile(exec, source, ctx)?,
+        };
+        Some((input, resolved))
+    }
+
+    fn distinct(self, output: DistinctOutput, key_of: impl Fn(&'a Value) -> &'a Value) -> Value {
+        if self.steps.is_empty() {
+            output.apply(self.rows, key_of)
+        } else {
+            output.apply(self, key_of)
+        }
+    }
+
     pub(super) fn compile(
         exec: &'a QueryExecutor<'_>,
         mut expr: &'a Expression,
@@ -73,20 +117,7 @@ impl<'a> Pipeline<'a> {
     ) -> Option<Self> {
         let mut steps = Vec::new();
         let mut has_slice = false;
-        loop {
-            let (name, source, args) = match expr {
-                Expression::FunctionCall { name, args } => {
-                    let (source, tail) = args.split_first()?;
-                    (name.as_str(), source, tail)
-                }
-                Expression::Pipeline { left, right } => {
-                    let Expression::FunctionCall { name, args } = right.as_ref() else {
-                        return None;
-                    };
-                    (name.as_str(), left.as_ref(), args.as_slice())
-                }
-                _ => break,
-            };
+        while let Some((name, source, args)) = array_call(expr) {
             let predicate = |arg| Predicate::compile(exec, arg, ctx);
             match (name, args) {
                 ("MAP", [selector]) => steps.push(Step::Map(Input::from_lambda(selector)?)),
@@ -289,6 +320,63 @@ impl<'a> Pipeline<'a> {
 }
 
 impl QueryExecutor<'_> {
+    /// Discard ordering and output copies only when the outer call
+    /// counts an array. A scalar COUNT_DISTINCT_BY still needs LENGTH's
+    /// ordinary scalar handling.
+    pub(in crate::sdbql::executor) fn borrowed_distinct(
+        &self,
+        name: &str,
+        source: &Expression,
+        args: &[Expression],
+        ctx: &Context,
+        length: bool,
+    ) -> Option<Value> {
+        let output = match (name, args) {
+            ("UNIQUE", []) | ("DISTINCT_BY" | "ARRAY_UNIQUE_BY", [_]) => DistinctOutput::Values,
+            ("SORTED_UNIQUE", []) => DistinctOutput::Sorted,
+            ("COUNT_DISTINCT_BY", [_]) if !length => DistinctOutput::Count,
+            _ => return None,
+        };
+        let output = if length {
+            DistinctOutput::Count
+        } else {
+            output
+        };
+        let (input, _) = Pipeline::from_source(self, source, ctx)?;
+        if let [selector] = args {
+            if let Some(key) = Input::from_lambda(selector) {
+                return Some(input.distinct(output, |row| key.read(row)));
+            }
+            let path = self.resolve_ref(selector, ctx)?.as_str()?;
+            return Some(
+                input.distinct(output, |row| lookup_path(row, path).unwrap_or(&Value::Null)),
+            );
+        }
+        if let [Step::Map(field)] = input.steps.as_slice() {
+            return Some(output.apply(input.rows.map(|row| field.read(row)), |v| v));
+        }
+        Some(input.distinct(output, |v| v))
+    }
+
+    pub(in crate::sdbql::executor) fn borrowed_array_length(
+        &self,
+        expr: &Expression,
+        ctx: &Context,
+    ) -> Option<DbResult<Value>> {
+        if let Some(pipeline) = Pipeline::compile(self, expr, ctx) {
+            return Some(Ok(Value::from(pipeline.count())));
+        }
+        let (name, source, args) = array_call(expr)?;
+        if let Some(count) = self.borrowed_distinct(name, source, args, ctx, true) {
+            return Some(Ok(count));
+        }
+        // Preserve pipeline validation for multiple lambdas.
+        if matches!(expr, Expression::Pipeline { .. }) && args.len() != 1 {
+            return None;
+        }
+        self.borrowed_array_lambda(name, source, args, ctx, true)
+    }
+
     pub(in crate::sdbql::executor) fn select_array(
         &self,
         name: &str,
@@ -307,15 +395,7 @@ impl QueryExecutor<'_> {
         {
             return None;
         }
-        let resolved = self.resolve_ref(source, ctx);
-        let input = match resolved {
-            Some(Value::Array(rows)) => Pipeline {
-                rows: rows.iter(),
-                steps: Vec::new(),
-            },
-            Some(_) => return None,
-            None => Pipeline::compile(self, source, ctx)?,
-        };
+        let (input, resolved) = Pipeline::from_source(self, source, ctx)?;
         // Computed arguments may fail. Evaluate them once, in source order,
         // even on empty input. Only infallible upstream steps were deferred.
         Some(self.with_borrowed_args(args, ctx, |values| {

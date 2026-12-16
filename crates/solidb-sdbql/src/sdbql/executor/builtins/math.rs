@@ -639,7 +639,7 @@ impl ArrayFold {
                 }
                 best.cloned().unwrap_or(Value::Null)
             }
-            Self::CountDistinct => super::array::count_distinct(items),
+            Self::CountDistinct => super::array::DistinctOutput::Count.apply(items, |v| v),
         }
     }
 }

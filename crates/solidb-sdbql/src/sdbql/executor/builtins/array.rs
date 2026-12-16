@@ -144,20 +144,49 @@ fn distinct_by<'a>(
 ) -> impl Iterator<Item = &'a Value> {
     let mut index = Positions::default();
     let mut keys = Vec::new();
-    items.into_iter().filter(move |item| {
+    let items = items.into_iter();
+    let len = items.size_hint().0;
+    // Once a quarter of the input is distinct, avoid rehashing a large
+    // table repeatedly. Low-cardinality and filtered inputs grow on demand.
+    let reserve_at = len.div_ceil(4).max(16);
+    items.filter(move |item| {
         let key = key_of(item);
-        let fresh = index.insert_distinct(&keys, &Datum::Val(Cow::Borrowed(key)));
+        let fresh = index.insert_distinct(&keys, &Datum::of(Cow::Borrowed(key)));
         if fresh {
             keys.push(key);
+            if keys.len() == reserve_at && reserve_at < len {
+                index.reserve_distinct(len - reserve_at);
+                keys.reserve(len - reserve_at);
+            }
         }
         fresh
     })
 }
 
-pub(in crate::sdbql::executor) fn count_distinct<'a>(
-    items: impl IntoIterator<Item = &'a Value>,
-) -> Value {
-    Value::from(distinct_by(items, |v| v).count())
+pub(in crate::sdbql::executor) enum DistinctOutput {
+    Values,
+    Sorted,
+    Count,
+}
+
+impl DistinctOutput {
+    pub(in crate::sdbql::executor) fn apply<'a>(
+        self,
+        items: impl IntoIterator<Item = &'a Value>,
+        key_of: impl Fn(&'a Value) -> &'a Value,
+    ) -> Value {
+        let unique = distinct_by(items, key_of);
+        match self {
+            Self::Count => Value::from(unique.count()),
+            Self::Values => Value::Array(unique.cloned().collect()),
+            Self::Sorted => {
+                // Select representatives in input order before sorting.
+                let mut values: Vec<_> = unique.cloned().collect();
+                values.sort_by(compare_values);
+                Value::Array(values)
+            }
+        }
+    }
 }
 
 /// Overlap is symmetric. Prefer indexing the larger array, then whichever
@@ -503,16 +532,14 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 return Ok(Some(Value::Null));
             }
             let arr = array_arg(name, &args[0], "first")?;
-            let mut sorted: Vec<_> = distinct_by(arr, |v| v).cloned().collect();
-            sorted.sort_by(compare_values);
-            Ok(Some(Value::Array(sorted)))
+            Ok(Some(DistinctOutput::Sorted.apply(arr, |v| v)))
         }
         "UNIQUE" => {
             check_args(name, args, 1)?;
             let arr = args[0].as_array().ok_or_else(|| {
                 DbError::ExecutionError("UNIQUE: argument must be an array".to_string())
             })?;
-            Ok(Some(Value::Array(distinct_by(arr, |v| v).cloned().collect())))
+            Ok(Some(DistinctOutput::Values.apply(arr, |v| v)))
         }
         "FLATTEN" => {
             if args.is_empty() {
@@ -1314,14 +1341,8 @@ impl FieldOp {
                 }
                 Value::Object(out)
             }
-            Self::Distinct | Self::CountDistinct => {
-                let unique = distinct_by(arr, key_of);
-                if self == Self::CountDistinct {
-                    Value::from(unique.count())
-                } else {
-                    Value::Array(unique.cloned().collect())
-                }
-            }
+            Self::Distinct => DistinctOutput::Values.apply(arr, key_of),
+            Self::CountDistinct => DistinctOutput::Count.apply(arr, key_of),
         }
     }
 }

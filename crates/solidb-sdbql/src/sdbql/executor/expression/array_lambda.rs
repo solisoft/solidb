@@ -220,34 +220,6 @@ impl LambdaScope<'_> {
 }
 
 impl QueryExecutor<'_> {
-    /// Handle both LENGTH(FILTER(...)) and a pipeline ending in COUNT().
-    pub(in crate::sdbql::executor) fn borrowed_lambda_length(
-        &self,
-        expr: &Expression,
-        ctx: &Context,
-    ) -> Option<DbResult<Value>> {
-        if let Some(pipeline) = Pipeline::compile(self, expr, ctx) {
-            return Some(Ok(Value::from(pipeline.count())));
-        }
-        match expr {
-            Expression::FunctionCall { name, args } => {
-                let (source, tail) = args.split_first()?;
-                self.borrowed_array_lambda(name, source, tail, ctx, true)
-            }
-            Expression::Pipeline { left, right } => {
-                let Expression::FunctionCall { name, args } = right.as_ref() else {
-                    return None;
-                };
-                // Preserve pipeline validation for multiple lambdas.
-                if args.len() != 1 {
-                    return None;
-                }
-                self.borrowed_array_lambda(name, left, args, ctx, true)
-            }
-            _ => None,
-        }
-    }
-
     /// Borrow an existing array, or stream simple preceding steps into this
     /// final lambda. Fall back before evaluating any unsupported expression.
     pub(in crate::sdbql::executor) fn borrowed_array_lambda(

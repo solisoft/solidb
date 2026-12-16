@@ -7,7 +7,7 @@ see_also = ["DISTINCT_BY", "COUNT_BY"]
 description = "Keeps the first row for each distinct key in input order. Pass a field path or a lambda. Missing keys and null belong to the same group."
 
 notes = '''
-- For a bound array and a field path, the executor reads keys in place and copies only the first row for each key.
+- On a bound array, `ARRAY_UNIQUE_BY(FILTER(@rows, r -> r.active), r -> r.scope)` can copy just the first active document for each scope. An outer `COUNT` can skip those copies too.
 '''
 
 [[params]]

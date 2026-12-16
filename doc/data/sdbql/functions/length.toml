@@ -25,6 +25,7 @@ In `COLLECT … AGGREGATE`, `LENGTH` counts the rows of each group, whatever its
 '''
 
 notes = '''
+- `LENGTH(DISTINCT_BY(@rows, "scope"))` can count distinct scopes without copying the first document for each scope.
 - `LENGTH(MAP(FILTER(@rows, r -> r.active), r -> r.id))` can count active rows directly. A missing ID still contributes one element.
 - For a bound array, `LENGTH(FILTER(@rows, r -> r.active))` can count matches directly. Lengths of `MAP`, `FILTER_MAP`, `FLAT_MAP`, `TAKE_WHILE` and `DROP_WHILE` can also skip the result array.
 - `LENGTH` never returns `null` and never fails on a value: `null` and a missing attribute count as `0`. `FILTER LENGTH(doc.tags) > 0` is therefore a safe test for "has at least one tag", where `FILTER doc.tags` alone also keeps the documents whose `tags` is `[]`: an empty array is truthy.

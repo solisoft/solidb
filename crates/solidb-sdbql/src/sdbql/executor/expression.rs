@@ -709,11 +709,14 @@ impl<'a> QueryExecutor<'a> {
 
             Expression::Pipeline { left, right } => {
                 if let Expression::FunctionCall { name, args } = right.as_ref() {
+                    if let Some(value) = self.borrowed_distinct(name, left, args, ctx, false) {
+                        return Ok(value);
+                    }
                     if let Some(result) = self.select_array(name, left, args, ctx) {
                         return result;
                     }
                     if args.is_empty() && matches!(name.as_str(), "COUNT" | "LENGTH") {
-                        if let Some(result) = self.borrowed_lambda_length(left, ctx) {
+                        if let Some(result) = self.borrowed_array_length(left, ctx) {
                             return result;
                         }
                     } else if args.is_empty() {

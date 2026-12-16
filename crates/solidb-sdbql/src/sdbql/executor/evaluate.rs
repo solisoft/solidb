@@ -303,6 +303,11 @@ impl<'a> QueryExecutor<'a> {
                 .collect::<DbResult<Vec<_>>>()?;
             return self.bm25(evaluated, source);
         }
+        if let Some((source, tail)) = args.split_first() {
+            if let Some(value) = self.borrowed_distinct(name, source, tail, ctx, false) {
+                return Ok(value);
+            }
+        }
         if let [source, selector] = args {
             if let Some(op) = FieldOp::from_name(name) {
                 if plain_args(args) {
@@ -357,18 +362,8 @@ impl<'a> QueryExecutor<'a> {
                 if let Some((inner, inputs)) = array_set(&args[0]) {
                     return self.evaluate_set(inner, inputs, ctx, SetOutput::Length);
                 }
-                if let Some(result) = self.borrowed_lambda_length(&args[0], ctx) {
+                if let Some(result) = self.borrowed_array_length(&args[0], ctx) {
                     return result;
-                }
-                // Sorting and copying distinct values cannot change their
-                // count. Leave non-arrays to the original null/error rules.
-                if let Expression::FunctionCall { name, args } = &args[0] {
-                    if let ("UNIQUE" | "SORTED_UNIQUE", [input]) = (name.as_str(), args.as_slice())
-                    {
-                        if let Some(Value::Array(items)) = self.resolve_ref(input, ctx) {
-                            return Ok(super::builtins::array::count_distinct(items));
-                        }
-                    }
                 }
                 if let Expression::Subquery(query) = &args[0] {
                     if let Some(n) = self.try_index_count_rows(query, ctx)? {

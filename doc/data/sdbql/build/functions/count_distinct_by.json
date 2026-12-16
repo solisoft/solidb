@@ -37,7 +37,7 @@
   "desc_html": "Counts distinct keys."
  },
  "description_html": "<p>Counts distinct keys. Pass a field path or a lambda. Missing keys and null belong to the same group.</p>",
- "notes_html": "<ul><li>Both <code>COUNT_DISTINCT_BY(@rows, \"scope\")</code> and <code>COUNT_DISTINCT_BY(@rows, r -&gt; r.scope)</code> can count keys directly without copying the input documents.</li></ul>",
+ "notes_html": "<ul><li>A simple filter can feed the count directly. For example, <code>COUNT_DISTINCT_BY(FILTER(@rows, r -&gt; r.active), \"scope\")</code> needs no array of active rows.</li><li>Both <code>COUNT_DISTINCT_BY(@rows, \"scope\")</code> and <code>COUNT_DISTINCT_BY(@rows, r -&gt; r.scope)</code> can count keys directly without copying the input documents.</li></ul>",
  "examples": [
   {
    "title": "Using COUNT_DISTINCT_BY",

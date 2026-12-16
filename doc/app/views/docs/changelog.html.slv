@@ -20,6 +20,7 @@
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
     <ul class="list-disc pl-6 space-y-2">
+      <li>Simple filters and projections can feed <code>UNIQUE</code>, <code>SORTED_UNIQUE</code>, <code>DISTINCT_BY</code> and <code>COUNT_DISTINCT_BY</code> directly. <code>COUNT</code> and <code>LENGTH</code> can skip copying the selected rows and sorting the result.</li>
       <li><code>INDEX_OF</code>, <code>POSITION</code>, <code>CONTAINS</code> and <code>CONTAINS_ARRAY</code> can reuse a large bound list across rows. Positions still identify the first match. The planner can use <code>IN</code> for filters such as <code>INDEX_OF(@ids, d.scope) &gt;= 0</code>.</li>
       <li><code>NTH</code>, <code>SLICE</code>, <code>TAKE</code> and <code>DROP</code> copy only the requested rows from bound arrays. Simple filters can stop when a page is full. <code>LAST</code> and negative indexes can search from the end.</li>
       <li>Array pipelines can pass matching rows from <code>FILTER</code> and <code>MAP</code> directly to <code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code>, <code>PRODUCT</code> and <code>COUNT_DISTINCT</code>. <code>FIND</code> and <code>FIND_INDEX</code> can stop a simple filter at the first match.</li>

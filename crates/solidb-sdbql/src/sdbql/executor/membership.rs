@@ -69,6 +69,10 @@ impl Positions {
         }
     }
 
+    pub(super) fn reserve_distinct(&mut self, additional: usize) {
+        self.heads.reserve(additional);
+    }
+
     /// For DISTINCT folds only. Index the next position if this key is
     /// new. The caller appends the key to `keys` exactly when this returns
     /// true. Membership indexes must keep *all* positions via `build`.

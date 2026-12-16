@@ -7,6 +7,7 @@ see_also = ["DISTINCT_BY", "COUNT_BY"]
 description = "Counts distinct keys. Pass a field path or a lambda. Missing keys and null belong to the same group."
 
 notes = '''
+- A simple filter can feed the count directly. For example, `COUNT_DISTINCT_BY(FILTER(@rows, r -> r.active), "scope")` needs no array of active rows.
 - Both `COUNT_DISTINCT_BY(@rows, "scope")` and `COUNT_DISTINCT_BY(@rows, r -> r.scope)` can count keys directly without copying the input documents.
 '''
 

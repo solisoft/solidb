@@ -32,6 +32,9 @@ RETURN FIND_INDEX(FILTER(@rows, r -> r.active), r -> r.id == @id)
   Ties for minimum and maximum retain the first representation. `COUNT`
   and `LENGTH` can skip a trailing field projection, since missing fields
   still produce one null per row.
+- [Distinct values](array-distinct.md) can come directly from these steps.
+  For example, `LENGTH(DISTINCT_BY(FILTER(@rows, r -> r.active), "scope"))`
+  counts active scopes without copying the matching documents.
 - A final array lambda can consume streamed rows. Searches and quantifiers
   can stop early. A final `MAP` or `FLAT_MAP` still builds its returned
   array when the caller asks for it.
