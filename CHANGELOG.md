@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.8.3](https://github.com/solisoft/solidb/compare/v3.8.2...v3.8.3) (2026-12-16)
+
 - Simple filters and projections can feed [distinct operations](docs/array-distinct.md) such as `UNIQUE`, `SORTED_UNIQUE`, `DISTINCT_BY` and `COUNT_DISTINCT_BY`. `COUNT` and `LENGTH` can skip copying the selected rows and sorting the result.
 - [Array searches](docs/array-search.md) can reuse a large bound list across rows in `INDEX_OF`, `POSITION`, `CONTAINS` and `CONTAINS_ARRAY`. Positions still identify the first match. The planner can use `IN` for filters such as `INDEX_OF(@ids, d.scope) >= 0`.
 - [Array selection](docs/array-selection.md) copies only the requested rows for `NTH`, `SLICE`, `TAKE` and `DROP` on bound arrays. Simple filters can stop when a page is full. `LAST` and negative indexes can search from the end.
