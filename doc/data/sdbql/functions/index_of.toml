@@ -13,11 +13,11 @@ A handy use is ranking by a hand-written order: `SORT INDEX_OF(["gold", "silver"
 '''
 
 notes = '''
+- `INDEX_OF(@ids, d.scope)` can reuse a lookup across rows and still returns the first matching position. With an array bound to `@ids`, the planner can use `IN` for `INDEX_OF(@ids, d.scope) >= 0` and `NOT IN` for `INDEX_OF(@ids, d.scope) == -1`.
 - `null` for `array` fails with `INDEX_OF: first argument must be an array`, as does a text. For the position of a text inside a text, use [[FIND_FIRST]].
 - Inside a [[filter]] that error does not stop the query: the row is dropped without a word. `FILTER INDEX_OF(doc.tags, "vip") == -1` therefore leaves out the documents whose `tags` is `null`, although they do not have the tag either. Write `INDEX_OF(NOT_NULL(doc.tags, []), "vip")`.
 - `-1` means absent here, but it means the last member for [[NTH]], [[REMOVE_NTH]] and [[REPLACE_NTH]]. Test the result before passing it on.
 - Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Objects and arrays are equal when their contents are, and `null` can be looked for.
-- Only the first occurrence is reported. The array is read from the start, one member at a time.
 - It takes exactly two arguments: `INDEX_OF requires 2 arguments: array, value`.
 '''
 

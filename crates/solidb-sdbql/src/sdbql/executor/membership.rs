@@ -45,7 +45,9 @@ impl Positions {
         // A distinct list usually has no collisions. Allocate the chain
         // only if two positions actually have the same fingerprint.
         let mut links = Vec::new();
-        for (i, v) in rhs.iter().enumerate() {
+        // Each insertion prepends to the chain. Build backwards so a
+        // lookup can stop at the first equal value in source order.
+        for (i, v) in rhs.iter().enumerate().rev() {
             if let Some(previous) = heads.insert(fingerprint(&seed, v), i) {
                 if links.is_empty() {
                     links.resize(rhs.len(), usize::MAX);
@@ -99,14 +101,9 @@ impl Positions {
     }
 
     #[inline]
-    fn contains_str(&self, rhs: &[Value], text: &str) -> bool {
-        self.lookup(rhs, self.seed.hash_one(text), |v| v.as_str() == Some(text))
-    }
-
-    #[inline]
-    pub(super) fn contains(&self, rhs: &[Value], item: &Value) -> bool {
+    fn position(&self, rhs: &[Value], item: &Value) -> Option<usize> {
         if let Value::String(text) = item {
-            return self.contains_str(rhs, text);
+            return self.lookup(rhs, self.seed.hash_one(text), |v| v.as_str() == Some(text));
         }
         self.lookup(rhs, fingerprint(&self.seed, item), |v| {
             values_equal(item, v)
@@ -114,15 +111,30 @@ impl Positions {
     }
 
     #[inline]
-    fn lookup(&self, rhs: &[Value], hash: u64, equal: impl Fn(&Value) -> bool) -> bool {
-        let mut pos = self.heads.get(&hash).copied().unwrap_or(usize::MAX);
+    pub(super) fn contains(&self, rhs: &[Value], item: &Value) -> bool {
+        self.position(rhs, item).is_some()
+    }
+
+    #[inline]
+    fn lookup(&self, rhs: &[Value], hash: u64, equal: impl Fn(&Value) -> bool) -> Option<usize> {
+        let mut pos = *self.heads.get(&hash)?;
         while let Some(candidate) = rhs.get(pos) {
             if equal(candidate) {
-                return true;
+                return Some(pos);
             }
-            pos = self.links.get(pos).copied().unwrap_or(usize::MAX);
+            pos = *self.links.get(pos)?;
         }
-        false
+        None
+    }
+}
+
+pub(super) fn linear_position<'a>(
+    mut items: impl Iterator<Item = &'a Value>,
+    needle: &Value,
+) -> Option<usize> {
+    match needle {
+        Value::String(text) => items.position(|v| v.as_str() == Some(text)),
+        _ => items.position(|v| values_equal(v, needle)),
     }
 }
 
@@ -167,6 +179,22 @@ impl Probes {
         Some(self.positions.get_or_init(|| Positions::build(rhs)))
     }
 
+    pub(super) fn position(&self, rhs: &[Value], item: &Value) -> Option<usize> {
+        if let Some(index) = self.positions.get() {
+            return index.position(rhs, item);
+        }
+        // A rank list may be long even when every lookup hits one of
+        // its first few entries. Only charge longer probes to the build.
+        let (prefix, rest) = rhs.split_at(rhs.len().min(4));
+        if let Some(i) = linear_position(prefix.iter(), item) {
+            return Some(i);
+        }
+        match self.index(rhs) {
+            Some(index) => index.position(rhs, item),
+            None => linear_position(rest.iter(), item).map(|i| prefix.len() + i),
+        }
+    }
+
     #[inline]
     pub(super) fn contains(&self, rhs: &[Value], item: &Value) -> bool {
         match self.index(rhs) {
@@ -188,10 +216,7 @@ impl Probes {
         }
 
         let first = &items[0];
-        let pos = match first {
-            Value::String(s) => rhs.iter().position(|v| v.as_str() == Some(s)),
-            _ => rhs.iter().position(|v| values_equal(first, v)),
-        };
+        let pos = linear_position(rhs.iter(), first);
         let Some(mut pos) = pos else { return false };
         let mut rest = &items[1..];
         while let [Value::String(s), tail @ ..] = rest {
@@ -215,7 +240,9 @@ impl Probes {
                 _ => rhs.iter().any(|v| d.eq_value(v)),
             };
         };
-        index.lookup(rhs, index.datum_hash(d), |v| d.eq_value(v))
+        index
+            .lookup(rhs, index.datum_hash(d), |v| d.eq_value(v))
+            .is_some()
     }
 }
 
@@ -360,7 +387,25 @@ mod tests {
         assert!(Positions::build(&rhs[..1]).links.is_empty());
         let index = Positions::build(&rhs);
         assert!(!index.links.is_empty());
-        // The probe equals only the first candidate in insertion order.
+        // The probe equals only the first candidate in source order.
         assert!(index.contains(&rhs, &json!(9007199254740993_u64)));
+    }
+
+    #[test]
+    fn short_position_probes_do_not_trigger_a_build() {
+        let mut rhs: Vec<_> = (0..64).map(|i| json!(i)).collect();
+        rhs[31] = json!(2.0);
+        let probes = Probes::default();
+        for _ in 0..32 {
+            assert_eq!(probes.position(&rhs, &json!(2)), Some(2));
+        }
+        for _ in 0..4 {
+            assert_eq!(probes.position(&rhs, &json!(63)), Some(63));
+        }
+        assert!(probes.positions.get().is_none());
+        assert!(probes.contains(&rhs, &json!(5)));
+        assert!(probes.positions.get().is_some());
+        assert_eq!(probes.position(&rhs, &json!(2.0)), Some(2));
+        assert_eq!(probes.position(&rhs, &json!(31)), None);
     }
 }

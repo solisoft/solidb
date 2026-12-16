@@ -11,6 +11,10 @@ can build it earlier. The executor can reuse an index across rows for a
 bind parameter, a path into a bind or shared LET value, or a flat array
 literal on the right of a quantified comparison.
 
+[Array searches](array-search.md) can share this lookup with `IN`.
+`INDEX_OF` and the index form of `POSITION` visit candidates in source
+order so that duplicate values return the first matching position.
+
 In `d.scopes ANY IN @policy[d.group]`, each distinct array selected from
 the bound object gets its own lookup. This also applies to array indexing
 such as `@policy.groups[d.number]`. The path must resolve by reference.

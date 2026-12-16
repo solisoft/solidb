@@ -13,12 +13,12 @@ Among its neighbours, [[POSITION]] gives the same `true` or `false` but fails on
 '''
 
 notes = '''
+- `CONTAINS_ARRAY(@ids, d.scope)` can reuse a large bound list across rows. A search such as `CONTAINS_ARRAY(MAP(@rows, r -> r.id), @id)` can stop at the first matching ID.
 - The comparison is on whole members, with their type: `CONTAINS_ARRAY(["ab"], "a")` is `false`, and `2` does not equal `"2"`. `1` equals `1.0`. Objects and arrays are equal when their contents are, and `null` can be looked for.
 - It does not test whether the members of one array are all in another: `CONTAINS_ARRAY([1, 2], [1])` looks for a member that is the array `[1]` and answers `false`. For that, write `[1] ALL IN [1, 2]`, or compare with [[INTERSECTION]].
 - `null` for `array` gives `null`, not `false`. A [[filter]] drops a `null` row, but `NOT CONTAINS_ARRAY(…)` keeps it: `NOT null` is `true`. `FILTER CONTAINS_ARRAY(doc.tags, "vip") == false` drops it again, since `null == false` is `false`.
 - A text, a number or an object as first argument fails with `CONTAINS: first argument must be an array`. The message names `CONTAINS`, whichever name was called.
 - Arguments after the second are ignored: there is no `returnIndex` here.
-- The array is read from the start, one member at a time.
 '''
 
 [[params]]

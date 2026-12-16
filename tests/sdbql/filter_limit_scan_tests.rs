@@ -139,21 +139,26 @@ fn membership_preserves_values_and_position_mode() {
         "d.n IN @keys",
         "POSITION(@keys,d.n,false)",
         "CONTAINS_ARRAY(@keys,d.n)",
+        "CONTAINS(@keys,d.n)",
+        "INDEX_OF(@keys,d.n) >= 0",
+        "POSITION(@keys,d.n,true) != -1",
     ] {
         let q = format!("FOR d IN items FILTER {cond} SORT d.n RETURN d.n");
         assert_eq!(run(&engine, &q, &keys).unwrap(), reference);
         assert!(run(&engine, &q, &json!({"keys":[]})).unwrap().is_empty());
     }
-    assert_eq!(
-        run(
-            &engine,
-            "FOR d IN items FILTER d.n NOT IN @keys RETURN d.n",
-            &keys
-        )
-        .unwrap()
-        .len(),
-        DOCS - reference.len()
-    );
+    for cond in [
+        "d.n NOT IN @keys",
+        "INDEX_OF(@keys,d.n) == -1",
+        "0 > POSITION(@keys,d.n,true)",
+    ] {
+        let q = format!("FOR d IN items FILTER {cond} RETURN d.n");
+        assert_eq!(
+            run(&engine, &q, &keys).unwrap().len(),
+            DOCS - reference.len(),
+            "{q}"
+        );
+    }
     assert_eq!(
         run(
             &engine,

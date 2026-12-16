@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::super::datum::Datum;
-use super::super::membership::{Positions, Probes};
+use super::super::membership::{linear_position, Positions, Probes};
 use super::super::{compare_values, hash_value, to_bool, values_equal, ValueSet};
 use crate::error::{DbError, DbResult};
 use serde_json::Value;
@@ -434,6 +434,20 @@ pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
     })
 }
 
+/// POSITION reads its flag by truthiness. Array CONTAINS always returns
+/// a boolean, even when called with the text overload's third argument.
+pub(in crate::sdbql::executor) fn search_result(
+    name: &str,
+    position: Option<usize>,
+    flag: Option<&Value>,
+) -> Value {
+    if name == "INDEX_OF" || (name == "POSITION" && flag.is_some_and(to_bool)) {
+        Value::from(position.map_or(-1, |i| i as i64))
+    } else {
+        Value::Bool(position.is_some())
+    }
+}
+
 /// Evaluate array functions
 #[allow(clippy::get_first)]
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
@@ -552,40 +566,30 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let range = ArraySlice::new(name, &args[1], args.get(2)).bounds(arr.len());
             Ok(Some(Value::Array(arr[range].to_vec())))
         }
-        "POSITION" => {
-            // AQL: POSITION(anyArray, search, returnIndex?) — a boolean by
-            // default, the index (or -1) when returnIndex is true.
-            if args.len() < 2 || args.len() > 3 {
-                return Err(DbError::ExecutionError(
-                    "POSITION requires 2-3 arguments: array, value, [returnIndex]".to_string(),
-                ));
+        "POSITION" | "INDEX_OF" | "CONTAINS" | "CONTAINS_ARRAY" => {
+            match name {
+                "POSITION" if !(2..=3).contains(&args.len()) => {
+                    return Err(DbError::ExecutionError(
+                        "POSITION requires 2-3 arguments: array, value, [returnIndex]".to_string(),
+                    ));
+                }
+                "INDEX_OF" if args.len() != 2 => {
+                    return Err(DbError::ExecutionError(
+                        "INDEX_OF requires 2 arguments: array, value".to_string(),
+                    ));
+                }
+                "CONTAINS" | "CONTAINS_ARRAY" if args.len() < 2 => {
+                    return Err(DbError::ExecutionError(
+                        "CONTAINS requires 2 arguments: array, value".to_string(),
+                    ));
+                }
+                "CONTAINS" | "CONTAINS_ARRAY" if args[0].is_null() => return Ok(Some(Value::Null)),
+                _ => {}
             }
-            let arr = args[0].as_array().ok_or_else(|| {
-                DbError::ExecutionError("POSITION: first argument must be an array".to_string())
-            })?;
-            let idx = arr.iter().position(|item| values_equal(item, &args[1]));
-            if args.get(2).map(to_bool).unwrap_or(false) {
-                let i = idx.map(|i| i as i64).unwrap_or(-1);
-                Ok(Some(Value::Number(i.into())))
-            } else {
-                Ok(Some(Value::Bool(idx.is_some())))
-            }
-        }
-        "INDEX_OF" => {
-            if args.len() != 2 {
-                return Err(DbError::ExecutionError(
-                    "INDEX_OF requires 2 arguments: array, value".to_string(),
-                ));
-            }
-            let arr = args[0].as_array().ok_or_else(|| {
-                DbError::ExecutionError("INDEX_OF: first argument must be an array".to_string())
-            })?;
-            let i = arr
-                .iter()
-                .position(|item| values_equal(item, &args[1]))
-                .map(|i| i as i64)
-                .unwrap_or(-1);
-            Ok(Some(Value::Number(i.into())))
+            let label = if name == "CONTAINS_ARRAY" { "CONTAINS" } else { name };
+            let arr = array_arg(label, &args[0], "first")?;
+            let pos = linear_position(arr.iter(), &args[1]);
+            Ok(Some(search_result(name, pos, args.get(2))))
         }
         "NTH" => {
             if args.len() < 2 {
@@ -603,22 +607,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                     .cloned()
                     .unwrap_or(Value::Null),
             ))
-        }
-        "CONTAINS" | "CONTAINS_ARRAY" => {
-            if args.len() < 2 {
-                return Err(DbError::ExecutionError(
-                    "CONTAINS requires 2 arguments: array, value".to_string(),
-                ));
-            }
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = args[0].as_array().ok_or_else(|| {
-                DbError::ExecutionError("CONTAINS: first argument must be an array".to_string())
-            })?;
-            Ok(Some(Value::Bool(
-                arr.iter().any(|item| values_equal(item, &args[1])),
-            )))
         }
         // CONTAINS_ANY(haystack, values) / CONTAINS_ALL(haystack, values):
         // whether an array holds one, or each, of the values — or a text

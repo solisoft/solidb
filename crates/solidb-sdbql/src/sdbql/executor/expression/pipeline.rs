@@ -3,10 +3,11 @@
 //! early, so never defer an error or side effect.
 use super::super::{
     builtins::{
-        array::{nth_index, resolve_position, ArraySlice},
+        array::{nth_index, resolve_position, search_result, ArraySlice},
         math::ArrayFold,
     },
     datum::{CmpOp, Datum},
+    membership::linear_position,
 };
 use super::{to_bool, Context, DbResult, Expression, Input, LambdaPlan, QueryExecutor, Value};
 use std::borrow::Cow;
@@ -299,12 +300,15 @@ impl QueryExecutor<'_> {
             (name, args),
             ("FIRST" | "LAST", [])
                 | ("NTH" | "TAKE" | "DROP" | "SKIP" | "SLICE", [_])
-                | ("SLICE", [_, _])
+                | ("SLICE" | "POSITION", [_, _])
+                | ("POSITION" | "INDEX_OF", [_])
+                | ("CONTAINS" | "CONTAINS_ARRAY", [_, ..])
         ) || args.iter().any(|a| matches!(a, Expression::Lambda { .. }))
         {
             return None;
         }
-        let input = match self.resolve_ref(source, ctx) {
+        let resolved = self.resolve_ref(source, ctx);
+        let input = match resolved {
             Some(Value::Array(rows)) => Pipeline {
                 rows: rows.iter(),
                 steps: Vec::new(),
@@ -312,13 +316,33 @@ impl QueryExecutor<'_> {
             Some(_) => return None,
             None => Pipeline::compile(self, source, ctx)?,
         };
-        // Computed bounds may fail. Evaluate them once, in source order,
+        // Computed arguments may fail. Evaluate them once, in source order,
         // even on empty input. Only infallible upstream steps were deferred.
         Some(self.with_borrowed_args(args, ctx, |values| {
             let index = match name {
                 "FIRST" => 0,
                 "LAST" => -1,
                 "NTH" => nth_index(&values[0])?,
+                "INDEX_OF" | "POSITION" | "CONTAINS" | "CONTAINS_ARRAY" => {
+                    let needle = &values[0];
+                    // Only the original array owns reusable positions. An
+                    // offset, filter or projection changes the search space.
+                    let position = if let Some(value @ Value::Array(rows)) = resolved {
+                        match self.shared_probes(source, ctx, value) {
+                            Some(probes) => probes.position(rows, needle),
+                            None => linear_position(rows.iter(), needle),
+                        }
+                    } else if let [Step::Map(field)] = input.steps.as_slice() {
+                        linear_position(input.rows.map(|row| field.read(row)), needle)
+                    } else {
+                        linear_position(input, needle)
+                    };
+                    return Ok(search_result(
+                        name,
+                        position,
+                        values.get(1).map(AsRef::as_ref),
+                    ));
+                }
                 _ => {
                     let slice = ArraySlice::new(name, &values[0], values.get(1).map(AsRef::as_ref));
                     return Ok(input.slice(slice));

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- [Array searches](docs/array-search.md) can reuse a large bound list across rows in `INDEX_OF`, `POSITION`, `CONTAINS` and `CONTAINS_ARRAY`. Positions still identify the first match. The planner can use `IN` for filters such as `INDEX_OF(@ids, d.scope) >= 0`.
 - [Array selection](docs/array-selection.md) copies only the requested rows for `NTH`, `SLICE`, `TAKE` and `DROP` on bound arrays. Simple filters can stop when a page is full. `LAST` and negative indexes can search from the end.
 - [Array pipelines](docs/array-pipelines.md) can pass matching rows from `FILTER` and `MAP` directly to `SUM`, `AVG`, `MIN`, `MAX`, `PRODUCT` and `COUNT_DISTINCT`. `FIND` and `FIND_INDEX` can stop a simple filter at the first match.
 - [Array lambdas](docs/array-lambdas.md) can read bound rows in place, including nested fields. `FIND` and `FIND_INDEX` can stop without copying later rows. `COUNT` and `LENGTH` can skip building the output of `FILTER`, `MAP`, `FILTER_MAP`, `FLAT_MAP`, `TAKE_WHILE` and `DROP_WHILE`.

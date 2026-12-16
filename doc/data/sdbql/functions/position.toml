@@ -13,11 +13,11 @@ For a plain membership test there are two neighbours. [[CONTAINS_ARRAY]] answers
 '''
 
 notes = '''
+- `POSITION(@ids, d.scope, true)` can reuse a lookup across rows. Duplicate values still return the first matching position. After a filter, the position counts only the surviving values.
 - `null` for `array` fails with `POSITION: first argument must be an array`, as does a text. For the position of a text inside a text, use [[FIND_FIRST]]; SQL's `POSITION(sub IN text)` is that function, not this one.
 - Inside a [[filter]] that error does not stop the query: the row is dropped without a word. `FILTER POSITION(doc.tags, "vip") == false` leaves out the documents whose `tags` is `null`. Write `POSITION(NOT_NULL(doc.tags, []), "vip")`, or use `"vip" NOT IN doc.tags`.
 - `returnIndex` is read as a truth value: `true`, a number other than `0` and a text that is not empty all set it; `false`, `0`, `""` and `null` do not.
 - Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"` and `"a"` does not equal `"A"`. Objects and arrays are equal when their contents are, and `null` can be looked for.
-- The array is read from the start, one member at a time.
 - It takes two or three arguments: `POSITION requires 2-3 arguments: array, value, [returnIndex]`.
 '''
 

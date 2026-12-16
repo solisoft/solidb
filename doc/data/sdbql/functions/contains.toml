@@ -13,12 +13,13 @@ Reach for it when the text may be anywhere in the field. For the start or the en
 '''
 
 notes = '''
+- With an array bound to `@ids`, the planner can run `CONTAINS(@ids, d.scope)` as `d.scope IN @ids`. The text form still searches for a substring.
 - `null` for `text` or `search` gives `null`, and so does a `null` array. A [[filter]] drops a `null` row, but `NOT CONTAINS(…)` keeps it: `NOT null` is `true`.
 - A number, a boolean or an object as first argument fails with `CONTAINS: argument 1 must be a string`. With a text first, `search` must be text too. Inside a [[filter]] that error does not stop the query: the row is dropped without a word.
 - An empty `search` is found in every text, at index 0.
 - `returnIndex` counts only as the boolean `true`. `1` or `"yes"` are read as `false`.
 - To ignore case, lower both sides with [[LOWER]]. To ignore accents, pass both through [[UNACCENT]].
-- No index serves `CONTAINS` in a `FILTER`: every document of the collection is read. On a large collection, `LIKE(doc.field, "%term%")` can read a [trigram index](/docs/indexes).
+- A text search with `CONTAINS(doc.field, "term")` scans the field. On a large collection, `LIKE(doc.field, "%term%")` can read a [trigram index](/docs/indexes).
 - For membership in an array, `value IN array` is the usual way to write the test in a `FILTER`. It answers `false`, not `null`, when the array is `null`.
 '''
 

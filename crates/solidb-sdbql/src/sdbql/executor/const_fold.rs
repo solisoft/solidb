@@ -210,7 +210,7 @@ impl<'a> QueryExecutor<'a> {
         &self,
         query: &Query,
     ) -> DbResult<Option<Query>> {
-        if !plan_depends_on_binds(query) {
+        if !plan_depends_on_binds(self, query) {
             return Ok(None);
         }
         let mut copy = query.clone();
@@ -222,7 +222,7 @@ impl<'a> QueryExecutor<'a> {
 /// Whether some part of the plan of `query` (subqueries, CTEs and set
 /// operands included) depends on the values of its bind variables: see
 /// [`QueryExecutor::bound_plan_copy`].
-fn plan_depends_on_binds(query: &Query) -> bool {
+fn plan_depends_on_binds(exec: &QueryExecutor<'_>, query: &Query) -> bool {
     let has_bound_sort = |q: &Query| {
         q.sort_clause
             .as_ref()
@@ -248,11 +248,74 @@ fn plan_depends_on_binds(query: &Query) -> bool {
                 op: BinaryOperator::And | BinaryOperator::Or,
                 right,
             } => is_row_free(left) || is_row_free(right),
-            Expression::FunctionCall { name, .. } => {
+            Expression::FunctionCall { name, args } => {
                 matches!(name.as_str(), "POSITION" | "CONTAINS_ARRAY")
+                    || (name == "CONTAINS" && args.len() == 2 && known_membership(exec, args))
+            }
+            Expression::BinaryOp { left, right, .. } => {
+                [left.as_ref(), right.as_ref()].iter().any(|side| {
+                    matches!(side, Expression::FunctionCall { name, args }
+                        if name == "INDEX_OF" && args.len() == 2 && known_membership(exec, args))
+                })
             }
             _ => false,
         })
+}
+
+/// Only a known array can move behind the needle. In particular,
+/// preserve missing binds, non-array errors and the text form of CONTAINS.
+fn known_membership(exec: &QueryExecutor<'_>, args: &[Expression]) -> bool {
+    let [array, Expression::FieldAccess(..) | Expression::Variable(_), ..] = args else {
+        return false;
+    };
+    match array {
+        Expression::BindVariable(k) => exec.bind_vars.get(k).is_some_and(Value::is_array),
+        Expression::Literal(Value::Array(_)) => true,
+        _ => false,
+    }
+}
+
+fn membership_expr(args: &mut Vec<Expression>, op: BinaryOperator) -> Expression {
+    let mut operands = std::mem::take(args).into_iter();
+    let right = Box::new(operands.next().unwrap());
+    let left = Box::new(operands.next().unwrap());
+    Expression::BinaryOp { left, op, right }
+}
+
+/// A first position is -1 or a nonnegative integer. Only comparisons
+/// separating these two cases are equivalent to IN or NOT IN. In
+/// particular, position > 0 excludes a match at the first element.
+fn position_test(
+    exec: &QueryExecutor<'_>,
+    left: &mut Expression,
+    op: &BinaryOperator,
+    right: &mut Expression,
+) -> Option<Expression> {
+    use BinaryOperator::*;
+    let (name, args, bound, reversed) = match (left, right) {
+        (Expression::FunctionCall { name, args }, Expression::Literal(n)) => (name, args, n, false),
+        (Expression::Literal(n), Expression::FunctionCall { name, args }) => (name, args, n, true),
+        _ => return None,
+    };
+    match (name.as_str(), args.as_slice()) {
+        ("INDEX_OF", [_, _]) => {}
+        ("POSITION", [_, _, Expression::Literal(flag)]) if to_bool(flag) => {}
+        _ => return None,
+    }
+    let test = match (bound.as_f64()?, op, reversed) {
+        (0.0, GreaterThanOrEqual, false)
+        | (0.0, LessThanOrEqual, true)
+        | (-1.0, GreaterThan, false)
+        | (-1.0, LessThan, true)
+        | (-1.0, NotEqual, _) => In,
+        (0.0, LessThan, false)
+        | (0.0, GreaterThan, true)
+        | (-1.0, LessThanOrEqual, false)
+        | (-1.0, GreaterThanOrEqual, true)
+        | (-1.0, Equal, _) => NotIn,
+        _ => return None,
+    };
+    known_membership(exec, args).then(|| membership_expr(args, test))
 }
 
 /// An expression that reads no row variable: a literal, a bind variable, or
@@ -553,6 +616,11 @@ impl Folder<'_, '_> {
             Expression::BinaryOp { left, op, right } => {
                 let cl = self.expr(left);
                 let cr = self.expr(right);
+                if let Some(test) = position_test(exec, left, op, right) {
+                    *e = test;
+                    self.memberships += 1;
+                    return false;
+                }
                 cl && cr && !matches!(op, BinaryOperator::SemanticMatch)
             }
             Expression::UnaryOp { operand, .. } => self.expr(operand),
@@ -587,35 +655,13 @@ impl Folder<'_, '_> {
                 for a in args.iter_mut() {
                     all &= self.expr(a);
                 }
-                // Only a known array can be moved behind the needle: missing
-                // binds, nulls and the index-returning POSITION keep their API.
-                let boolean = matches!(name.as_str(), "POSITION" | "CONTAINS_ARRAY")
+                let boolean = matches!(name.as_str(), "POSITION" | "CONTAINS_ARRAY" | "CONTAINS")
                     && (args.len() == 2
                         || (name == "POSITION"
                             && args.len() == 3
                             && matches!(&args[2], Expression::Literal(Value::Bool(false)))));
-                if !all
-                    && boolean
-                    && match &args[0] {
-                        Expression::BindVariable(k) => {
-                            exec.bind_vars.get(k).is_some_and(Value::is_array)
-                        }
-                        Expression::Literal(Value::Array(_)) => true,
-                        _ => false,
-                    }
-                    && matches!(
-                        args[1],
-                        Expression::FieldAccess(..) | Expression::Variable(_)
-                    )
-                {
-                    let mut operands = std::mem::take(args).into_iter();
-                    let right = Box::new(operands.next().unwrap());
-                    let left = Box::new(operands.next().unwrap());
-                    *e = Expression::BinaryOp {
-                        left,
-                        op: BinaryOperator::In,
-                        right,
-                    };
+                if !all && boolean && known_membership(exec, args) {
+                    *e = membership_expr(args, BinaryOperator::In);
                     self.memberships += 1;
                     return false;
                 }

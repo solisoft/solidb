@@ -514,7 +514,7 @@ impl<'a> QueryExecutor<'a> {
         }
         if memberships > 0 {
             warnings.push(format!(
-                "optimizer: rewrote {memberships} boolean array membership test(s) to IN"
+                "optimizer: rewrote {memberships} boolean array membership test(s) to IN or NOT IN"
             ));
         }
         if folded > 0 {
