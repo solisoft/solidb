@@ -414,6 +414,8 @@ pub async fn handle_transaction_command(
     command: Box<Command>,
 ) -> Response {
     if let Some(remote) = handler.remote_transactions.get(&tx_id).cloned() {
+        // A remote writer does not forward per-execution counters yet.
+        handler.query_reads = None;
         return super::tx_remote::command(handler, remote, tx_id, *command).await;
     }
     let Some(&id) = handler.transactions.get(&tx_id) else {
@@ -581,6 +583,7 @@ async fn stage_query(
     // A sharded collection waits on other nodes: never inline.
     let inline = is_point_statement(&query) && !names_sharded(handler, &database, &query);
     let coordinator = handler.shard_coordinator.clone();
+    let reads = handler.query_reads.clone();
     let run = move || {
         let mut executor =
             crate::sdbql::QueryExecutor::with_database_and_bind_vars(&storage, database, bind_vars)
@@ -594,7 +597,10 @@ async fn stage_query(
         if let Some(coordinator) = coordinator {
             executor = executor.with_shard_coordinator(coordinator);
         }
-        executor.with_transaction(writer).execute(&query)
+        executor
+            .with_transaction(writer)
+            .with_document_reads(reads)
+            .execute(&query)
     };
     let outcome = if inline {
         run()

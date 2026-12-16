@@ -94,6 +94,7 @@ pub struct QueryExecutor<'a> {
     /// that disconnected): the query stops at its next check, as at its
     /// deadline (card #1189).
     pub(super) cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    document_reads: Option<std::sync::Arc<crate::storage::keyspace::DocumentReads>>,
     /// Ceiling on rows held in the intermediate pipeline.
     pub(super) max_intermediate_rows: usize,
     /// Whether a read-only query may reuse work inside itself: a subquery's
@@ -309,6 +310,21 @@ impl ExecCaches {
 }
 
 impl<'a> QueryExecutor<'a> {
+    /// Attach a fresh counter for this statement, shared by its nested reads.
+    pub fn with_document_reads(
+        mut self,
+        reads: Option<std::sync::Arc<crate::storage::keyspace::DocumentReads>>,
+    ) -> Self {
+        self.document_reads = reads;
+        self
+    }
+
+    fn unmeasured_read(&self) {
+        if let Some(reads) = &self.document_reads {
+            reads.unavailable();
+        }
+    }
+
     /// Create a new executor with storage reference
     pub fn new(storage: &'a StorageEngine) -> Self {
         Self {
@@ -321,6 +337,7 @@ impl<'a> QueryExecutor<'a> {
             principal: None,
             deadline: None,
             cancelled: None,
+            document_reads: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -342,6 +359,7 @@ impl<'a> QueryExecutor<'a> {
             principal: None,
             deadline: None,
             cancelled: None,
+            document_reads: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -363,6 +381,7 @@ impl<'a> QueryExecutor<'a> {
             principal: None,
             deadline: None,
             cancelled: None,
+            document_reads: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -388,6 +407,7 @@ impl<'a> QueryExecutor<'a> {
             principal: None,
             deadline: None,
             cancelled: None,
+            document_reads: None,
             max_intermediate_rows: default_max_intermediate_rows(),
             reuse_within_query: true,
             stream_collect: true,
@@ -585,6 +605,7 @@ impl<'a> QueryExecutor<'a> {
         db_name: &str,
         database: &crate::storage::Database,
     ) -> DbResult<crate::storage::ColumnarCollection> {
+        self.unmeasured_read();
         let columnar =
             crate::storage::ColumnarCollection::load(name.to_string(), db_name, database.db_arc())?;
         // A sharded collection is read as the rows of its shards, gathered

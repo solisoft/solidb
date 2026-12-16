@@ -231,6 +231,10 @@ impl<'a> QueryExecutor<'a> {
 
     /// Execute query and return full results with mutation statistics
     pub fn execute_with_stats(&self, query: &Query) -> DbResult<QueryExecutionResult> {
+        // Writes may inspect stored rows through uninstrumented writer handles.
+        if self.document_reads.is_some() && query.has_mutations() {
+            self.unmeasured_read();
+        }
         // Memo tables and the Argon2 budget are per query: an executor reused
         // for a second query must not see the first one's row-policy gates.
         self.reset_query_caches();

@@ -3253,7 +3253,11 @@ impl<'a> QueryExecutor<'a> {
         if tx.operations.is_empty() {
             return None;
         }
-        collection.tx_staged_document(&tx, key)
+        let staged = collection.tx_staged_document(&tx, key);
+        if let (Some(reads), Some(Some(_))) = (&self.document_reads, &staged) {
+            reads.add(1);
+        }
+        staged
     }
 
     /// Whether the executor's transaction has staged a write to `collection`
@@ -3309,6 +3313,9 @@ impl<'a> QueryExecutor<'a> {
         let mut staged = collection.tx_staged_documents(&tx);
         if staged.is_empty() {
             return docs;
+        }
+        if let Some(reads) = &self.document_reads {
+            reads.add(staged.values().flatten().count() as u64);
         }
         let mut out = Vec::with_capacity(docs.len() + staged.len());
         let mut pending = staged

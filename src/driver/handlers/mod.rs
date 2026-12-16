@@ -67,6 +67,9 @@ pub struct DriverHandler {
     /// connection went away while it ran (card #1228): see
     /// [`QuerySlot`].
     pub(crate) query_slot: Arc<parking_lot::Mutex<QuerySlot>>,
+    // A connection processes one frame at a time. Never reuse a previous
+    // frame's counters on the next request, even on an execution error.
+    query_reads: Option<Arc<crate::storage::keyspace::DocumentReads>>,
 }
 
 /// What the read loop and the query handler share: the loop, when the
@@ -233,6 +236,7 @@ impl DriverHandler {
             peer_ip: String::new(),
             active_window: 0,
             query_slot: Arc::default(),
+            query_reads: None,
         }
     }
 
@@ -389,8 +393,11 @@ impl DriverHandler {
                 .and_then(|write| document::prepare_raw(self, write));
             let command: Option<Command> = match raw {
                 Some(_) => None,
-                None => match decode_command(&payload) {
-                    Ok(cmd) => Some(cmd),
+                None => match crate::driver::protocol::codec::decode_request(&payload) {
+                    Ok((cmd, counters)) => {
+                        self.query_reads = counters.then(Arc::default);
+                        Some(cmd)
+                    }
                     Err(e) => {
                         let resp = Response::error(e);
                         if let Err(e) = self.send_response(&mut stream, &resp).await {
@@ -457,6 +464,7 @@ impl DriverHandler {
             };
             // Send response
             let sent = self.send_response(&mut stream, &response).await;
+            self.query_reads = None;
             last_took = Some(began.elapsed());
             if let Err(e) = sent {
                 tracing::warn!("Failed to send response to {}: {}", addr, e);
@@ -476,7 +484,10 @@ impl DriverHandler {
     where
         S: tokio::io::AsyncWrite + Unpin,
     {
-        let data = encode_response(response)?;
+        let data = match &self.query_reads {
+            Some(reads) => crate::driver::protocol::codec::encode_query_counters(response, reads)?,
+            None => encode_response(response)?,
+        };
         stream
             .write_all(&data)
             .await

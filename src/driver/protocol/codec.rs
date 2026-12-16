@@ -44,12 +44,58 @@ pub fn encode_response(resp: &Response) -> Result<Vec<u8>, DriverError> {
             .map_err(|e| DriverError::ProtocolError(format!("Serialization failed: {}", e)))?;
     }
 
+    finish_frame(buf)
+}
+
+fn finish_frame(mut buf: Vec<u8>) -> Result<Vec<u8>, DriverError> {
     let payload_len = buf.len() - 4;
     if payload_len > MAX_MESSAGE_SIZE {
         return Err(DriverError::MessageTooLarge);
     }
     buf[..4].copy_from_slice(&(payload_len as u32).to_be_bytes());
     Ok(buf)
+}
+
+/// Wrap the original rows in the normal response map plus counters.
+/// Rows already encoded by a raw projection stay encoded.
+pub(crate) fn encode_query_counters(
+    resp: &Response,
+    reads: &crate::storage::keyspace::DocumentReads,
+) -> Result<Vec<u8>, DriverError> {
+    let (rows, raw, count, hit) = match resp {
+        Response::Ok {
+            data: Some(serde_json::Value::Array(rows)),
+            ..
+        } => (rows.as_slice(), None, rows.len(), false),
+        Response::Rows { data } => (data.0.as_slice(), None, data.0.len(), true),
+        Response::RawRows { data } => {
+            let Ok(n) = rmp::decode::read_array_len(&mut data.0.as_slice()) else {
+                return encode_response(resp);
+            };
+            (&[][..], Some(data.0.as_slice()), n as usize, false)
+        }
+        _ => return encode_response(resp),
+    };
+    let stats = crate::server::handlers::query::QueryCounters::new(
+        if hit { Some(0) } else { reads.total() },
+        count,
+        hit,
+        None,
+    );
+    let mut buf = Vec::with_capacity(raw.map_or(256, |b| b.len() + 128));
+    buf.extend_from_slice(&[0; 4]);
+    // Constant map keys and status use the same MessagePack fixstr encoding
+    // as encode_response. Write each value directly into the final buffer.
+    buf.extend_from_slice(b"\x83\xa6status\xa2ok\xa5stats");
+    let error = |e| DriverError::ProtocolError(format!("Serialization failed: {e}"));
+    rmp_serde::encode::write_named(&mut buf, &stats).map_err(error)?;
+    buf.extend_from_slice(b"\xa4data");
+    if let Some(raw) = raw {
+        buf.extend_from_slice(raw);
+    } else {
+        rmp_serde::encode::write_named(&mut buf, rows).map_err(error)?;
+    }
+    finish_frame(buf)
 }
 
 pub fn encode_message<T: Serialize>(msg: &T) -> Result<Vec<u8>, DriverError> {
@@ -87,6 +133,37 @@ pub fn decode_command(data: &[u8]) -> Result<Command, DriverError> {
         return Ok(command);
     }
     decode_message(data)
+}
+
+/// An optional envelope field leaves the public Command enum unchanged.
+/// Read ordinary query fields and the optional profile in one pass, even
+/// for large bind arrays. Only an explicit profile needs to check the flag.
+pub(crate) fn decode_request(data: &[u8]) -> Result<(Command, bool), DriverError> {
+    if matches!(direct::leading_tag(data), Some(b"query") | None) {
+        if let Some((command, profile)) = direct::frame::parse_query(data) {
+            return Ok((
+                command,
+                profile && crate::server::query_metrics::counters_enabled(),
+            ));
+        }
+    }
+    let command = decode_command(data)?;
+    let query = match &command {
+        Command::Query { .. } => true,
+        Command::TransactionCommand { command, .. } => matches!(**command, Command::Query { .. }),
+        _ => false,
+    };
+    #[derive(Deserialize)]
+    struct Options<'a> {
+        #[serde(borrow)]
+        profile: Option<&'a str>,
+    }
+    // A query and a transaction envelope both have three required fields.
+    let counters = query
+        && crate::server::query_metrics::counters_enabled()
+        && rmp::decode::read_map_len(&mut &data[..]).is_ok_and(|n| n > 3)
+        && rmp_serde::from_slice::<Options<'_>>(data).is_ok_and(|o| o.profile == Some("counters"));
+    Ok((command, counters))
 }
 
 /// A document write whose documents are kept as the client's MessagePack,
@@ -173,7 +250,7 @@ mod direct {
 
     /// The tag, when `data` is a MessagePack map whose first key is `cmd`
     /// with a string value.
-    fn leading_tag(data: &[u8]) -> Option<&[u8]> {
+    pub(super) fn leading_tag(data: &[u8]) -> Option<&[u8]> {
         let mut rd = data;
         rmp::decode::read_map_len(&mut rd).ok()?;
         let key = read_str(&mut rd)?;
@@ -566,17 +643,18 @@ mod direct {
         /// The command of one step, from its own bytes.
         fn step_command(data: &[u8]) -> Option<Command> {
             match super::leading_tag(data)? {
-                b"query" => parse_query(data),
+                b"query" => parse_query(data).map(|(command, _)| command),
                 tag @ (b"insert" | b"update" | b"delete") => parse(data, tag),
                 _ => None,
             }
         }
 
-        fn parse_query(data: &[u8]) -> Option<Command> {
+        pub(crate) fn parse_query(data: &[u8]) -> Option<(Command, bool)> {
             let mut rd = data;
             let fields = map_len(&mut rd)?;
             let (mut cmd, mut database, mut sdbql) = (None, None, None);
             let (mut bind_vars, mut cache) = (None, None);
+            let mut profile = None;
             for _ in 0..fields {
                 match name(&mut rd)? {
                     "cmd" => once(&mut cmd, name(&mut rd))?,
@@ -601,16 +679,22 @@ mod direct {
                         once(&mut bind_vars, vars)?
                     }
                     "cache" => once(&mut cache, boolean(&mut rd))?,
+                    "profile" => once(&mut profile, name(&mut rd))?,
                     _ => return None,
                 }
             }
-            cmd?;
-            Some(Command::Query {
-                database: database?,
-                sdbql: sdbql?,
-                bind_vars: bind_vars.flatten(),
-                cache: cache.unwrap_or(true),
-            })
+            if cmd? != "query" {
+                return None;
+            }
+            Some((
+                Command::Query {
+                    database: database?,
+                    sdbql: sdbql?,
+                    bind_vars: bind_vars.flatten(),
+                    cache: cache.unwrap_or(true),
+                },
+                profile == Some("counters"),
+            ))
         }
 
         /// The bytes of the value at the front of `rd`, not decoded.
@@ -716,6 +800,54 @@ mod decode_command_tests {
 
     fn debug(r: &Result<Command, DriverError>) -> String {
         format!("{r:?}")
+    }
+
+    #[test]
+    fn query_profile_is_only_an_envelope_option() {
+        for profile in [false, true] {
+            let mut query = json!({
+                "cmd": "query", "database": "shop", "sdbql": "RETURN @rows",
+                "bind_vars": {"rows": [null, 4.5, {"profile": "counters"}]}, "cache": false
+            });
+            if profile {
+                query["profile"] = json!("counters");
+            }
+            let bytes = rmp_serde::to_vec_named(&query).unwrap();
+            let (command, observed) = direct::frame::parse_query(&bytes).unwrap();
+            assert_eq!(observed, profile);
+            assert_eq!(debug(&Ok(command)), debug(&decode_command(&bytes)));
+        }
+    }
+
+    #[test]
+    fn counters_wrap_raw_rows_once_and_cache_hits_report_no_reads() {
+        let rows = vec![json!({"key": "private literal"}); 16];
+        let raw = rmp_serde::to_vec_named(&rows).unwrap();
+        let reads = crate::storage::keyspace::DocumentReads::default();
+        reads.add(40);
+        for (resp, hit) in [
+            (Response::raw_rows(raw.clone()), false),
+            (
+                Response::ok_shared_rows(std::sync::Arc::new(rows.clone())),
+                true,
+            ),
+        ] {
+            let bytes = encode_query_counters(&resp, &reads).unwrap();
+            assert_eq!(
+                u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize,
+                bytes.len() - 4
+            );
+            assert!(bytes.ends_with(&raw));
+            let v: serde_json::Value = decode_message(&bytes[4..]).unwrap();
+            assert_eq!(v["data"], json!(rows));
+            assert_eq!(
+                v["stats"],
+                json!({
+                    "version": 1, "cache_hit": hit, "documents_returned": 16,
+                    "documents_scanned": if hit {0} else {40}
+                })
+            );
+        }
     }
 
     /// The direct decoder answers what the derived one does.

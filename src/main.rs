@@ -322,6 +322,11 @@ struct Args {
     #[arg(long)]
     no_lua: bool,
 
+    /// Allow per-query counters when a client requests profile="counters".
+    /// Does not change access to the Prometheus /metrics endpoint.
+    #[arg(long)]
+    metrics: bool,
+
     /// PEM certificate chain for native HTTPS termination. Requires --tls-key.
     /// Without these, serve plain HTTP and terminate TLS at a reverse proxy.
     #[arg(long)]
@@ -510,6 +515,9 @@ fn main() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
 
     let args = Args::parse();
+    if args.metrics {
+        solidb::server::query_metrics::enable_query_counters();
+    }
 
     if args.no_lua {
         // create_router and ScriptEngine read SOLIDB_NO_LUA.

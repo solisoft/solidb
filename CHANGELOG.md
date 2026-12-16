@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Start the server with `solidb --metrics` to allow [per-query counters](docs/query-counters.md) on HTTP and native requests that specify `profile: "counters"`. The Rust client can also report the exact response frame size on older servers.
+
 ## [3.8.4](https://github.com/solisoft/solidb/compare/v3.8.3...v3.8.4) (2026-12-16)
 
 - [`SUM_BY_KEY(key, amount)`](docs/collect-performance.md) computes several distributions in a single `COLLECT AGGREGATE` without retaining the input rows.

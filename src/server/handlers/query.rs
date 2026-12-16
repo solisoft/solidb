@@ -1,5 +1,6 @@
 use super::documents::get_transaction_id;
 use super::system::AppState;
+use crate::storage::keyspace::DocumentReads;
 use crate::{
     error::DbError,
     sdbql::query_cache,
@@ -68,6 +69,8 @@ pub async fn kill_query(
 #[derive(Debug, Deserialize)]
 pub struct ExecuteQueryRequest {
     pub query: String,
+    #[serde(default, deserialize_with = "requested_profile")]
+    pub profile: Option<QueryProfile>,
     #[serde(default, alias = "bindVars")]
     pub bind_vars: std::collections::HashMap<String, Value>,
     #[serde(default = "default_batch_size", alias = "batchSize")]
@@ -124,8 +127,50 @@ impl Serialize for QueryRows {
     }
 }
 
+/// Reserved for explicitly requested, statement-local measurements.
+#[derive(Debug, Copy, Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueryProfile {
+    Counters,
+}
+
+pub(crate) fn requested_profile<'de, D: serde::Deserializer<'de>>(
+    de: D,
+) -> Result<Option<QueryProfile>, D::Error> {
+    if crate::server::query_metrics::counters_enabled() {
+        Option::<QueryProfile>::deserialize(de)
+    } else {
+        serde::de::IgnoredAny::deserialize(de).map(|_| None)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct QueryCounters {
+    pub version: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub documents_scanned: Option<u64>,
+    pub documents_returned: u64,
+    pub cache_hit: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub execution_time_ms: Option<f64>,
+}
+
+impl QueryCounters {
+    pub(crate) fn new(scanned: Option<u64>, returned: usize, hit: bool, ms: Option<f64>) -> Self {
+        Self {
+            version: 1,
+            documents_scanned: scanned,
+            documents_returned: returned as u64,
+            cache_hit: hit,
+            execution_time_ms: ms,
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct ExecuteQueryResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stats: Option<QueryCounters>,
     pub result: QueryRows,
     pub count: usize,
     pub has_more: bool,
@@ -554,51 +599,47 @@ pub async fn execute_query(
     // Auth is enforced by `auth_middleware` on the route layer (routes.rs).
     // The authz middleware only required Read for this endpoint (queries are
     // reads by default); if the parsed query mutates, upgrade to Write here.
-    {
-        let prepared = crate::sdbql::get_prepared_statement_cache().parse_if_needed(&req.query)?;
-        if prepared.query.has_mutations() {
-            crate::server::authz_middleware::enforce(
-                &claims,
-                &state,
-                crate::server::authorization::PermissionAction::Write,
-                Some(&db_name),
-            )
-            .await?;
-        }
+    let prepared = crate::sdbql::get_prepared_statement_cache().parse_if_needed(&req.query)?;
+    // Authorization, observation and caching must use the same deep check,
+    // including writes nested inside set operations and CTEs.
+    let mutates = prepared.mutates();
+    if mutates {
+        crate::server::authz_middleware::enforce(
+            &claims,
+            &state,
+            crate::server::authorization::PermissionAction::Write,
+            Some(&db_name),
+        )
+        .await?;
     }
 
     let batch_size = req.batch_size.min(MAX_BATCH_SIZE);
     if let Some(tx_id) = get_transaction_id(&headers)? {
         use crate::server::transaction_handlers::{
-            execute_transactional_sdbql, ExecuteSdbqlTransactionalRequest,
+            transaction_query, ExecuteSdbqlTransactionalRequest,
         };
-        let kind = if crate::sdbql::get_prepared_statement_cache()
-            .parse_if_needed(&req.query)?
-            .query
-            .has_mutations()
-        {
+        let kind = if mutates {
             QueryKind::Write
         } else {
             QueryKind::Read
         };
         let observed = Observation::start(kind);
-        let Json(mut response) = execute_transactional_sdbql(
-            State(state.clone()),
-            Path((db_name.clone(), tx_id.to_string())),
-            axum::Extension(claims),
-            Json(ExecuteSdbqlTransactionalRequest {
+        let response = transaction_query(
+            state.clone(),
+            db_name.clone(),
+            tx_id.to_string(),
+            claims,
+            ExecuteSdbqlTransactionalRequest {
                 query: req.query,
                 bind_vars: req.bind_vars,
-            }),
+                profile: req.profile,
+            },
         )
         .await?;
         // Preserve the cursor's staging acknowledgement for mutations.
-        let rows = if response.get("mutationCount").is_some() {
-            vec![
-                serde_json::json!({"mutationCount": response["mutationCount"], "message": response["message"]}),
-            ]
-        } else {
-            serde_json::from_value::<Vec<Value>>(response["result"].take())?
+        let rows = match response.acknowledgement {
+            Some(ack) => vec![Value::Object(ack)],
+            None => response.results,
         };
         let count = rows.len();
         let (id, rows, has_more) = state
@@ -607,6 +648,10 @@ pub async fn execute_query(
         return Ok(ApiResponse::new(
             ExecuteQueryResponse {
                 count,
+                stats: response.stats.map(|mut stats| {
+                    stats.documents_returned = count as u64;
+                    stats
+                }),
                 result: rows.into(),
                 has_more,
                 id,
@@ -620,16 +665,7 @@ pub async fn execute_query(
         ));
     }
 
-    // Non-transactional execution (existing logic)
-    // Use prepared statement cache to avoid re-parsing frequently executed queries
-    let prepared = crate::sdbql::get_prepared_statement_cache().parse_if_needed(&req.query)?;
     let query = prepared.query.as_ref();
-
-    // Check if query is cacheable (read-only with no mutations). This has to be
-    // the deep check: caching a query whose mutation hides in a set-operation
-    // operand or a CTE body would serve the cached rows on the next identical
-    // request and never run the mutation at all.
-    let is_read_only = !query.has_mutations();
 
     // Try to get cached result for read-only queries (unless cache is disabled).
     // The key covers the database and the caller (audit H1: row policies and
@@ -638,7 +674,7 @@ pub async fn execute_query(
     // The generation is snapshotted first so a write landing mid-query
     // prevents the stale rows from being stored.
     let cache_generation = query_cache::current_generation();
-    let cache_key = if is_read_only && req.cache {
+    let cache_key = if !mutates && req.cache {
         query_cache::cache_key_for(
             &state.storage,
             &db_name,
@@ -672,6 +708,9 @@ pub async fn execute_query(
             };
             return Ok(ApiResponse::new(
                 ExecuteQueryResponse {
+                    stats: req
+                        .profile
+                        .map(|_| QueryCounters::new(Some(0), count, true, Some(0.0))),
                     count,
                     result,
                     has_more,
@@ -698,6 +737,9 @@ pub async fn execute_query(
                 Ok(_name) => {
                     return Ok(ApiResponse::new(
                         ExecuteQueryResponse {
+                            stats: req
+                                .profile
+                                .map(|_| QueryCounters::new(None, 0, false, None)),
                             result: Vec::new().into(),
                             count: 0,
                             has_more: false,
@@ -731,7 +773,7 @@ pub async fn execute_query(
 
     // Only use spawn_blocking for potentially long-running queries
     // (mutations or range iterations). Simple reads run directly.
-    let mutates = query.has_mutations();
+    let reads = req.profile.map(|_| Arc::new(DocumentReads::default()));
     let principal = principal_for_writes(&state, &claims, &db_name, mutates).await;
     let (mut query_result, execution_time_ms, advised_seek) = if is_long_running_query(query)
         && !is_small_local_scan(query, &state.storage, &db_name)
@@ -771,6 +813,7 @@ pub async fn execute_query(
         let cancel = (!mutates).then(|| running.flag());
 
         // Apply timeout to prevent DoS from long-running queries
+        let worker_reads = reads.clone();
         let mut task = tokio::task::spawn_blocking(move || {
             let mut executor = if bind_vars.is_empty() {
                 QueryExecutor::with_database(&storage, db_name)
@@ -778,6 +821,7 @@ pub async fn execute_query(
                 QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
             }
             .with_principal(principal)
+            .with_document_reads(worker_reads)
             .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
             if let Some(flag) = cancel {
                 executor = executor.with_cancel(flag);
@@ -841,6 +885,7 @@ pub async fn execute_query(
             QueryExecutor::with_database_and_bind_vars(&state.storage, db_name, req.bind_vars)
         }
         .with_principal(principal)
+        .with_document_reads(reads.clone())
         .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
 
         // Add replication service for mutation logging
@@ -944,6 +989,9 @@ pub async fn execute_query(
 
     Ok(ApiResponse::new(
         ExecuteQueryResponse {
+            stats: reads.map(|r| {
+                QueryCounters::new(r.total(), total_count, false, Some(execution_time_ms))
+            }),
             result: result_batch,
             count: total_count,
             has_more,
@@ -1119,6 +1167,7 @@ pub async fn get_next_batch(
         let count = batch.len();
         Ok(ApiResponse::new(
             ExecuteQueryResponse {
+                stats: None,
                 result: batch.into(),
                 count,
                 has_more,

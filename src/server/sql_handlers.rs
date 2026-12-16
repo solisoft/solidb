@@ -192,6 +192,7 @@ pub async fn execute_sql_handler(
             Json(ExecuteSdbqlTransactionalRequest {
                 query: sdbql.clone(),
                 bind_vars,
+                profile: None,
             }),
         )
         .await

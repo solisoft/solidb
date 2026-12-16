@@ -21,8 +21,20 @@
 //! rendering.
 
 use crate::observability::per_thread::{PerThread, Registration, Slot};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+
+// Set at startup. The flag is never consulted inside an executor or scan.
+static QUERY_COUNTERS: AtomicBool = AtomicBool::new(false);
+
+/// Permit individual clients to request statement counters on this server.
+pub fn enable_query_counters() {
+    QUERY_COUNTERS.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn counters_enabled() -> bool {
+    QUERY_COUNTERS.load(Ordering::Relaxed)
+}
 
 /// Queries at or above this are slow. The HTTP slow-query log uses the same
 /// constant, so the counter and the collection agree on the threshold.

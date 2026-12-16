@@ -146,6 +146,7 @@ pub async fn handle_query(
             )
         }
         .with_principal(principal.clone())
+        .with_document_reads(handler.query_reads.clone())
         .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
         let observed = Observation::start(QueryKind::of(mutates));
         if try_raw {
@@ -198,6 +199,7 @@ pub async fn handle_query(
             QueryExecutor::with_database_and_bind_vars(&storage, database, bind_vars)
         }
         .with_principal(principal)
+        .with_document_reads(handler.query_reads.clone())
         .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
         if let Some(ref log) = replication {
             executor = executor.with_replication(log);
@@ -228,6 +230,7 @@ pub async fn handle_query(
     );
     handler.query_slot.lock().hold(running.flag());
     let cancel = (!mutates).then(|| running.flag());
+    let reads = handler.query_reads.clone();
     let mut task = tokio::task::spawn_blocking(move || {
         let mut executor = if bind_vars.is_empty() {
             QueryExecutor::with_database(&storage, database)
@@ -235,6 +238,7 @@ pub async fn handle_query(
             QueryExecutor::with_database_and_bind_vars(&storage, database, bind_vars)
         }
         .with_principal(principal)
+        .with_document_reads(reads)
         .with_timeout(std::time::Duration::from_secs(QUERY_TIMEOUT_SECS));
         if let Some(flag) = cancel {
             executor = executor.with_cancel(flag);

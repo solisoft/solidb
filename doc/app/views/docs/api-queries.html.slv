@@ -59,11 +59,18 @@
                          <td class="p-3">Maximum documents per batch. Defaults to 1,000 and caps at 10,000. Zero returns HTTP 400.</td>
                          <td class="p-3">No</td>
                        </tr>
+                       <tr>
+                         <td class="p-3 text-fuchsia-400 font-mono">profile</td>
+                         <td class="p-3 font-mono">string</td>
+                         <td class="p-3">Use <code>"counters"</code> to request statement totals on a server started with <code>--metrics</code>.</td>
+                         <td class="p-3">No</td>
+                       </tr>
                      </tbody>
                    </table>
                  </div>
                </div>
 
+                <p id="query-counters" class="scroll-mt-24"><strong>Query counters (unreleased).</strong> Start the server with <code>solidb --metrics</code> and send <code>"profile": "counters"</code> on the cursor or transaction query. Only the first batch carries <code>stats</code>. In version 1, <code>documents_scanned</code> counts local document visits before filtering and aggregation. A result cache hit reports zero visits and <code>cache_hit: true</code>. <code>documents_returned</code> covers all pages. Treat a missing field as unknown. Scan counts are omitted for writes, distributed reads and reads subject to a row policy. The flag leaves Prometheus access unchanged.</p>
                 <p id="independent-cursor-pages" class="scroll-mt-24"><strong>Independent cursor pages.</strong> Two identical reads can share cached results. Each response still has its own continuation ID when more rows remain. Use the ID from the same response to fetch the next page.</p>
                 <div class="bg-gray-950/50 p-3 rounded border border-white/5 font-mono text-xs text-gray-300">
                 {"query": "FOR d IN users RETURN d", "batchSize": 50}

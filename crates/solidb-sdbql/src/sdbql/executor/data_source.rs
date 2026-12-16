@@ -28,16 +28,26 @@ impl<'a> QueryExecutor<'a> {
     /// A collection the query reads. In a transaction that tracks its reads
     /// the handle records them (`keyspace::ReadTracker`).
     pub(super) fn get_collection(&self, name: &str) -> DbResult<crate::storage::Collection> {
-        let collection = self.get_collection_untracked(name)?;
-        match self.tx_writer.as_ref().and_then(|tw| tw.reads.as_ref()) {
-            Some(reads) => Ok(reads.track(&collection)),
-            None => Ok(collection),
+        let mut collection = self.get_collection_untracked(name)?;
+        if let Some(reads) = self.tx_writer.as_ref().and_then(|tw| tw.reads.as_ref()) {
+            collection = reads.track(&collection);
         }
+        if let Some(reads) = &self.document_reads {
+            // Check before even a failed point lookup. Otherwise a
+            // hidden key and an absent key could be distinguished.
+            if self.row_policy_gate_for(&collection, name).is_some() {
+                reads.unavailable();
+            } else {
+                collection.set_document_reads(reads.clone());
+            }
+        }
+        Ok(collection)
     }
 
     /// A read the transaction's read tracking cannot see (`what`) is refused
     /// at the levels that promise it is checked, rather than left unchecked.
     pub(super) fn refuse_untracked_read(&self, what: &str) -> DbResult<()> {
+        self.unmeasured_read();
         match self.tx_writer.as_ref().and_then(|tw| tw.reads.as_ref()) {
             Some(_) => Err(DbError::OperationNotSupported(format!(
                 "reading {} is not supported in a transaction at repeatable_read or \
@@ -58,6 +68,7 @@ impl<'a> QueryExecutor<'a> {
         database: &crate::storage::Database,
         name: &str,
     ) -> DbResult<()> {
+        self.unmeasured_read();
         let Some(reads) = self.tx_writer.as_ref().and_then(|tw| tw.reads.as_ref()) else {
             return Ok(());
         };
@@ -562,6 +573,8 @@ impl<'a> QueryExecutor<'a> {
         if let Some(ts_expr) = &for_clause.system_time {
             let ts_val = self.evaluate_expr_with_context(ts_expr, ctx)?;
             let micros = super::evaluate::as_of_micros(&ts_val)?;
+            // Version history is stored under docv:, outside current rows.
+            self.unmeasured_read();
             let mut docs = collection.scan_as_of(micros)?;
             if !filtered {
                 if let Some(n) = limit {
@@ -1119,6 +1132,7 @@ impl<'a> QueryExecutor<'a> {
         collection_name: &str,
         micros: u64,
     ) -> DbResult<Vec<Value>> {
+        self.unmeasured_read();
         let collection = self.get_collection(collection_name)?;
         let sharded = collection
             .get_shard_config()
@@ -1181,6 +1195,7 @@ impl<'a> QueryExecutor<'a> {
         key: &str,
         micros: u64,
     ) -> DbResult<Option<Value>> {
+        self.unmeasured_read();
         let collection = self.get_collection(collection_name)?;
         let Some(coordinator) = self.sharded_via(&collection) else {
             return collection.get_as_of(key, micros);
@@ -1201,6 +1216,7 @@ impl<'a> QueryExecutor<'a> {
     /// `DOC_HISTORY` on any collection (card #1002): a sharded one merges
     /// what every shard holds of the key, newest first.
     pub(super) fn doc_history_any(&self, collection_name: &str, key: &str) -> DbResult<Vec<Value>> {
+        self.unmeasured_read();
         let collection = self.get_collection(collection_name)?;
         let Some(coordinator) = self.sharded_via(&collection) else {
             return Ok(collection.doc_history(key));

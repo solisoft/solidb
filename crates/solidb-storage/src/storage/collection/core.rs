@@ -778,6 +778,11 @@ impl Collection {
         self.ks.state().bump_write_generation();
     }
 
+    /// Attach a statement's counters to this handle alone.
+    pub fn set_document_reads(&mut self, reads: Arc<crate::storage::keyspace::DocumentReads>) {
+        self.ks.reads = Some(reads);
+    }
+
     /// This collection, its reads recorded on `tracker` (a transaction at
     /// `repeatable_read` or `serializable`; see `keyspace::ReadTracker`).
     pub fn tracked(&self, tracker: Arc<crate::storage::keyspace::ReadTracker>) -> Self {

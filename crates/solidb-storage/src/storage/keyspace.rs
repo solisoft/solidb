@@ -577,6 +577,41 @@ pub fn prune_states() {
     STATES.retain(|_, w| w.strong_count() > 0);
 }
 
+/// One statement's local document visits. Only handles lent to that
+/// statement share this counter, including those used by scan workers.
+/// Neither the catalog nor a transaction retains it between statements.
+#[derive(Debug, Default)]
+pub struct DocumentReads {
+    visits: AtomicU64,
+    unknown: AtomicBool,
+}
+
+impl DocumentReads {
+    pub fn total(&self) -> Option<u64> {
+        (!self.unknown.load(Ordering::Relaxed)).then(|| self.visits.load(Ordering::Relaxed))
+    }
+
+    pub fn unavailable(&self) {
+        self.unknown.store(true, Ordering::Relaxed);
+    }
+
+    pub fn add(&self, n: u64) {
+        if n != 0 && self.visits.fetch_add(n, Ordering::Relaxed) > u64::MAX - n {
+            self.unavailable();
+        }
+    }
+
+    fn is_document(key: &[u8]) -> bool {
+        key.starts_with(DOC_KEY_PREFIX) && !key.starts_with(LEGACY_TTL_KEY_PREFIX)
+    }
+
+    fn point(&self, key: &[u8], found: bool) {
+        if found && Self::is_document(key) {
+            self.add(1);
+        }
+    }
+}
+
 /// Where one collection's keys live. Owned by `Collection`; cheap to clone.
 #[derive(Clone, Debug)]
 pub struct Keyspace {
@@ -586,6 +621,7 @@ pub struct Keyspace {
     state: Arc<KsState>,
     /// Set on the handle a tracking transaction reads through.
     tracker: Option<Arc<ReadTracker>>,
+    pub(crate) reads: Option<Arc<DocumentReads>>,
 }
 
 impl Keyspace {
@@ -599,6 +635,7 @@ impl Keyspace {
             prefix: KsPrefix::LEGACY,
             id,
             tracker: None,
+            reads: None,
         }
     }
 
@@ -611,6 +648,7 @@ impl Keyspace {
             prefix: KsPrefix::shared(ks),
             id,
             tracker: None,
+            reads: None,
         }
     }
 
@@ -666,6 +704,7 @@ impl Keyspace {
             cf,
             prefix: self.prefix,
             tracker: self.tracker.as_deref(),
+            reads: self.reads.as_ref(),
         })
     }
 
@@ -709,6 +748,7 @@ pub struct KsCf<'a> {
     /// Borrowed, so that a handle stays a plain value: one is made for
     /// every read and write.
     pub tracker: Option<&'a ReadTracker>,
+    reads: Option<&'a Arc<DocumentReads>>,
 }
 
 impl KsCf<'_> {
@@ -724,6 +764,11 @@ impl KsCf<'_> {
     ) -> Result<Vec<Option<bytes::Bytes>>, KvError> {
         let physical: Vec<_> = keys.iter().map(|k| self.key(k.as_ref())).collect();
         let found = snapshot.multi_get_cf(&self.cf, &physical);
+        if let (Some(reads), Ok(rows)) = (self.reads, &found) {
+            for (key, row) in keys.iter().zip(rows) {
+                reads.point(key.as_ref(), row.is_some());
+            }
+        }
         if let Some(tracker) = self.tracker {
             match &found {
                 Ok(values) => {
@@ -747,6 +792,7 @@ impl KsCf<'_> {
 pub struct KsIter<'a> {
     inner: KvIter<'a>,
     prefix: KsPrefix,
+    reads: Option<Arc<DocumentReads>>,
 }
 
 impl Iterator for KsIter<'_> {
@@ -755,9 +801,15 @@ impl Iterator for KsIter<'_> {
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let prefix = self.prefix;
-        self.inner
-            .next()
-            .map(|r| r.map(|(k, v)| (prefix.strip(k), v)))
+        self.inner.next().map(|r| {
+            r.map(|(k, v)| {
+                let key = prefix.strip(k);
+                if let Some(reads) = &self.reads {
+                    reads.point(&key, true);
+                }
+                (key, v)
+            })
+        })
     }
 }
 
@@ -881,6 +933,9 @@ impl KsDbExt for Kv {
         } else {
             self.get_cf(&cf.cf, cf.key(key))
         };
+        if let Some(reads) = cf.reads {
+            reads.point(key, matches!(found, Ok(Some(_))));
+        }
         if let Some(tracker) = &cf.tracker {
             match &found {
                 Ok(value) => tracker.note_get(key, value.as_deref()),
@@ -901,6 +956,9 @@ impl KsDbExt for Kv {
         } else {
             self.get_pinned_cf(&cf.cf, cf.key(key))
         };
+        if let Some(reads) = cf.reads {
+            reads.point(key, matches!(found, Ok(Some(_))));
+        }
         if let Some(tracker) = &cf.tracker {
             match &found {
                 Ok(value) => tracker.note_get(key, value.as_deref()),
@@ -936,6 +994,12 @@ impl KsDbExt for Kv {
     ) -> Vec<Result<Option<Vec<u8>>, KvError>> {
         let physical: Vec<Vec<u8>> = keys.into_iter().map(|k| cf.key(k.as_ref())).collect();
         let found = self.multi_get_cf(physical.iter().map(|k| (&cf.cf, k)));
+        if let Some(reads) = cf.reads {
+            let strip = cf.prefix.as_bytes().len();
+            for (key, value) in physical.iter().zip(&found) {
+                reads.point(&key[strip..], matches!(value, Ok(Some(_))));
+            }
+        }
         if let Some(tracker) = &cf.tracker {
             let strip = cf.prefix.as_bytes().len();
             for (key, value) in physical.iter().zip(&found) {
@@ -959,6 +1023,11 @@ impl KsDbExt for Kv {
             let physical: Vec<Vec<u8>> = keys.iter().map(|k| cf.key(k.as_ref())).collect();
             self.multi_get_pinned_cf(&cf.cf, &physical)
         };
+        if let Some(reads) = cf.reads {
+            for (key, value) in keys.iter().zip(&found) {
+                reads.point(key.as_ref(), matches!(value, Ok(Some(_))));
+            }
+        }
         if let Some(tracker) = &cf.tracker {
             for (key, value) in keys.iter().zip(&found) {
                 match value {
@@ -1025,6 +1094,7 @@ impl KsDbExt for Kv {
         KsIter {
             inner,
             prefix: cf.prefix,
+            reads: cf.reads.cloned(),
         }
     }
 
@@ -1051,6 +1121,7 @@ impl KsDbExt for Kv {
         KsIter {
             inner,
             prefix: cf.prefix,
+            reads: cf.reads.cloned(),
         }
     }
 
@@ -1080,7 +1151,19 @@ impl KsDbExt for Kv {
         opts.set_readahead_size(readahead);
         let start = cf.key(lower);
         let strip = cf.prefix.as_bytes().len();
-        self.for_each_cf_opt(&cf.cf, opts, &start, snapshot, |k, v| f(&k[strip..], v))
+        let Some(reads) = cf.reads else {
+            return self.for_each_cf_opt(&cf.cf, opts, &start, snapshot, |k, v| f(&k[strip..], v));
+        };
+        // Count before filtering. Merge once per range instead of contending
+        // on a shared atomic for every row of a parallel aggregation.
+        let mut visited = 0;
+        let result = self.for_each_cf_opt(&cf.cf, opts, &start, snapshot, |k, v| {
+            let key = &k[strip..];
+            visited += u64::from(DocumentReads::is_document(key));
+            f(key, v)
+        });
+        reads.add(visited);
+        result
     }
 
     fn split_points_ks(

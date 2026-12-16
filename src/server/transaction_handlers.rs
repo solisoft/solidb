@@ -432,6 +432,11 @@ pub async fn delete_document_tx(
 #[derive(Debug, Deserialize)]
 pub struct ExecuteSdbqlTransactionalRequest {
     pub query: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::server::handlers::query::requested_profile"
+    )]
+    pub profile: Option<crate::server::handlers::query::QueryProfile>,
     /// `bindVars`, as `/cursor` takes it, or `bind_vars`. Only `bind_vars`
     /// was read: `bindVars` was dropped without a word, and a missing bind
     /// variable evaluates to null, so a filtered UPDATE updated nothing.
@@ -445,13 +450,38 @@ pub async fn execute_transactional_sdbql(
     axum::Extension(claims): axum::Extension<crate::server::auth::Claims>,
     Json(req): Json<ExecuteSdbqlTransactionalRequest>,
 ) -> Result<Json<Value>, DbError> {
-    use crate::sdbql::{parse, QueryExecutor};
+    let rows = transaction_query(state, db_name, tx_id_str, claims, req).await?;
+    let mut response = rows.acknowledgement.unwrap_or_default();
+    response.insert("result".into(), Value::Array(rows.results));
+    if let Some(stats) = rows.stats {
+        response.insert("stats".into(), serde_json::to_value(stats)?);
+    }
+    Ok(Json(Value::Object(response)))
+}
 
-    let query = parse(&req.query)?;
+/// Keep rows and totals typed until the caller chooses the transaction
+/// response or the first cursor page. Neither path re-encodes the results.
+pub(crate) struct TransactionRows {
+    pub results: Vec<Value>,
+    pub acknowledgement: Option<serde_json::Map<String, Value>>,
+    pub stats: Option<super::handlers::query::QueryCounters>,
+}
+
+pub(crate) async fn transaction_query(
+    state: AppState,
+    db_name: String,
+    tx_id_str: String,
+    claims: crate::server::auth::Claims,
+    req: ExecuteSdbqlTransactionalRequest,
+) -> Result<TransactionRows, DbError> {
+    use crate::sdbql::{get_prepared_statement_cache, QueryExecutor};
+    let prepared = get_prepared_statement_cache().parse_if_needed(&req.query)?;
+    let mutates = prepared.mutates();
+    let query = prepared.query.clone();
 
     // The authz middleware only required Read for the /query suffix; upgrade
     // to Write when the transactional query mutates.
-    if query.has_mutations() {
+    if mutates {
         crate::server::authz_middleware::enforce(
             &claims,
             &state,
@@ -478,7 +508,6 @@ pub async fn execute_transactional_sdbql(
     // and land at commit. Collections are resolved through the executor's
     // write getter under the caller's principal, so the database scoping
     // (SEC-179) and the three protection tiers (SEC-180) apply as for /cursor.
-    let mutates = query.has_mutations();
     let principal =
         crate::server::handlers::query::principal_for_writes(&state, &claims, &db_name, mutates)
             .await;
@@ -494,10 +523,14 @@ pub async fn execute_transactional_sdbql(
     let writer = crate::sdbql::executor::TxWriter::new(tx_arc, &tx_manager);
     let storage = state.storage.clone();
     let coordinator = state.shard_coordinator.clone();
-    let bind_vars = req.bind_vars.clone();
+    let bind_vars = req.bind_vars;
     // On the blocking pool, as for /cursor: gathering a sharded collection
     // waits on the other nodes.
-    let outcome = tokio::task::spawn_blocking(move || {
+    let reads = req
+        .profile
+        .map(|_| std::sync::Arc::new(crate::storage::keyspace::DocumentReads::default()));
+    let worker_reads = reads.clone();
+    let (outcome, ms) = tokio::task::spawn_blocking(move || {
         let mut executor = QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
             .with_principal(principal)
             .with_timeout(std::time::Duration::from_secs(30));
@@ -512,18 +545,35 @@ pub async fn execute_transactional_sdbql(
         // A query that only reads is attached too: it reads the
         // transaction's own writes by key, and at `repeatable_read` and
         // `serializable` what it reads is recorded for the commit to check.
-        executor.with_transaction(writer).execute_with_stats(&query)
+        let start = worker_reads.as_ref().map(|_| std::time::Instant::now());
+        executor
+            .with_transaction(writer)
+            .with_document_reads(worker_reads)
+            .execute_with_stats(&query)
+            .map(|out| (out, start.map(|t| t.elapsed().as_secs_f64() * 1000.)))
     })
     .await
     .map_err(|e| DbError::InternalError(format!("Query task failed: {}", e)))??;
 
-    if !mutates {
-        return Ok(Json(serde_json::json!({"result": outcome.results})));
-    }
-    let staged = outcome.mutations.total();
-    Ok(Json(serde_json::json!({
-        "result": outcome.results,
-        "mutationCount": staged,
-        "message": format!("{} operation(s) staged in transaction. Commit to apply changes.", staged)
-    })))
+    let stats = reads.map(|r| {
+        super::handlers::query::QueryCounters::new(r.total(), outcome.results.len(), false, ms)
+    });
+    let acknowledgement = mutates.then(|| {
+        let mut response = serde_json::Map::new();
+        let staged = outcome.mutations.total();
+        response.insert("mutationCount".into(), Value::from(staged));
+        response.insert(
+            "message".into(),
+            Value::from(format!(
+                "{} operation(s) staged in transaction. Commit to apply changes.",
+                staged
+            )),
+        );
+        response
+    });
+    Ok(TransactionRows {
+        results: outcome.results,
+        acknowledgement,
+        stats,
+    })
 }
