@@ -393,6 +393,15 @@ impl<'a> QueryExecutor<'a> {
                 if let Some(v) = self.resolve_ref(expr, ctx) {
                     return Ok(v.clone());
                 }
+                if let Some(input) = pipeline::Pipeline::compile(self, base, ctx) {
+                    let key = self.evaluate_expr_with_context(key, ctx)?;
+                    let value = match &key {
+                        Value::Number(n) => array_index(n)?.and_then(|i| input.at(i)),
+                        Value::String(_) | Value::Null => None,
+                        other => return Err(invalid_key(other)),
+                    };
+                    return Ok(value.cloned().unwrap_or(Value::Null));
+                }
                 let base_owned;
                 let base_value = match self.resolve_ref(base, ctx) {
                     Some(v) => v,
@@ -700,6 +709,9 @@ impl<'a> QueryExecutor<'a> {
 
             Expression::Pipeline { left, right } => {
                 if let Expression::FunctionCall { name, args } = right.as_ref() {
+                    if let Some(result) = self.select_array(name, left, args, ctx) {
+                        return result;
+                    }
                     if args.is_empty() && matches!(name.as_str(), "COUNT" | "LENGTH") {
                         if let Some(result) = self.borrowed_lambda_length(left, ctx) {
                             return result;
@@ -1204,10 +1216,12 @@ impl<'a> QueryExecutor<'a> {
 /// A parameter or a static path rooted at it. Keep the original field
 /// boundaries so `x["a.b"]` still checks a literal dotted key before
 /// trying nested fields, while `x.a.b` always looks up two fields.
+#[derive(Clone)]
 pub(super) enum Input<'a> {
     Item,
     Field(&'a str),
     Path(Vec<&'a str>),
+    DottedPath(Vec<&'a str>),
 }
 
 impl<'a> Input<'a> {
@@ -1217,7 +1231,10 @@ impl<'a> Input<'a> {
         while let Expression::FieldAccess(base, field)
         | Expression::OptionalFieldAccess(base, field) = expr
         {
-            if path.is_empty() && matches!(base.as_ref(), Expression::Variable(v) if v == param) {
+            if path.is_empty()
+                && matches!(base.as_ref(), Expression::Variable(v) if v == param)
+                && !field.contains('.')
+            {
                 return Some(Self::Field(field));
             }
             path.push(field.as_str());
@@ -1230,7 +1247,13 @@ impl<'a> Input<'a> {
             return Some(Self::Item);
         }
         path.reverse();
-        Some(Self::Path(path))
+        // Inspect the static names once. Plain keys need only an object
+        // lookup per row. Dotted keys retain get_field_ref's fallback.
+        Some(if path.iter().any(|field| field.contains('.')) {
+            Self::DottedPath(path)
+        } else {
+            Self::Path(path)
+        })
     }
 
     pub(super) fn from_lambda(selector: &'a Expression) -> Option<Self> {
@@ -1243,11 +1266,16 @@ impl<'a> Input<'a> {
         Self::compile(param, body)
     }
 
+    #[inline]
     pub(super) fn read<'v>(&self, item: &'v Value) -> &'v Value {
         match self {
             Self::Item => item,
-            Self::Field(field) => get_field_ref(item, field).unwrap_or(&Value::Null),
+            Self::Field(field) => item.get(*field).unwrap_or(&Value::Null),
             Self::Path(fields) => fields
+                .iter()
+                .try_fold(item, |v, field| v.get(*field))
+                .unwrap_or(&Value::Null),
+            Self::DottedPath(fields) => fields
                 .iter()
                 .try_fold(item, |v, field| get_field_ref(v, field))
                 .unwrap_or(&Value::Null),
@@ -1441,7 +1469,9 @@ fn element_of<'v>(base: &'v Value, key: &Value) -> DbResult<Option<&'v Value>> {
             _ => None,
         }),
         Value::Number(n) => match base {
-            Value::Array(arr) => Ok(array_position(n, arr.len())?.and_then(|i| arr.get(i))),
+            Value::Array(arr) => Ok(array_index(n)?
+                .and_then(|i| super::builtins::array::resolve_position(i, arr.len()))
+                .and_then(|i| arr.get(i))),
             Value::Object(o) => Ok(match n.as_i64() {
                 Some(i) => o.get(&i.to_string()),
                 None => o.get(&n.to_string()),
@@ -1449,16 +1479,19 @@ fn element_of<'v>(base: &'v Value, key: &Value) -> DbResult<Option<&'v Value>> {
             _ => Ok(None),
         },
         Value::Null => Ok(None),
-        other => Err(DbError::ExecutionError(format!(
-            "Dynamic field access requires a string or number, got: {:?}",
-            other
-        ))),
+        other => Err(invalid_key(other)),
     }
 }
 
-/// Position of array index `n` in an array of `len`, or `None` when out of
-/// range. Fractional indexes truncate.
-fn array_position(n: &serde_json::Number, len: usize) -> DbResult<Option<usize>> {
+fn invalid_key(key: &Value) -> DbError {
+    DbError::ExecutionError(format!(
+        "Dynamic field access requires a string or number, got: {key:?}"
+    ))
+}
+
+/// Signed array index. Fractional indexes truncate. An unsigned integer
+/// above i64::MAX is beyond the end of every array.
+fn array_index(n: &serde_json::Number) -> DbResult<Option<i64>> {
     let i: i64 = match n.as_i64() {
         Some(i) => i,
         None if n.as_u64().is_some() => return Ok(None), // beyond any array
@@ -1473,14 +1506,7 @@ fn array_position(n: &serde_json::Number, len: usize) -> DbResult<Option<usize>>
             f.trunc() as i64
         }
     };
-    if i < 0 {
-        Ok((len as i64)
-            .checked_add(i)
-            .filter(|j| *j >= 0)
-            .map(|j| j as usize))
-    } else {
-        Ok(usize::try_from(i).ok())
-    }
+    Ok(Some(i))
 }
 
 /// Errors that say the query is wrong, whatever the row: the messages of an

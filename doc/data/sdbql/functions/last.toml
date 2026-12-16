@@ -14,6 +14,7 @@ As an aggregate, `COLLECT … AGGREGATE x = LAST(expr)` keeps the value of `expr
 '''
 
 notes = '''
+- `LAST(FILTER(@rows, r -> r.open))` can read the bound array backwards and stop at the first open row it encounters. A preceding `TAKE_WHILE` still runs in forward order.
 - `LAST(array)` and `array[-1]` give the same member. The bracket syntax is described in [[values]].
 - A text, a number or an object fails with `LAST: argument must be an array`. For the last character of a text, use [[RIGHT]].
 - `null` comes back in three cases: `array` is `null`, it is empty, or its last member is `null`. [[LENGTH]] tells them apart.

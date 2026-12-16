@@ -9,7 +9,7 @@ see_also = ["TAKE", "SLICE", "SHIFT", "POP", "REMOVE_NTH"]
 description = '''
 Returns a new array with everything in `array` after its first `n` members. When `n` is zero or negative the whole array comes back; when `n` is the length of the array or more, the result is `[]`.
 
-`DROP(array, n)` is the short form of `SLICE(array, n)`, and the counterpart of [[TAKE]], which returns the members `DROP` leaves out. The two together cut a page out of an array: `TAKE(DROP(array, offset), size)`.
+For nonnegative whole numbers, `DROP(array, n)` and `SLICE(array, n)` return the same members. Combine `DROP` with [[TAKE]] to read a page using `TAKE(DROP(array, offset), size)`.
 
 Unlike [[SLICE]], `DROP` accepts `null` in place of the array and returns `null`. To drop from the end instead, use [[SLICE]] with a negative length: `SLICE(array, 0, -n)`. To drop one member, [[SHIFT]] removes the first and [[POP]] the last.
 
@@ -17,6 +17,7 @@ Unlike [[SLICE]], `DROP` accepts `null` in place of the array and returns `null`
 '''
 
 notes = '''
+- `TAKE(DROP(@rows, @offset), @size)` can copy just the requested page. After a simple filter, the offset counts matching rows.
 - `null` for `array` gives `null`. A text or any other value fails with `DROP: first argument must be an array`; the message names `SKIP` when the function was called by that name.
 - `n` must be a whole number. Anything else is read as `0` without an error, so `DROP(a, 1.5)`, `DROP(a, "2")` and `DROP(a, null)` all return the whole array. A computed whole number is fine: `DROP(a, (@page - 1) * @size)` works although the arithmetic gives a float.
 - It takes exactly two arguments: `DROP requires 2 arguments: array, n`.

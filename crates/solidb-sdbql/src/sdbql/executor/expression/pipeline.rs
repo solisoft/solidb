@@ -1,13 +1,17 @@
 //! Stream simple array operations into the next consumer. Only infallible
-//! reads and comparisons qualify. A downstream FIND may stop before the
-//! previous step would have finished, so never defer an error or side effect.
+//! reads, comparisons and slices qualify. A downstream search can stop
+//! early, so never defer an error or side effect.
 use super::super::{
-    builtins::math::ArrayFold,
+    builtins::{
+        array::{nth_index, resolve_position, ArraySlice},
+        math::ArrayFold,
+    },
     datum::{CmpOp, Datum},
 };
-use super::{to_bool, Context, Expression, Input, LambdaPlan, QueryExecutor, Value};
+use super::{to_bool, Context, DbResult, Expression, Input, LambdaPlan, QueryExecutor, Value};
 use std::borrow::Cow;
 
+#[derive(Clone)]
 enum Predicate<'a> {
     Truthy(Input<'a>),
     Compare(Input<'a>, CmpOp, &'a Value),
@@ -42,16 +46,19 @@ impl<'a> Predicate<'a> {
     }
 }
 
+#[derive(Clone)]
 enum Step<'a> {
     Map(Input<'a>),
     Filter(Predicate<'a>),
     TakeWhile(Predicate<'a>),
     DropWhile(Predicate<'a>),
+    Slice(ArraySlice),
     Pass,
 }
 
 /// Steps are collected from the outside in, then applied in source order.
 /// Only the current row and one small plan per step are needed.
+#[derive(Clone)]
 pub(super) struct Pipeline<'a> {
     rows: std::slice::Iter<'a, Value>,
     steps: Vec<Step<'a>>,
@@ -64,6 +71,7 @@ impl<'a> Pipeline<'a> {
         ctx: &'a Context,
     ) -> Option<Self> {
         let mut steps = Vec::new();
+        let mut has_slice = false;
         loop {
             let (name, source, args) = match expr {
                 Expression::FunctionCall { name, args } => {
@@ -74,10 +82,6 @@ impl<'a> Pipeline<'a> {
                     let Expression::FunctionCall { name, args } = right.as_ref() else {
                         return None;
                     };
-                    // A pipeline currently accepts one lambda at this point.
-                    if args.len() != 1 {
-                        return None;
-                    }
                     (name.as_str(), left.as_ref(), args.as_slice())
                 }
                 _ => break,
@@ -86,9 +90,21 @@ impl<'a> Pipeline<'a> {
             match (name, args) {
                 ("MAP", [selector]) => steps.push(Step::Map(Input::from_lambda(selector)?)),
                 ("FILTER", [test]) => steps.push(Step::Filter(predicate(test)?)),
-                ("FILTER_MAP", [test, selector]) => {
+                // Only direct calls currently accept both lambdas here.
+                ("FILTER_MAP", [test, selector])
+                    if matches!(expr, Expression::FunctionCall { .. }) =>
+                {
                     steps.push(Step::Map(Input::from_lambda(selector)?));
                     steps.push(Step::Filter(predicate(test)?));
+                }
+                ("SLICE" | "TAKE" | "DROP" | "SKIP", [arg]) | ("SLICE", [arg, _]) => {
+                    let start = exec.resolve_ref(arg, ctx)?;
+                    let length = match args.get(1) {
+                        Some(n) => Some(exec.resolve_ref(n, ctx)?),
+                        None => None,
+                    };
+                    steps.push(Step::Slice(ArraySlice::new(name, start, length)));
+                    has_slice = true;
                 }
                 ("TAKE_WHILE", [test]) => steps.push(Step::TakeWhile(predicate(test)?)),
                 ("DROP_WHILE", [test]) => steps.push(Step::DropWhile(predicate(test)?)),
@@ -99,9 +115,41 @@ impl<'a> Pipeline<'a> {
         if steps.is_empty() {
             return None;
         }
-        let rows = exec.resolve_ref(expr, ctx)?.as_array()?.iter();
+        let mut rows = exec.resolve_ref(expr, ctx)?.as_array()?.as_slice();
         steps.reverse();
-        Some(Self { rows, steps })
+        if has_slice {
+            // Before the first filter, offsets select a contiguous part
+            // of the input even across projections. Trim it in place.
+            let mut preserves_length = true;
+            let mut needs_filtered_length = false;
+            steps.retain(|step| match step {
+                Step::Map(_) => true,
+                Step::Slice(slice) if preserves_length => {
+                    rows = &rows[slice.bounds(rows.len())];
+                    false
+                }
+                Step::Slice(slice) => {
+                    // Relative bounds need the length of the filtered
+                    // input. Leave nested ones to ordinary evaluation.
+                    needs_filtered_length |= slice.relative();
+                    if slice.length == Some(0) {
+                        rows = &[];
+                    }
+                    true
+                }
+                _ => {
+                    preserves_length = false;
+                    true
+                }
+            });
+            if needs_filtered_length {
+                return None;
+            }
+        }
+        Some(Self {
+            rows: rows.iter(),
+            steps,
+        })
     }
 }
 
@@ -117,6 +165,15 @@ impl<'a> Iterator for Pipeline<'a> {
         match self.steps.as_slice() {
             [] => self.rows.len(),
             [Step::Filter(test)] => self.rows.filter(|row| test.test(row)).count(),
+            // Count the common two-step forms without dispatching a
+            // stateful iterator for every input row.
+            [Step::Map(input), Step::Filter(test)] => {
+                self.rows.filter(|row| test.test(input.read(row))).count()
+            }
+            [Step::Filter(first), Step::Filter(second)] => self
+                .rows
+                .filter(|row| first.test(row) && second.test(row))
+                .count(),
             [Step::TakeWhile(test)] => self.rows.take_while(|row| test.test(row)).count(),
             [Step::DropWhile(test)] => {
                 let n = self.rows.len();
@@ -128,7 +185,69 @@ impl<'a> Iterator for Pipeline<'a> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        'rows: for mut value in self.rows.by_ref() {
+        if let [Step::Filter(test)] = self.steps.as_slice() {
+            return self.rows.find(|row| test.test(row));
+        }
+        self.advance(false)
+    }
+}
+
+impl<'a> Pipeline<'a> {
+    /// Evaluate only the row needed by a positional read. Stateless
+    /// filters can search from either end. Prefix operations are ordered.
+    pub(super) fn at(mut self, index: i64) -> Option<&'a Value> {
+        let pos = resolve_position(index, self.rows.len())?;
+        if pos >= self.rows.len() {
+            return None;
+        }
+        if self.steps.iter().all(|s| matches!(s, Step::Map(_))) {
+            self.rows = self.rows.as_slice()[pos..].iter();
+            return self.next();
+        }
+        if index >= 0 {
+            return self.nth(pos);
+        }
+        if self
+            .steps
+            .iter()
+            .all(|s| matches!(s, Step::Map(_) | Step::Filter(_)))
+        {
+            let from_end = self.rows.len() - pos - 1;
+            return std::iter::from_fn(|| self.advance(true)).nth(from_end);
+        }
+        if index == -1 {
+            return self.last();
+        }
+        let pos = resolve_position(index, self.clone().count())?;
+        self.nth(pos)
+    }
+
+    fn slice(mut self, slice: ArraySlice) -> Value {
+        if self.steps.is_empty() {
+            return Value::Array(self.rows.as_slice()[slice.bounds(self.rows.len())].to_vec());
+        }
+        if self.steps.iter().all(|s| matches!(s, Step::Map(_))) {
+            self.rows = self.rows.as_slice()[slice.bounds(self.rows.len())].iter();
+            return Value::Array(self.cloned().collect());
+        }
+        // A non-negative page only needs an upper bound. Never size a
+        // buffer from an unchecked user-supplied offset or length.
+        let len = if slice.relative() {
+            self.clone().count()
+        } else {
+            self.rows.len()
+        };
+        let range = slice.bounds(len);
+        Value::Array(self.skip(range.start).take(range.len()).cloned().collect())
+    }
+
+    #[inline]
+    fn advance(&mut self, reverse: bool) -> Option<&'a Value> {
+        'rows: while let Some(mut value) = if reverse {
+            self.rows.next_back()
+        } else {
+            self.rows.next()
+        } {
             for step in &mut self.steps {
                 match step {
                     Step::Map(input) => value = input.read(value),
@@ -136,6 +255,22 @@ impl<'a> Iterator for Pipeline<'a> {
                     Step::TakeWhile(test) if !test.test(value) => {
                         self.rows = [].iter();
                         return None;
+                    }
+                    Step::Slice(slice) => {
+                        if slice.start > 0 {
+                            slice.start -= 1;
+                            continue 'rows;
+                        }
+                        if let Some(left) = &mut slice.length {
+                            *left -= 1;
+                            if *left == 0 {
+                                // This row must still reach the later steps,
+                                // even if they end up rejecting it.
+                                self.rows = [].iter();
+                            }
+                        } else {
+                            *step = Step::Pass;
+                        }
                     }
                     Step::DropWhile(test) => {
                         if test.test(value) {
@@ -153,6 +288,46 @@ impl<'a> Iterator for Pipeline<'a> {
 }
 
 impl QueryExecutor<'_> {
+    pub(in crate::sdbql::executor) fn select_array(
+        &self,
+        name: &str,
+        source: &Expression,
+        args: &[Expression],
+        ctx: &Context,
+    ) -> Option<DbResult<Value>> {
+        if !matches!(
+            (name, args),
+            ("FIRST" | "LAST", [])
+                | ("NTH" | "TAKE" | "DROP" | "SKIP" | "SLICE", [_])
+                | ("SLICE", [_, _])
+        ) || args.iter().any(|a| matches!(a, Expression::Lambda { .. }))
+        {
+            return None;
+        }
+        let input = match self.resolve_ref(source, ctx) {
+            Some(Value::Array(rows)) => Pipeline {
+                rows: rows.iter(),
+                steps: Vec::new(),
+            },
+            Some(_) => return None,
+            None => Pipeline::compile(self, source, ctx)?,
+        };
+        // Computed bounds may fail. Evaluate them once, in source order,
+        // even on empty input. Only infallible upstream steps were deferred.
+        Some(self.with_borrowed_args(args, ctx, |values| {
+            let index = match name {
+                "FIRST" => 0,
+                "LAST" => -1,
+                "NTH" => nth_index(&values[0])?,
+                _ => {
+                    let slice = ArraySlice::new(name, &values[0], values.get(1).map(AsRef::as_ref));
+                    return Ok(input.slice(slice));
+                }
+            };
+            Ok(input.at(index).cloned().unwrap_or(Value::Null))
+        }))
+    }
+
     pub(in crate::sdbql::executor) fn pipeline_fold(
         &self,
         name: &str,

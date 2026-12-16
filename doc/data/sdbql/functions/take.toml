@@ -8,12 +8,13 @@ see_also = ["DROP", "SLICE", "FIRST", "TOP_K", "CHUNK"]
 description = '''
 Returns a new array with the first `n` members of `array`, in order. When the array has fewer than `n` members, all of them come back; when `n` is zero or negative, the result is `[]`.
 
-`TAKE(array, n)` is the short form of `SLICE(array, 0, n)`, and the counterpart of [[DROP]], which returns what `TAKE` leaves behind. The two together cut a page out of an array: `TAKE(DROP(array, offset), size)`.
+For nonnegative whole numbers, `TAKE(array, n)` and `SLICE(array, 0, n)` return the same members. Combine `TAKE` with [[DROP]] to read a page using `TAKE(DROP(array, offset), size)`.
 
 Unlike [[SLICE]], `TAKE` accepts `null` in place of the array and returns `null`, and it does not count from the end: for the last `n` members, use `SLICE(array, -n)`.
 '''
 
 notes = '''
+- `TAKE(FILTER(@rows, r -> r.open), 10)` can stop after the tenth open row. A predicate that can raise an error still runs over the entire input.
 - `null` for `array` gives `null`. A text or any other value fails with `TAKE: first argument must be an array`; for the first characters of a text, use [[LEFT]].
 - `n` must be a whole number. Anything else is read as `0` without an error, so `TAKE(a, 1.5)`, `TAKE(a, "2")` and `TAKE(a, null)` all return `[]`. A computed whole number is fine: `TAKE(a, 4 / 2)` takes two.
 - It takes exactly two arguments: `TAKE requires 2 arguments: array, n`.

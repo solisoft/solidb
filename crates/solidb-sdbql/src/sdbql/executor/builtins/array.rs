@@ -70,9 +70,64 @@ fn array_arg<'v>(name: &str, v: &'v Value, which: &str) -> DbResult<&'v Vec<Valu
     })
 }
 
+/// SLICE counts negative bounds from the end. TAKE and DROP instead
+/// treat negative counts as zero. Keep the conversions identical for
+/// materialized arrays, borrowed inputs and streamed selections.
+#[derive(Clone, Copy)]
+pub(in crate::sdbql::executor) struct ArraySlice {
+    pub start: i64,
+    pub length: Option<i64>,
+}
+
+impl ArraySlice {
+    pub fn new(name: &str, arg: &Value, length: Option<&Value>) -> Self {
+        let n = as_int(arg).unwrap_or(0);
+        match name {
+            "TAKE" => Self {
+                start: 0,
+                length: Some(n.max(0)),
+            },
+            "DROP" | "SKIP" => Self {
+                start: n.max(0),
+                length: None,
+            },
+            "SLICE" => Self {
+                start: n,
+                length: length.and_then(as_int),
+            },
+            _ => unreachable!("expected an array slice function"),
+        }
+    }
+
+    pub fn relative(self) -> bool {
+        self.start < 0 || self.length.is_some_and(|n| n < 0)
+    }
+
+    pub fn bounds(self, len: usize) -> std::ops::Range<usize> {
+        let len = len as i64;
+        let start = if self.start < 0 {
+            (len + self.start).max(0)
+        } else {
+            self.start.min(len)
+        };
+        let end = match self.length {
+            Some(n) if n < 0 => (len + n).max(start),
+            Some(n) => start.saturating_add(n).min(len),
+            None => len,
+        };
+        start as usize..end as usize
+    }
+}
+
+pub(in crate::sdbql::executor) fn nth_index(v: &Value) -> DbResult<i64> {
+    as_int(v)
+        .or_else(|| v.as_f64().filter(|f| f.is_finite()).map(|f| f as i64))
+        .ok_or_else(|| DbError::ExecutionError("NTH: index must be a number".to_string()))
+}
+
 /// Resolve a possibly negative position against `len`. `None` when it falls
 /// before the start.
-fn resolve_position(pos: i64, len: usize) -> Option<usize> {
+pub(in crate::sdbql::executor) fn resolve_position(pos: i64, len: usize) -> Option<usize> {
     if pos < 0 {
         let p = len as i64 + pos;
         (p >= 0).then_some(p as usize)
@@ -494,27 +549,8 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let arr = args[0].as_array().ok_or_else(|| {
                 DbError::ExecutionError("SLICE: first argument must be an array".to_string())
             })?;
-            let len = arr.len() as i64;
-            let start = as_int(&args[1]).unwrap_or(0);
-            // Past the end is an empty slice, not a panic.
-            let start = if start < 0 {
-                (len + start).max(0)
-            } else {
-                start.min(len)
-            };
-            let end = match args.get(2) {
-                None | Some(Value::Null) => len,
-                Some(v) => match as_int(v) {
-                    // AQL: a negative length excludes that many elements
-                    // from the end.
-                    Some(l) if l < 0 => len.saturating_add(l),
-                    Some(l) => start.saturating_add(l).min(len),
-                    None => len,
-                },
-            };
-            let end = end.clamp(start, len);
-            let result: Vec<Value> = arr[start as usize..end as usize].to_vec();
-            Ok(Some(Value::Array(result)))
+            let range = ArraySlice::new(name, &args[1], args.get(2)).bounds(arr.len());
+            Ok(Some(Value::Array(arr[range].to_vec())))
         }
         "POSITION" => {
             // AQL: POSITION(anyArray, search, returnIndex?) — a boolean by
@@ -560,11 +596,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let arr = args[0].as_array().ok_or_else(|| {
                 DbError::ExecutionError("NTH: first argument must be an array".to_string())
             })?;
-            let raw = as_int(&args[1])
-                .or_else(|| args[1].as_f64().filter(|f| f.is_finite()).map(|f| f as i64))
-                .ok_or_else(|| {
-                    DbError::ExecutionError("NTH: index must be a number".to_string())
-                })?;
+            let raw = nth_index(&args[1])?;
             Ok(Some(
                 resolve_position(raw, arr.len())
                     .and_then(|i| arr.get(i))
@@ -596,26 +628,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         "TAKE_WHILE" | "DROP_WHILE" | "FIND_INDEX" => Err(DbError::ExecutionError(format!(
             "{name} takes an array and a lambda: {name}(array, x -> condition)"
         ))),
-        "TAKE" => {
-            if args.len() != 2 {
-                return Err(DbError::ExecutionError(
-                    "TAKE requires 2 arguments: array, n".to_string(),
-                ));
-            }
-            if args[0].is_null() {
-                return Ok(Some(Value::Null));
-            }
-            let arr = args[0].as_array().ok_or_else(|| {
-                DbError::ExecutionError("TAKE: first argument must be an array".to_string())
-            })?;
-            let n = as_int(&args[1]).unwrap_or(0);
-            if n <= 0 {
-                return Ok(Some(Value::Array(vec![])));
-            }
-            let n = usize::try_from(n).unwrap_or(usize::MAX);
-            Ok(Some(Value::Array(arr.iter().take(n).cloned().collect())))
-        }
-        "DROP" | "SKIP" => {
+        "TAKE" | "DROP" | "SKIP" => {
             if args.len() != 2 {
                 return Err(DbError::ExecutionError(format!(
                     "{} requires 2 arguments: array, n",
@@ -625,12 +638,9 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             if args[0].is_null() {
                 return Ok(Some(Value::Null));
             }
-            let arr = args[0].as_array().ok_or_else(|| {
-                DbError::ExecutionError(format!("{}: first argument must be an array", name))
-            })?;
-            let n = as_int(&args[1]).unwrap_or(0).max(0);
-            let n = usize::try_from(n).unwrap_or(usize::MAX);
-            Ok(Some(Value::Array(arr.iter().skip(n).cloned().collect())))
+            let arr = array_arg(name, &args[0], "first")?;
+            let range = ArraySlice::new(name, &args[1], None).bounds(arr.len());
+            Ok(Some(Value::Array(arr[range].to_vec())))
         }
         "CHUNK" => {
             if args.len() != 2 {

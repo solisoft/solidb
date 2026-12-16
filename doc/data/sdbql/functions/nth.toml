@@ -13,6 +13,7 @@ A position outside the array, on either side, gives `null` rather than an error.
 '''
 
 notes = '''
+- `NTH(@rows, @i)` can copy just the requested row. In `NTH(FILTER(@rows, r -> r.open), -2)`, the engine can read from the end until it finds two open rows.
 - `null` for `array` fails with `NTH: first argument must be an array`, where [[FIRST]] and [[LAST]] return `null`. On an attribute that may be missing, write `NTH(NOT_NULL(doc.items, []), 0)`, or use brackets.
 - A text is not an array either: `NTH("abc", 0)` fails. For a character of a text, use [[SUBSTRING]].
 - `position` must be a number: `null` and `"1"` fail with `NTH: index must be a number`. A fraction is cut to its whole part, towards zero: `1.7` reads position 1.

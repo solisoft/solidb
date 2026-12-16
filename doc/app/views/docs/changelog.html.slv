@@ -20,6 +20,7 @@
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
     <ul class="list-disc pl-6 space-y-2">
+      <li><code>NTH</code>, <code>SLICE</code>, <code>TAKE</code> and <code>DROP</code> copy only the requested rows from bound arrays. Simple filters can stop when a page is full. <code>LAST</code> and negative indexes can search from the end.</li>
       <li>Array pipelines can pass matching rows from <code>FILTER</code> and <code>MAP</code> directly to <code>SUM</code>, <code>AVG</code>, <code>MIN</code>, <code>MAX</code>, <code>PRODUCT</code> and <code>COUNT_DISTINCT</code>. <code>FIND</code> and <code>FIND_INDEX</code> can stop a simple filter at the first match.</li>
       <li><code>FIND</code> and <code>FIND_INDEX</code> can stop without copying later rows in a bound array. <code>COUNT</code> and <code>LENGTH</code> can count results directly for <code>FILTER</code>, <code>MAP</code>, <code>FILTER_MAP</code>, <code>FLAT_MAP</code>, <code>TAKE_WHILE</code> and <code>DROP_WHILE</code>.</li>
       <li><code>SUM_BY</code>, <code>COUNT_BY</code>, <code>KEY_BY</code>, <code>DISTINCT_BY</code> and other field aggregates can read bound arrays directly, including calls such as <code>COUNT_BY(@rows, r -&gt; r.status)</code>.</li>

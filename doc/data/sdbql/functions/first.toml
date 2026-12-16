@@ -14,6 +14,7 @@ As an aggregate, `COLLECT … AGGREGATE x = FIRST(expr)` keeps the value of `exp
 '''
 
 notes = '''
+- `FIRST(FILTER(@rows, r -> r.open))` and `FILTER(@rows, r -> r.open)[0]` can stop at the first open row. If the filter can raise an error, it still runs before selection.
 - `FIRST(array)` and `array[0]` give the same member. The bracket syntax is described in [[values]].
 - A text, a number or an object fails with `FIRST: argument must be an array`. For the first character of a text, use [[LEFT]].
 - `null` comes back in three cases: `array` is `null`, it is empty, or its first member is `null`. [[LENGTH]] tells them apart.

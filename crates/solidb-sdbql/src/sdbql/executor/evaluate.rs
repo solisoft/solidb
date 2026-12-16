@@ -221,7 +221,7 @@ impl<'a> QueryExecutor<'a> {
 
     // Borrow fields, literals and bind variables independently. Evaluate
     // computed arguments once, in order, even when a default is unused.
-    fn with_borrowed_args<'v>(
+    pub(super) fn with_borrowed_args<'v>(
         &'v self,
         args: &'v [Expression],
         ctx: &'v Context,
@@ -231,10 +231,16 @@ impl<'a> QueryExecutor<'a> {
             Some(v) => Ok(Cow::Borrowed(v)),
             None => self.evaluate_expr_with_context(expr, ctx).map(Cow::Owned),
         };
+        let single;
         let pair;
         let triple;
         let many;
         let values = match args {
+            [] => &[][..],
+            [a] => {
+                single = [value(a)?];
+                &single[..]
+            }
             [a, b] => {
                 pair = [value(a)?, value(b)?];
                 &pair[..]
@@ -324,6 +330,12 @@ impl<'a> QueryExecutor<'a> {
                 evaluated_args.push(self.evaluate_expr_with_context(arg, ctx)?);
             }
             return self.evaluate_hof_with_lambda(name, evaluated_args, args, ctx);
+        }
+
+        if let Some((source, tail)) = args.split_first() {
+            if let Some(result) = self.select_array(name, source, tail, ctx) {
+                return result;
+            }
         }
 
         if name == "TOP_K" && (2..=4).contains(&args.len()) {

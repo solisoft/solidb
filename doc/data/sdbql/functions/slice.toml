@@ -16,10 +16,11 @@ Both numbers can be negative, with different meanings:
 
 Nothing is out of range. A `start` past the end gives `[]`, a `start` before the beginning is read as 0, and a `length` longer than what remains stops at the end.
 
-[[TAKE]] and [[DROP]] are the two short forms: `TAKE(array, n)` is `SLICE(array, 0, n)` and `DROP(array, n)` is `SLICE(array, n)`. Reach for `SLICE` when you need both ends at once, or a position counted from the end, which neither of them accepts.
+For a nonnegative whole number `n`, [[TAKE]] is equivalent to `SLICE(array, 0, n)` and [[DROP]] to `SLICE(array, n)` on arrays. Use `SLICE` to set both bounds or to count from the end.
 '''
 
 notes = '''
+- `SLICE(FILTER(@rows, r -> r.open), 10, 5)` can stop after the fifteenth open row. A negative start or length may require a separate pass to count the matches.
 - `null` for `array` fails with `SLICE: first argument must be an array`, as does a text. [[TAKE]] and [[DROP]] return `null` for a `null` array. To cut a text, use [[SUBSTRING]].
 - `start` and `length` must be whole numbers, and a value that is not one is ignored without an error: a `start` of `"1"`, `1.5` or `null` is read as `0`, and such a `length` as no length. A computed whole number is fine: `SLICE(a, n - 1)` works although the subtraction gives a float.
 - A `length` of `0` gives `[]`. So does a negative `length` that would end the slice before `start`, and any slice of an empty array.

@@ -35,6 +35,9 @@ RETURN FIND_INDEX(FILTER(@rows, r -> r.active), r -> r.id == @id)
 - A final array lambda can consume streamed rows. Searches and quantifiers
   can stop early. A final `MAP` or `FLAT_MAP` still builds its returned
   array when the caller asks for it.
+- [Array selection](array-selection.md) can stop a filter at the end of
+  a requested page. `LAST` and negative indexes can scan a simple filter
+  backwards to find matches near the end.
 
 Only upstream steps that cannot fail or have side effects can be skipped.
 For example, `FIND(FILTER(@a, x -> ASSERT(x < 3)), x -> x == 1)` still
