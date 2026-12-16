@@ -160,6 +160,29 @@ let results = client.query(
 let plan = client.explain("mydb", "FOR u IN users RETURN u", None).await?;
 ```
 
+### Native response sizes and optional counters
+
+`query_as_with_stats` decodes the rows directly into the requested type. It sends
+one query, including inside an open transaction. The server must have been
+started with `solidb --metrics` to return counters. A server without support or
+with counters disabled returns the usual rows and the client sets `stats` to
+`None`. A missing scan count is unknown. A result cache hit reports zero scans.
+
+```rust
+let result = client.query_as_with_stats::<u64>(
+    "shop", "FOR p IN products COLLECT AGGREGATE n=SUM(p.stock) RETURN n",
+    None, false,
+).await?;
+let bytes = result.frame_bytes;
+let scanned = result.stats.as_ref().and_then(|s| s.documents_scanned);
+let (product, product_bytes) = client.get_with_bytes("shop", "products", "p1").await?;
+```
+
+`command_with_bytes(command)` returns `(Response, u64)` for other native
+commands. Each size includes the four-byte length prefix and the complete
+MessagePack response, including metadata. The client can measure it even on
+older servers. Transport headers and encryption overhead are outside the frame.
+
 ### Indexes
 
 - `client.create_index(database, collection, name, fields, unique, sparse)` - Create an index

@@ -4,6 +4,40 @@ use crate::protocol::{decode_message, Command, DriverError};
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// Measurements supplied by the executing server. Missing means unknown.
+#[derive(Debug, Clone, serde::Deserialize, PartialEq)]
+pub struct QueryStats {
+    pub version: u8,
+    pub documents_scanned: Option<u64>,
+    pub documents_returned: Option<u64>,
+    pub cache_hit: Option<bool>,
+    pub execution_time_ms: Option<f64>,
+}
+
+/// The bytes consumed from the response stream include the four-byte
+/// length prefix. The MessagePack payload alone is `frame_bytes - 4`.
+#[derive(Debug)]
+pub struct QueryWithStats<T> {
+    pub rows: Vec<T>,
+    pub stats: Option<QueryStats>,
+    pub frame_bytes: u64,
+}
+
+#[derive(serde::Serialize)]
+struct Profiled<'a> {
+    profile: &'static str,
+    #[serde(flatten)]
+    command: &'a Command,
+}
+
+#[derive(serde::Deserialize)]
+struct ProfiledRows<T> {
+    status: WireStatus,
+    data: Option<Vec<T>>,
+    stats: Option<QueryStats>,
+    error: Option<DriverError>,
+}
+
 impl SoliDBClient {
     /// Run an SDBQL query, using SoliDB's read-result cache when eligible.
     pub async fn query(
@@ -72,6 +106,38 @@ impl SoliDBClient {
         .await
     }
 
+    /// Execute once, decoding rows directly into T. Pre-counter servers
+    /// ignore the profile field and still provide the exact frame length.
+    pub async fn query_as_with_stats<T: serde::de::DeserializeOwned>(
+        &mut self,
+        database: &str,
+        sdbql: &str,
+        bind_vars: Option<HashMap<String, Value>>,
+        cache: bool,
+    ) -> Result<QueryWithStats<T>, DriverError> {
+        let (idx, command) = self.route(Command::Query {
+            database: database.into(),
+            sdbql: sdbql.into(),
+            bind_vars,
+            cache,
+        })?;
+        let request = Profiled {
+            profile: "counters",
+            command: &command,
+        };
+        self.pool[idx]
+            .round_trip(&request, |payload| {
+                let result: ProfiledRows<T> = decode_message(payload)?;
+                let rows = checked_rows(result.status, result.data, result.error)?;
+                Ok(QueryWithStats {
+                    rows,
+                    stats: result.stats.filter(|s| s.version == 1),
+                    frame_bytes: payload.len() as u64 + 4,
+                })
+            })
+            .await
+    }
+
     pub async fn explain(
         &mut self,
         database: &str,
@@ -95,11 +161,19 @@ fn rows_from_payload<T: serde::de::DeserializeOwned>(
     payload: &[u8],
 ) -> Result<Vec<T>, DriverError> {
     let response: RowsResponse<T> = decode_message(payload)?;
-    match response.status {
-        WireStatus::Ok => response
-            .data
-            .ok_or_else(|| DriverError::ProtocolError("Expected data".to_string())),
-        WireStatus::Error => Err(response.error.unwrap_or_else(|| {
+    checked_rows(response.status, response.data, response.error)
+}
+
+fn checked_rows<T>(
+    status: WireStatus,
+    data: Option<Vec<T>>,
+    error: Option<DriverError>,
+) -> Result<Vec<T>, DriverError> {
+    match status {
+        WireStatus::Ok => {
+            data.ok_or_else(|| DriverError::ProtocolError("Expected data".to_string()))
+        }
+        WireStatus::Error => Err(error.unwrap_or_else(|| {
             DriverError::ProtocolError("Error response without an error".to_string())
         })),
         WireStatus::Pong | WireStatus::Batch => Err(DriverError::ProtocolError(

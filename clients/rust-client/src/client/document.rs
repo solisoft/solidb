@@ -3,6 +3,26 @@ use crate::protocol::{Command, DriverError, Response};
 use serde_json::Value;
 
 impl SoliDBClient {
+    /// A point read with the complete native response frame size, including
+    /// the length prefix. No document serialization is required to measure it.
+    pub async fn get_with_bytes(
+        &mut self,
+        database: &str,
+        collection: &str,
+        key: &str,
+    ) -> Result<(Value, u64), DriverError> {
+        let (response, bytes) = self
+            .command_with_bytes(Command::Get {
+                database: database.to_owned(),
+                collection: collection.to_owned(),
+                key: key.to_owned(),
+            })
+            .await?;
+        let doc = Self::extract_data(response)?
+            .ok_or_else(|| DriverError::ProtocolError("Expected data".to_string()))?;
+        Ok((doc, bytes))
+    }
+
     pub async fn get(
         &mut self,
         database: &str,

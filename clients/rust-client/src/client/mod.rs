@@ -7,6 +7,7 @@ mod http_client;
 mod index;
 mod query;
 mod transaction;
+pub use query::{QueryStats, QueryWithStats};
 pub use transaction::TransactionOutcome;
 
 pub use builder::SoliDBClientBuilder;
@@ -59,7 +60,7 @@ impl PooledConnection {
     }
 
     /// Send `command` as one frame: its length and payload in one `write`.
-    async fn send(&mut self, command: &Command) -> Result<(), DriverError> {
+    async fn send(&mut self, command: &impl serde::Serialize) -> Result<(), DriverError> {
         self.wbuf.clear();
         encode_command_into(command, &mut self.wbuf)?;
         let sent = self.write.write_all(&self.wbuf).await;
@@ -126,7 +127,7 @@ impl PooledConnection {
     /// One command, its response handed to `decode` where it was read.
     async fn round_trip<T>(
         &mut self,
-        command: &Command,
+        command: &impl serde::Serialize,
         decode: impl FnOnce(&[u8]) -> Result<T, DriverError>,
     ) -> Result<T, DriverError> {
         self.send(command).await?;
@@ -196,6 +197,20 @@ impl SoliDBClient {
     pub(crate) async fn send_command(&mut self, command: Command) -> Result<Response, DriverError> {
         let (idx, command) = self.route(command)?;
         self.send_command_on(idx, command).await
+    }
+
+    /// Run a command on its usual connection and measure its single response
+    /// frame, including the four-byte big-endian length and all metadata.
+    /// In particular this works for Get, Insert, Update, Delete, and List.
+    /// Like the wire protocol, a server error is a Response::Error.
+    pub async fn command_with_bytes(
+        &mut self,
+        command: Command,
+    ) -> Result<(Response, u64), DriverError> {
+        self.send_command_with(command, |payload| {
+            Ok((decode_response(payload)?, payload.len() as u64 + 4))
+        })
+        .await
     }
 
     /// Where `command` goes, and in what form.

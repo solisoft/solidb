@@ -53,7 +53,9 @@ pub mod sync;
 pub mod mobile_ffi;
 
 pub use client::TransactionOutcome;
-pub use client::{HttpClient, SoliDBClient, SoliDBClientBuilder, Transport};
+pub use client::{
+    HttpClient, QueryStats, QueryWithStats, SoliDBClient, SoliDBClientBuilder, Transport,
+};
 pub use protocol::{Command, DriverError, Response, TransactionStep};
 pub use sync::{LocalStore, PendingChange, SyncCommand, SyncConfig, SyncManager, SyncResult};
 

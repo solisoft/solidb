@@ -229,3 +229,42 @@ async fn query_as_reads_from_the_same_buffer() {
         }
     );
 }
+
+#[tokio::test]
+async fn per_call_measurements_use_one_frame_and_preserve_missing_counters() {
+    let a = frame(&Response::ok(json!([{"id":7}])));
+    let b = solidb_client::protocol::encode_message(&json!({
+        "status":"ok","data":[{"id":8}],
+        "stats":{"version":1,"documents_scanned":400000,"documents_returned":1,"cache_hit":false}
+    }))
+    .unwrap();
+    let c = frame(&Response::ok(json!({"k":"é"})));
+    let addr = serve(vec![
+        Reply::Pieces([a.clone(), b.clone()].concat(), vec![1, 2]),
+        Reply::Nothing,
+        Reply::Pieces(c.clone(), vec![4]),
+    ])
+    .await;
+    #[derive(serde::Deserialize)]
+    struct Row {
+        id: u64,
+    }
+    let mut client = client(&addr).await;
+    let legacy = client
+        .query_as_with_stats::<Row>("db", "RETURN {id:7}", None, false)
+        .await
+        .unwrap();
+    assert_eq!(legacy.rows[0].id, 7);
+    assert!(legacy.stats.is_none());
+    assert_eq!(legacy.frame_bytes, a.len() as u64);
+    let next = client
+        .query_as_with_stats::<Row>("db", "RETURN {id:8}", None, true)
+        .await
+        .unwrap();
+    assert_eq!(next.rows[0].id, 8);
+    assert_eq!(next.stats.unwrap().documents_scanned, Some(400000));
+    assert_eq!(next.frame_bytes, b.len() as u64);
+    let (doc, size) = client.get_with_bytes("db", "items", "1").await.unwrap();
+    assert_eq!(doc["k"], "é");
+    assert_eq!(size, c.len() as u64);
+}

@@ -24,7 +24,10 @@ pub fn encode_command(cmd: &Command) -> Result<Vec<u8>, DriverError> {
 /// written into a buffer the connection keeps from one request to the next
 /// instead of into two new ones (the payload, then the payload behind its
 /// length). On an error `buf` is left as it was.
-pub(crate) fn encode_command_into(cmd: &Command, buf: &mut Vec<u8>) -> Result<(), DriverError> {
+pub(crate) fn encode_command_into(
+    cmd: &impl Serialize,
+    buf: &mut Vec<u8>,
+) -> Result<(), DriverError> {
     let start = buf.len();
     buf.extend_from_slice(&[0u8; 4]);
     if let Err(e) = rmp_serde::encode::write_named(buf, cmd) {
