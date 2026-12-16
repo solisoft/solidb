@@ -21,7 +21,7 @@ notes = '''
 - `DIFFERENCE` is the same function. Called under that name, the two messages about the first argument and the number of arguments still say `MINUS`.
 - An empty `array` gives `[]`. Empty `others` take nothing out, but repeats are still removed: `MINUS([1, 1], [])` is `[1]`.
 - The `-` operator does not subtract arrays. It turns both sides into numbers: `[1, 2] - [2]` is `-2`.
-- Each of the `others` is hashed once, so the cost grows in step with the total number of members.
+- When processing many documents, pass a shared list after the first argument, as in `MINUS(d.scopes, @policy.ids)`. SDBQL can reuse the lookup index for that list across rows in one query.
 '''
 
 [[params]]

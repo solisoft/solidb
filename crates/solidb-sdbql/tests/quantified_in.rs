@@ -303,3 +303,130 @@ fn stored_membership_matches_expression_evaluation() {
         }
     }
 }
+
+#[test]
+#[ignore = "timing, repeated set operations against one bound array"]
+fn per_row_set_timings() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let ids: Vec<_> = (1..=42260)
+        .map(|i| json!(format!("xl20-P{i:06}")))
+        .collect();
+    let exec =
+        QueryExecutor::with_bind_vars(&engine, [("policy".into(), json!({"ids":ids}))].into());
+    for (name, expected) in [
+        ("MINUS", json!(["absent"])),
+        ("INTERSECTION", json!(["xl20-P042260"])),
+        ("INTERSECTION_COUNT", json!(1)),
+        ("REMOVE_VALUES", json!(["absent", "absent"])),
+    ] {
+        let q = parse(&format!("FOR i IN 1..64 LET a = [i > 0 ? 'absent' : 'unused','xl20-P042260','absent'] RETURN {name}(a, @policy.ids)")).unwrap();
+        let expected = vec![expected; 64];
+        let run = || assert_eq!(exec.execute(&q).unwrap(), expected);
+        run();
+        let mut times = Vec::new();
+        for _ in 0..21 {
+            let start = Instant::now();
+            run();
+            times.push(start.elapsed());
+        }
+        times.sort();
+        println!("64 rows {name} {:?} {:?}", times[10], times[19]);
+    }
+}
+
+#[test]
+fn set_operations_reuse_each_array_only_while_it_is_bound() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let padded = |mut items: Vec<Value>| {
+        items.resize(32, json!(false));
+        items
+    };
+    let policy = json!({
+        "a": padded(vec![json!(1.0),json!(null)]),
+        "b": padded(vec![json!(2),json!(3)]),
+        "c": padded(vec![json!(1),json!(2)]),
+        "d": padded(vec![json!(1),json!(2),json!(4)]),
+    });
+    let exec = QueryExecutor::with_bind_vars(&engine, [("p".into(), policy)].into());
+    let q = parse(
+        "LET a = [1,2.0,1,3,4,null,'1']
+        FOR i IN 1..16
+        LET ids = i % 2 == 0 ? @p.a : @p.b
+        RETURN [
+            MINUS(a, ids), REMOVE_VALUES(a, ids), INTERSECTION(a, ids),
+            INTERSECTION_COUNT(a, ids), INTERSECTION_COUNT(ids, a),
+            DIFFERENCE(a, ids, @p.c, @p.d), INTERSECTION(a, ids, @p.c, @p.d),
+            INTERSECTION_COUNT(a, ids, @p.c, @p.d),
+            MINUS(a, @p.a, @p.b, @p.d)
+        ]",
+    )
+    .unwrap();
+    let expected = (1..=16)
+        .map(|i| {
+            if i % 2 == 0 {
+                json!([
+                    [2.0, 3, 4, "1"],
+                    [2.0, 3, 4, "1"],
+                    [1, null],
+                    2,
+                    2,
+                    [3, "1"],
+                    [1],
+                    1,
+                    ["1"]
+                ])
+            } else {
+                json!([
+                    [1, 4, null, "1"],
+                    [1, 1, 4, null, "1"],
+                    [2.0, 3],
+                    2,
+                    2,
+                    [null, "1"],
+                    [2.0],
+                    1,
+                    ["1"]
+                ])
+            }
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(exec.execute(&q).unwrap(), expected);
+    for expr in [
+        "MINUS([], @p.a, @p.b, 0)",
+        "INTERSECTION([], @p.a, null)",
+        "INTERSECTION_COUNT([], @p.a, @p.c, @missing)",
+        "REMOVE_VALUES([], null)",
+    ] {
+        assert!(
+            exec.execute(&parse(&format!("RETURN {expr}")).unwrap())
+                .is_err(),
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn intersection_count_keeps_first_array_semantics_for_large_numbers() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let mut ints = vec![json!(9007199254740992_u64); 64];
+    ints.push(json!(9007199254740993_u64));
+    let floats = vec![json!(9007199254740992.0); 32];
+    let exec = QueryExecutor::with_bind_vars(
+        &engine,
+        [
+            ("ints".into(), Value::Array(ints)),
+            ("floats".into(), Value::Array(floats)),
+        ]
+        .into(),
+    );
+    let q = parse(
+        "RETURN [INTERSECTION_COUNT(@ints,@floats), INTERSECTION_COUNT(@floats,@ints),
+        LENGTH(INTERSECTION(@ints,@floats)), LENGTH(INTERSECTION(@floats,@ints)),
+        MINUS(@ints,@floats),REMOVE_VALUES(@floats,@ints)]",
+    )
+    .unwrap();
+    assert_eq!(exec.execute(&q).unwrap(), [json!([2, 1, 2, 1, [], []])]);
+}

@@ -16,7 +16,7 @@ notes = '''
 - `null` for `array` gives `null`. A text or any other value fails with `REMOVE_VALUES: first argument must be an array`.
 - `values` must be an array. A single value or `null` fails with `REMOVE_VALUES: all arguments must be arrays`: wrap one value in brackets, or use [[REMOVE_VALUE]]. An empty list removes nothing.
 - Members are compared whole, with their type: `1` equals `1.0`, but `1` does not equal `"1"`. Objects and arrays are equal when their contents are. `null` in the list removes the `null` members.
-- The list is hashed once, so the cost grows with the length of `array` plus the length of `values`, not with their product.
+- For a shared list such as `REMOVE_VALUES(d.scopes, @policy.ids)`, SDBQL can reuse the lookup index across rows in one query.
 - It takes exactly two arguments: `REMOVE_VALUES requires 2 argument(s)`.
 - `REMOVE_VALUES` changes nothing that is stored: write the result back with [[update]] to keep it.
 '''

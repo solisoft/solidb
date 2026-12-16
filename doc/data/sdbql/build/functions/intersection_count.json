@@ -36,7 +36,7 @@
   "type": "number",
   "desc_html": "Counts distinct values present in every input array."
  },
- "description_html": "<p>Counts distinct values present in every input array. Accepts two or more arrays. Repeated values count once and null counts as a value. No result array is built. With two arrays, the engine can reuse the first array’s membership set when it is a bind parameter. Otherwise it counts distinct matches using the smaller array.</p>",
+ "description_html": "<p>Counts distinct values present in every input array. Accepts two or more arrays. Repeated values count once and null counts as a value. No result array is built. With two arrays, either argument can provide a reusable lookup index. For example, <code>INTERSECTION_COUNT(d.scopes, @policy.ids)</code> can reuse the same index across documents. The result follows the distinct values of the first array, as in <code>LENGTH(INTERSECTION(first, second))</code>.</p>",
  "notes_html": "",
  "examples": [
   {

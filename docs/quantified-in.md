@@ -5,11 +5,12 @@ An empty left array satisfies ALL and NONE and fails ANY. Either operand
 being a non-array makes quantified IN and NOT IN false. Duplicates on the
 left each count towards AT LEAST.
 
-For a right array of at least 16 elements, the fifth probe builds an
-index. Probes accumulate across rows for a bound parameter, a static path
+For a shared right array of at least 16 elements, the fifth probe builds
+an index unless a set operation has already built it. Probes accumulate
+across rows for a bound parameter, a static path
 such as `@policy.allowed`, a shared LET binding or a flat array literal,
-even for one-element left arrays. The
-executor borrows these arrays and discards the index at the next execution.
+even for one-element left arrays. The executor borrows these arrays and
+discards the index at the next execution.
 A different binding under the same name starts fresh. For computed
 right operands such as a field of the current document, the index is
 local to the comparison and requires at least 16 left elements. Hash matches are
@@ -42,6 +43,22 @@ ordinary evaluation to preserve text, null and error handling. Dynamic
 expressions and unsupported query shapes can still use the ordinary
 evaluator. No index is persisted or shared between queries.
 
+## Reusing a bound array in set operations
+
+`MINUS(d.scopes, @policy.ids)`, its alias DIFFERENCE, INTERSECTION and
+REMOVE_VALUES can reuse the index for a large second argument. MINUS
+and INTERSECTION can also reuse later arguments. With two arrays,
+INTERSECTION_COUNT can reuse either side when the result agrees with
+counting distinct matches from the first array. The first array always
+determines output order. REMOVE_VALUES preserves duplicate survivors.
+
+The executor hashes each candidate once with a seed local to the index.
+It checks full equality on a hash match. A set operation that visits
+every item can build the index immediately when both arrays have at least
+16 elements. Additional arrays that might never be probed still get
+validated. Their indexes are built lazily. Each reused index holds positions
+for its array until the query ends, with no additional work on writes.
+
 ## Short arrays per stored document
 
 ```sdbql
@@ -58,7 +75,7 @@ match. The times include the scan and building the index on each execution.
 The direct executor bypasses the result cache. One warm-up, then 21 runs
 on a Ryzen 7 255 using the CI profile. Each cell gives median / p95 in ms.
 
-| Documents | v3.8.1 | Shared index |
+| Documents | v3.8.1 | v3.8.2 shared index |
 |---:|---:|---:|
 | 256 | 392.02 / 399.64 | 3.24 / 3.94 |
 | 10,000 | unmeasured | 8.85 / 9.51 |
@@ -74,45 +91,63 @@ Ryzen 7 255, one warm-up and 21 measured executions, median / p95 in
 milliseconds (11th and 20th sorted values). The direct executor benchmark
 above now runs with typed collection disabled and enabled on the same
 data and CI build. Both paths reuse the permission index within each query.
-The typed plan can also use parallel partitions.
+The typed plan can also use parallel partitions. For comparison, the same
+typed scan over 408,000 rows took 18.64 / 22.33 ms on fa9cf7c8.
 
 | Documents | Ordinary evaluation | Typed scan |
 |---:|---:|---:|
-| 256 | 3.06 / 3.84 | 3.14 / 3.98 |
-| 10,000 | 8.66 / 9.04 | 4.91 / 5.14 |
-| 408,000 | 223.66 / 240.58 | 17.91 / 20.71 |
+| 256 | .593 / .886 | .546 / .569 |
+| 10,000 | 4.61 / 5.10 | 1.79 / 1.93 |
+| 408,000 | 174.03 / 181.62 | 11.62 / 11.96 |
+
+### Set operations
+
+The direct executor ran the same benchmark on fa9cf7c8 and the optimized
+code with the CI profile. Each `per_row_set_timings` query processes
+64 rows with three IDs each. Two identical misses surround a match at
+the end of the 42,260-element `@policy.ids` array. The test checks the
+full result of every row. The timings are for the entire query.
+
+| Operation | fa9cf7c8 | Optimized |
+|---|---:|---:|
+| MINUS | 163.25 / 175.12 | .532 / .762 |
+| INTERSECTION | 171.89 / 192.70 | .530 / .536 |
+| INTERSECTION_COUNT | 40.50 / 43.58 | .532 / .547 |
+| REMOVE_VALUES | 163.25 / 218.48 | .539 / .561 |
+
+For one reversed array against a second bound array, the same-profile
+baseline at 42,260 IDs was 5.86 / 5.90 ms for ALL IN and 5.21 / 5.28 ms
+for `LENGTH(MINUS(@a, @b)) == 0`. The table shows the optimized build.
+
+| N | ALL IN | MINUS | ANY IN | NONE IN |
+|---:|---:|---:|---:|---:|
+| 8 | .00091 / .00108 | .00123 / .00144 | .00077 / .00082 | .00077 / .00079 |
+| 2,000 | .057 / .065 | .039 / .039 | .0051 / .0054 | .0051 / .0051 |
+| 10,000 | .295 / .304 | .206 / .217 | .022 / .023 | .023 / .027 |
+| 20,000 | .612 / .622 | .446 / .449 | .044 / .044 | .044 / .044 |
+| 42,260 | 1.36 / 1.42 | 1.01 / 1.04 | .090 / .093 | .090 / .094 |
+
+### Server measurements
 
 For the server comparison run
 `python3 benchmarks/sdbql_38.py --membership BINARY` for each binary.
 This measures server-reported execution time on 256 documents with the
 same two scopes and 42,260 allowed strings. The harness disables the result
 cache, rotates query order and checks for 128 matches on every execution.
-The baseline is the installed 3.8.2 binary (35709c01), the new binary uses
-the CI profile. Build settings can affect the comparison.
+The 3.8.2 figures are historical measurements of the installed binary
+(35709c01). The last two columns compare binaries built locally with the
+same CI profile.
 
-| Filter | 3.8.2 | Unreleased |
-|---|---:|---:|
-| `d.scopes ANY IN @allowed` | 4.83 / 6.35 | 4.12 / 4.32 |
-| `d.scopes ANY IN @policy.allowed` | 61.48 / 68.91 | 4.09 / 4.58 |
-| `CONTAINS_ANY(d.scopes, @allowed)` | 170.84 / 242.93 | 4.08 / 4.80 |
-| `CONTAINS_ANY(@allowed, d.scopes)` | 7.81 / 10.09 | 4.05 / 4.40 |
-| `d.scopes ANY IN ids` with `LET ids = @allowed` | 5.54 / 6.69 | 5.31 / 5.68 |
+| Filter | 3.8.2 | fa9cf7c8 | Optimized |
+|---|---:|---:|---:|
+| `d.scopes ANY IN @allowed` | 4.83 / 6.35 | 4.06 / 4.45 | 1.24 / 1.27 |
+| `d.scopes ANY IN @policy.allowed` | 61.48 / 68.91 | 4.15 / 4.91 | 1.21 / 1.37 |
+| `CONTAINS_ANY(d.scopes, @allowed)` | 170.84 / 242.93 | 4.17 / 4.57 | 1.24 / 1.38 |
+| `CONTAINS_ANY(@allowed, d.scopes)` | 7.81 / 10.09 | 4.19 / 4.54 | 1.18 / 1.35 |
+| `d.scopes ANY IN ids` with `LET ids = @allowed` | 5.54 / 6.69 | 5.27 / 5.73 | 2.35 / 2.86 |
 
-For one reversed array against a second bound array, the direct executor
-on the new build gave the following results.
-
-| N | ALL IN | MINUS | ANY IN | NONE IN |
-|---:|---:|---:|---:|---:|
-| 8 | .00093 / .00103 | .00201 / .00219 | .00077 / .00079 | .00076 / .00078 |
-| 2,000 | .246 / .366 | .215 / .222 | .0077 / .0105 | .0076 / .0146 |
-| 10,000 | 1.30 / 1.55 | 1.14 / 1.18 | .035 / .036 | .035 / .042 |
-| 20,000 | 2.67 / 2.72 | 2.37 / 2.39 | .070 / .076 | .071 / .081 |
-| 42,260 | 5.85 / 5.91 | 5.20 / 5.37 | .145 / .154 | .149 / .157 |
-
-MINUS takes longer here than in the historical measurements below.
-The lookup now retains every candidate. These synthetic checks exclude
-transport and the application's revision checks, row policies and aggregate
-publication. They cannot establish an end-to-end latency bound for Tenacy.
+These synthetic checks exclude transport and the application's revision
+checks, row policies and aggregate publication. They cannot establish an end-to-end latency bound for Tenacy.
 
 ## Original single-comparison benchmark (v3.8.1)
 

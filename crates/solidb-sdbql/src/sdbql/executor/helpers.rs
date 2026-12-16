@@ -344,7 +344,7 @@ fn bitwise(op: &BinaryOperator, left: &Value, right: &Value) -> DbResult<Value> 
 #[inline]
 fn membership(left: &Value, right: &Value) -> bool {
     match right {
-        Value::Array(arr) => arr.iter().any(|v| values_equal(left, v)),
+        Value::Array(arr) => super::membership::linear_contains(arr, left),
         Value::Object(obj) => left.as_str().is_some_and(|s| obj.contains_key(s)),
         _ => false,
     }

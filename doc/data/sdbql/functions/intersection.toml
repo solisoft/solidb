@@ -20,7 +20,7 @@ notes = '''
 - A value that `array` repeats comes out once.
 - An empty array among the arguments makes the result `[]`.
 - The values returned are those of `array`: `INTERSECTION([1.0], [1])` is `[1.0]`.
-- Each of the `others` is hashed once, so the cost grows in step with the total number of members.
+- When processing many documents, pass a shared list after the first argument, as in `INTERSECTION(d.scopes, @policy.ids)`. SDBQL can reuse the lookup index for that list across rows in one query.
 '''
 
 [[params]]

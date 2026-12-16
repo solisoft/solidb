@@ -1,11 +1,16 @@
 //! Membership is existential. Keep the candidate positions separate from
 //! distinct-value operations, which intentionally discard duplicate outputs.
 use super::{
-    datum::Datum, hash_value, helpers::hash_str, types::Context, values_equal, QueryExecutor,
+    datum::{Datum, PreHashedBuild},
+    helpers::write_value_hash,
+    types::Context,
+    values_equal, QueryExecutor,
 };
 use crate::sdbql::ast::Expression;
+use foldhash::fast::RandomState;
 use serde_json::Value;
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -15,23 +20,39 @@ pub(super) const MIN_HASH_LEN: usize = 16;
 // integers, so deduplicating candidates can lose a match.
 #[derive(Debug)]
 pub(super) struct Positions {
-    heads: HashMap<u64, usize>,
+    seed: RandomState,
+    heads: HashMap<u64, usize, PreHashedBuild>,
     links: Vec<usize>,
+}
+
+// These fingerprints live only as long as the index. Use its random
+// seed and feed each hash directly to the table. Nothing is persisted.
+#[inline]
+fn fingerprint(seed: &RandomState, value: &Value) -> u64 {
+    if let Value::String(s) = value {
+        return seed.hash_one(s);
+    }
+    let mut h = seed.build_hasher();
+    write_value_hash(value, &mut h);
+    h.finish()
 }
 
 impl Positions {
     pub(super) fn build(rhs: &[Value]) -> Self {
-        let mut heads = HashMap::with_capacity(rhs.len());
+        let seed = RandomState::default();
+        let mut heads = HashMap::with_capacity_and_hasher(rhs.len(), PreHashedBuild::default());
         let links = rhs
             .iter()
             .enumerate()
-            .map(|(i, v)| heads.insert(hash_value(v), i).unwrap_or(usize::MAX))
+            .map(|(i, v)| heads.insert(fingerprint(&seed, v), i).unwrap_or(usize::MAX))
             .collect();
-        Self { heads, links }
+        Self { seed, heads, links }
     }
 
     pub(super) fn contains(&self, rhs: &[Value], item: &Value) -> bool {
-        self.lookup(rhs, hash_value(item), |v| values_equal(item, v))
+        self.lookup(rhs, fingerprint(&self.seed, item), |v| {
+            values_equal(item, v)
+        })
     }
 
     fn lookup(&self, rhs: &[Value], hash: u64, equal: impl Fn(&Value) -> bool) -> bool {
@@ -46,6 +67,20 @@ impl Positions {
     }
 }
 
+// Avoid dispatching recursive equality for every visited element when
+// the needle is a string. Only a string can match it, even in a mixed list.
+#[inline]
+fn contains_str(rhs: &[Value], text: &str) -> bool {
+    rhs.iter().any(|v| v.as_str() == Some(text))
+}
+
+pub(super) fn linear_contains(rhs: &[Value], item: &Value) -> bool {
+    match item {
+        Value::String(s) => contains_str(rhs, s),
+        _ => rhs.iter().any(|v| values_equal(item, v)),
+    }
+}
+
 #[derive(Default, Debug)]
 pub(super) struct Probes {
     linear: AtomicUsize,
@@ -53,6 +88,14 @@ pub(super) struct Probes {
 }
 
 impl Probes {
+    /// Set operations visit the entire first array. Skip trial probes
+    /// when a large number of lookups is already certain.
+    pub(super) fn prepare(&self, rhs: &[Value], probes: usize) {
+        if rhs.len() >= MIN_HASH_LEN && probes >= MIN_HASH_LEN {
+            self.positions.get_or_init(|| Positions::build(rhs));
+        }
+    }
+
     // A one-off early exit needs no index. Even one probe per document
     // amortizes the build when the same array is used across a scan.
     fn index(&self, rhs: &[Value]) -> Option<&Positions> {
@@ -68,20 +111,23 @@ impl Probes {
     pub(super) fn contains(&self, rhs: &[Value], item: &Value) -> bool {
         match self.index(rhs) {
             Some(index) => index.contains(rhs, item),
-            None => rhs.iter().any(|v| values_equal(item, v)),
+            None => linear_contains(rhs, item),
         }
     }
 
     pub(super) fn contains_datum(&self, rhs: &[Value], d: &Datum<'_>) -> bool {
         let Some(index) = self.index(rhs) else {
-            return rhs.iter().any(|v| d.eq_value(v));
+            return match d {
+                Datum::Str(s) => contains_str(rhs, s),
+                _ => rhs.iter().any(|v| d.eq_value(v)),
+            };
         };
         let hash = match d {
-            Datum::Str(s) => hash_str(s),
-            Datum::Num(n) => hash_value(&Value::Number(n.clone())),
-            Datum::Bool(b) => hash_value(&Value::Bool(*b)),
-            Datum::Null => hash_value(&Value::Null),
-            Datum::Val(v) => hash_value(v),
+            Datum::Str(s) => index.seed.hash_one(s),
+            Datum::Num(n) => fingerprint(&index.seed, &Value::Number(n.clone())),
+            Datum::Bool(b) => fingerprint(&index.seed, &Value::Bool(*b)),
+            Datum::Null => fingerprint(&index.seed, &Value::Null),
+            Datum::Val(v) => fingerprint(&index.seed, v),
         };
         index.lookup(rhs, hash, |v| d.eq_value(v))
     }
