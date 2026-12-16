@@ -155,6 +155,19 @@ pub(super) struct Bm25Corpus {
     pub(super) doc_freq: HashMap<String, usize>,
 }
 
+/// A LIMIT on a final COLLECT. Match the body address before using this
+/// hint, since a nested query can install a hint of its own.
+#[derive(Clone)]
+struct CollectTop {
+    body: usize,
+    variable: String,
+    ascending: bool,
+    k: usize,
+    /// Direction of the sole group key after the aggregate, including
+    /// the implicit stable order. None for other tie breakers.
+    key_ascending: Option<bool>,
+}
+
 /// Mutex rather than RefCell so the executor stays `Sync`; every lock is
 /// uncontended in practice (a query runs on one thread).
 #[derive(Default)]
@@ -163,9 +176,7 @@ struct ExecCaches {
     /// follows a COLLECT that ends the body: that variable, whether the
     /// order is ascending, and how many rows survive. A fold that knows
     /// every group may hand over only those that can be among them.
-    /// The first field is the address of that body's clauses: a subquery
-    /// run meanwhile sets its own, which the outer COLLECT must not take.
-    collect_top: parking_lot::Mutex<Option<(usize, String, bool, usize)>>,
+    collect_top: parking_lot::Mutex<Option<CollectTop>>,
     /// Parsed row-policy gate per collection binding name (audit P10).
     /// `None` = no policy binds this principal on that collection.
     row_policy_gates:

@@ -1,0 +1,110 @@
+{
+ "name": "SUM_BY_KEY",
+ "slug": "sum_by_key",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns one sum per distinct key within a group.",
+ "summary_html": "Returns one sum per distinct key within a group.",
+ "signatures": [
+  {
+   "text": "SUM_BY_KEY(key, amount)",
+   "html": "<span class=\"sg-fn\">SUM_BY_KEY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A grouping value, including arrays, objects and <code>null</code>."
+  },
+  {
+   "name": "amount",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A number to add. Other values make no contribution."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "One <code>{ key, amount }</code> entry per contributing key."
+ },
+ "description_html": "<p>Use several calls in one <a href=\"/docs/sdbql/collect\">COLLECT AGGREGATE</a> to total the same rows by different fields. For example, an order can contribute to a total for its customer and a separate total for its store. Each call keeps a running <a class=\"ref\" href=\"/docs/sdbql/functions/sum\"><code>SUM</code></a> per key.</p>\n<p>Only numeric amounts contribute. Zero creates a key. A missing, nonnumeric or <code>null</code> amount skips the row for this call alone. Write <code>SUM_BY_KEY(k, 1)</code> to count rows per key or <code>SUM_BY_KEY(k, paid ? total : null)</code> to include only paid orders.</p>\n<p>Keys use the equality of <code>COLLECT</code>. Numbers and strings stay separate. A missing key joins the <code>null</code> key. The first contributing row supplies the key shown in each result. The entries follow the order in which the contributing keys first appear. Use an explicit <code>SORT</code> for a ranking or a stable display across different scan orders.</p>",
+ "notes_html": "<ul><li>Each distinct contributing key counts towards the intermediate row limit.</li><li>Each result entry has two fields, <code>key</code> and <code>amount</code>. A group with no numeric amounts returns <code>[]</code>.</li><li>This aggregate takes two arguments in <code>COLLECT AGGREGATE</code>. It has no scalar or window form.</li><li>A subtotal in <code>ROLLUP</code> or <code>CUBE</code> combines the distributions of its detail groups in group creation order.</li></ul>",
+ "examples": [
+  {
+   "title": "Hours by team and active hours by owner in one pass",
+   "text_html": "",
+   "query": "FOR r IN [\n  {team: \"a\", owner: \"Jo\", hours: 2, active: true},\n  {team: \"b\", owner: \"Jo\", hours: 3, active: true},\n  {team: \"a\", owner: \"Lee\", hours: 7, active: false}\n]\n  COLLECT AGGREGATE teams = SUM_BY_KEY(r.team, r.hours),\n                    owners = SUM_BY_KEY(r.owner, r.active ? r.hours : null)\n  RETURN { teams, owners }",
+   "bind": [],
+   "result": "[\n  {\n    \"owners\": [{\"amount\": 5, \"key\": \"Jo\"}],\n    \"teams\": [{\"amount\": 9, \"key\": \"a\"}, {\"amount\": 3, \"key\": \"b\"}]\n  }\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keep zero amounts and distinguish a number from text",
+   "text_html": "",
+   "query": "FOR r IN [[1, 3], [1.0, -3], [\"1\", 2], [null, 0], [\"skip\", null]]\n  COLLECT AGGREGATE totals = SUM_BY_KEY(r[0], r[1])\n  RETURN totals",
+   "bind": [],
+   "result": "[\n  [\n    {\"amount\": 0, \"key\": 1},\n    {\"amount\": 2, \"key\": \"1\"},\n    {\"amount\": 0, \"key\": null}\n  ]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Rank totals and break ties by key",
+   "text_html": "",
+   "query": "LET totals = FIRST(\n  FOR r IN [[\"B\", 3], [\"A\", 2], [\"A\", 1], [\"C\", 1]]\n    COLLECT AGGREGATE t = SUM_BY_KEY(r[0], r[1])\n    RETURN t\n)\nFOR t IN totals\n  SORT t.amount DESC, t.key ASC\n  LIMIT 2\n  RETURN [t.key, t.amount]",
+   "bind": [],
+   "result": "[\n  [\"A\", 3],\n  [\"B\", 3]\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "SUM_IF",
+   "href": "/docs/sdbql/functions/sum_if",
+   "summary": "Adds up value over the rows of a group where a condition is truthy.",
+   "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "OBJECT_AGG",
+   "href": "/docs/sdbql/functions/object_agg",
+   "summary": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+   "summary_html": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "STRING_AGG",
+  "href": "/docs/sdbql/functions/string_agg"
+ },
+ "next": {
+  "name": "SUM_IF",
+  "href": "/docs/sdbql/functions/sum_if"
+ }
+}

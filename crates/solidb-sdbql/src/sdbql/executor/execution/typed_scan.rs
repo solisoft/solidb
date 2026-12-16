@@ -34,6 +34,7 @@ use serde_json::Value;
 use super::super::datum::{CmpOp, Datum, NULL};
 use super::super::{membership::Probes, types::Context, QueryExecutor};
 use super::array_ops::Quantifier;
+use super::collect::FoldInput;
 use crate::sdbql::ast::ArrayQuantifier;
 use crate::sdbql::ast::{BinaryOperator, BodyClause, CollectClause, Expression, UnaryOperator};
 use crate::storage::serializer::StoredDocRef;
@@ -162,6 +163,22 @@ impl Pred<'_> {
     }
 }
 
+#[derive(Debug)]
+enum Argument<'e> {
+    Single(Option<usize>),
+    ByKey {
+        key: usize,
+        amount: Amount<'e>,
+        condition: Option<Pred<'e>>,
+    },
+}
+
+#[derive(Debug)]
+enum Amount<'e> {
+    Field(usize),
+    Constant(&'e Value),
+}
+
 /// How a full-scan COLLECT reads its documents when its keys, arguments and
 /// FILTERs only read fields of the loop variable.
 #[derive(Debug)]
@@ -172,8 +189,7 @@ pub(super) struct TypedPlan<'e> {
     slots: Vec<SlotPath<'e>>,
     /// How many group variables: their slots are the first ones, in order.
     keys: usize,
-    /// The slot of each aggregate's argument (`None`: no argument).
-    args: Vec<Option<usize>>,
+    args: Vec<Argument<'e>>,
     /// One condition per FILTER, in order.
     filters: Vec<Pred<'e>>,
 }
@@ -403,7 +419,7 @@ impl<'e> TypedPlan<'e> {
         ex: &'e QueryExecutor<'_>,
         var: &'e str,
         stages: &'e [BodyClause],
-        collect: &CollectClause,
+        collect: &'e CollectClause,
     ) -> Option<TypedPlan<'e>> {
         if collect.into_var.is_some() || var.starts_with('@') {
             return None;
@@ -433,8 +449,37 @@ impl<'e> TypedPlan<'e> {
                 super::super::aggregation::AggKind::resolve(&agg.function, agg.argument.is_some())?;
             }
             args.push(match &agg.argument {
-                Some(expr) => Some(c.slot(expr)?),
-                None => None,
+                Some(Expression::Array(pair))
+                    if agg.function.eq_ignore_ascii_case("SUM_BY_KEY") =>
+                {
+                    let [key, amount] = pair.as_slice() else {
+                        return None;
+                    };
+                    let key = c.slot(key)?;
+                    // A null amount omits the row from this distribution
+                    // without filtering it out of the other aggregates.
+                    let (amount, condition) = match amount {
+                        Expression::Ternary {
+                            condition,
+                            true_expr,
+                            false_expr,
+                        } if matches!(**false_expr, Expression::Literal(Value::Null)) => {
+                            (true_expr.as_ref(), Some(c.pred(condition)?))
+                        }
+                        _ => (amount, None),
+                    };
+                    let amount = match c.constant(amount) {
+                        Some(v) => Amount::Constant(v),
+                        None => Amount::Field(c.slot(amount)?),
+                    };
+                    Argument::ByKey {
+                        key,
+                        amount,
+                        condition,
+                    }
+                }
+                Some(expr) => Argument::Single(Some(c.slot(expr)?)),
+                None => Argument::Single(None),
             });
         }
         Some(TypedPlan {
@@ -626,7 +671,7 @@ impl<'p> TypedReader<'p> {
         passes: &mut [(usize, usize)],
         fold: impl for<'x> FnOnce(
             &[Datum<'x>],
-            &mut dyn Iterator<Item = Option<Datum<'x>>>,
+            &mut dyn Iterator<Item = FoldInput<'x>>,
         ) -> Result<(), E>,
     ) -> Result<Read, E> {
         let plan = self.plan;
@@ -648,7 +693,23 @@ impl<'p> TypedReader<'p> {
             }
             passes[i].1 += 1;
         }
-        let mut args = plan.args.iter().map(|a| a.map(|s| slots[s].reborrow()));
+        let mut args = plan.args.iter().map(|a| match a {
+            Argument::Single(arg) => FoldInput::Single(arg.map(|s| slots[s].reborrow())),
+            Argument::ByKey {
+                key,
+                amount,
+                condition,
+            } => {
+                if condition.as_ref().is_some_and(|p| !p.eval(&slots)) {
+                    return FoldInput::Single(None);
+                }
+                let amount = match amount {
+                    Amount::Field(slot) => slots[*slot].reborrow(),
+                    Amount::Constant(v) => Datum::of(Cow::Borrowed(v)),
+                };
+                FoldInput::ByKey(slots[*key].reborrow(), amount)
+            }
+        });
         fold(&slots[..plan.keys], &mut args)?;
         Ok(Read::Folded)
     }

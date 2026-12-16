@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use super::super::types::{Context, MutationStats, QueryExecutionResult};
 use super::super::window::{contains_window_functions, extract_window_functions};
-use super::super::{QueryExecutor, ValueSet};
+use super::super::{CollectTop, QueryExecutor, ValueSet};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::*;
 
@@ -918,12 +918,27 @@ impl<'a> QueryExecutor<'a> {
                     sort.fields.first(),
                     count.and_then(|c| offset.checked_add(c)),
                 ) {
-                    (Some((Expression::Variable(var), ascending)), Some(k)) => Some((
-                        query.body_clauses.as_ptr() as usize,
-                        var.clone(),
-                        *ascending,
-                        k,
-                    )),
+                    (Some((Expression::Variable(var), ascending)), Some(k)) => {
+                        let key_ascending = match &sort.fields[1..] {
+                            [] => Some(true),
+                            [(Expression::Variable(key), asc)]
+                                if matches!(
+                                    query.body_clauses.last(), Some(BodyClause::Collect(c))
+                                        if matches!(&c.group_vars[..], [(name, _)] if name == key)
+                                ) =>
+                            {
+                                Some(*asc)
+                            }
+                            _ => None,
+                        };
+                        Some(CollectTop {
+                            body: query.body_clauses.as_ptr() as usize,
+                            variable: var.clone(),
+                            ascending: *ascending,
+                            k,
+                            key_ascending,
+                        })
+                    }
                     _ => None,
                 }
             }

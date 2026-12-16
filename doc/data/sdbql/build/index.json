@@ -1,6 +1,6 @@
 {
- "functions": 551,
- "names": 627,
+ "functions": 552,
+ "names": 628,
  "categories": [
   {
    "slug": "string",
@@ -6025,7 +6025,7 @@
    "summary_html": "Functions that fold the rows of a group in COLLECT … AGGREGATE.",
    "icon": "fa-layer-group",
    "href": "/docs/sdbql/functions/aggregate",
-   "count": 29,
+   "count": 30,
    "functions": [
     {
      "name": "ANY_VALUE",
@@ -6317,6 +6317,17 @@
      "aliases": [
       "GROUP_CONCAT"
      ],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "SUM_BY_KEY",
+     "href": "/docs/sdbql/functions/sum_by_key",
+     "signature": "SUM_BY_KEY(key, amount)",
+     "summary": "Returns one sum per distinct key within a group.",
+     "summary_html": "Returns one sum per distinct key within a group.",
+     "aliases": [],
      "forms": [
       "aggregate"
      ]
@@ -7054,6 +7065,7 @@
   "substring_bytes": "substring_bytes",
   "sum": "sum",
   "sum_by": "sum_by",
+  "sum_by_key": "sum_by_key",
   "sum_if": "sum_if",
   "sum_product": "sum_product",
   "symdiff": "outersection",

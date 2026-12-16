@@ -73,6 +73,28 @@ impl<'a> Datum<'a> {
         }
     }
 
+    /// A float at or beyond 2^53 may equal two different integers. If one
+    /// occurs anywhere in a key, folding a range in isolation can assign a
+    /// row to the wrong representative before it sees the preceding range.
+    pub(super) fn ambiguous_key(&self) -> bool {
+        fn large(n: &serde_json::Number) -> bool {
+            n.is_f64() && n.as_f64().is_some_and(|v| v.abs() >= (1u64 << 53) as f64)
+        }
+        fn contains_large(value: &Value) -> bool {
+            match value {
+                Value::Number(n) => large(n),
+                Value::Array(a) => a.iter().any(contains_large),
+                Value::Object(o) => o.values().any(contains_large),
+                _ => false,
+            }
+        }
+        match self {
+            Datum::Num(x) => large(x),
+            Datum::Val(v) => contains_large(v),
+            _ => false,
+        }
+    }
+
     /// The number, as `Value::as_f64` reads it; `None` for anything else.
     #[inline]
     pub fn as_f64(&self) -> Option<f64> {

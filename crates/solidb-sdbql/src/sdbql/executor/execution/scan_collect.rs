@@ -38,10 +38,12 @@
 //!   every aggregate merges exactly. `with_typed_collect` and
 //!   `with_scan_threads` turn them off for tests.
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde_json::Value;
 
+use super::super::datum::key_hash;
 use super::super::types::Context;
 use super::super::{contains_window_functions, QueryExecutor};
 use super::clauses::BUDGET_CHECK_INTERVAL;
@@ -52,6 +54,35 @@ use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::{expression_mutates, BodyClause, CollectClause, ForClause, Query};
 use crate::storage::serializer::{deserialize_doc_as_value, deserialize_doc_projected};
 use crate::storage::Collection;
+
+/// Duplicating many groups across workers can cost more than reading
+/// their documents. See docs/collect-performance.md for the workload.
+const GROUP_THREADS: usize = 3;
+
+#[derive(Default)]
+struct GroupSample {
+    seen: usize,
+    hashes: HashSet<u64>,
+}
+
+impl GroupSample {
+    const SIZE: usize = 2048;
+    const MANY: usize = Self::SIZE * 3 / 4;
+
+    fn many(&self) -> bool {
+        self.hashes.len() >= Self::MANY
+    }
+
+    /// Count filtered-out rows too. Stop as soon as the answer is known
+    /// even if every remaining row would introduce another key.
+    fn observe(&mut self, hash: Option<u64>) -> bool {
+        self.seen += 1;
+        if let Some(hash) = hash {
+            self.hashes.insert(hash);
+        }
+        !self.many() && self.hashes.len() + (Self::SIZE - self.seen) >= Self::MANY
+    }
+}
 
 /// The body clauses a streaming COLLECT replaces: the loop, the FILTER and
 /// LET clauses up to the COLLECT, and the COLLECT.
@@ -416,7 +447,7 @@ impl QueryExecutor<'_> {
                 }
             }
         }
-        let groups = fold.finish(self)?;
+        let groups = fold.finish_scan(self, clauses)?;
         self.check_budget(groups.len())?;
 
         let decoded = match (&gate, fields, &typed) {
@@ -567,7 +598,7 @@ impl QueryExecutor<'_> {
                 })?;
             }
         }
-        let groups = fold.finish(self)?;
+        let groups = fold.finish_scan(self, clauses)?;
         self.check_budget(groups.len())?;
         Ok(Some(ScanCollectRun {
             rows: groups,
@@ -667,6 +698,9 @@ impl QueryExecutor<'_> {
             // Which row's error it is depends on the order the slices were
             // read in: one thread, reading in order, reports it.
             Err(_) => self.fold_range(&found, &rows[0], false)?,
+            Ok(run) if run.partitions > 1 && run.fold.needs_serial() => {
+                self.fold_range(&found, &rows[0], false)?
+            }
             Ok(run) => run,
         };
         let Partitioned {
@@ -676,7 +710,7 @@ impl QueryExecutor<'_> {
             ..
         } = run;
         self.check_budget(fold.held())?;
-        let groups = fold.finish(self)?;
+        let groups = fold.finish_scan(self, clauses)?;
         self.check_budget(groups.len())?;
         Ok(Some(ScanCollectRun {
             rows: groups,
@@ -958,10 +992,18 @@ impl QueryExecutor<'_> {
     /// cannot be merged exactly, the engine has no snapshot to read the
     /// ranges at together, or the collection is too small.
     fn planned_partitions(&self, collect: &CollectClause, collection: &Collection) -> usize {
-        if !CollectFold::mergeable(collect) || !collection.supports_parallel_scan() {
+        if !collection.supports_parallel_scan() {
             return 1;
         }
-        self.scan.wanted(collection.count())
+        let wanted = self.scan.wanted(collection.count());
+        if CollectFold::mergeable(collect) {
+            wanted
+        } else if CollectFold::ordered_sums(collect) {
+            // Bound duplicate distribution tables and their merge cost.
+            wanted.min(GROUP_THREADS)
+        } else {
+            1
+        }
     }
 
     /// The typed fold of `collection`, split into key ranges read on
@@ -988,17 +1030,43 @@ impl QueryExecutor<'_> {
         outer: &Context,
         fields: Option<&[String]>,
     ) -> DbResult<Option<Partitioned<'c>>> {
-        let wanted = self.planned_partitions(plan.collect, collection);
+        let mut wanted = self.planned_partitions(plan.collect, collection);
         if wanted < 2 {
-            return Ok(None);
-        }
-        let helpers = Helpers::take(wanted - 1);
-        if helpers.count() == 0 {
             return Ok(None);
         }
         let Some(snapshot) = collection.scan_snapshot() else {
             return Ok(None);
         };
+        // A separate table per range is expensive when most rows create a
+        // group. Sample pure typed reads at this snapshot before reserving
+        // helpers. Count *input* rows, so a selective filter stays parallel.
+        // A hash collision or a skewed prefix affects only the thread count.
+        if wanted > GROUP_THREADS
+            && self.scan.threads.is_none()
+            && !plan.collect.group_vars.is_empty()
+        {
+            let mut reader = TypedReader::new(typed);
+            let mut passes = vec![(0, 0); typed.filter_count()];
+            let mut sample = GroupSample::default();
+            let ranges = collection.doc_partitions_at(1, Some(&snapshot));
+            let (lower, upper) = &ranges[0];
+            collection.for_each_doc_bytes_in(lower, upper, Some(&snapshot), |bytes| {
+                let mut hash = None;
+                let read = reader.read(bytes, &mut passes, |key, _| {
+                    hash = Some(key_hash(key));
+                    Ok::<_, DbError>(())
+                })?;
+                Ok(!matches!(read, Read::Fallback) && sample.observe(hash))
+            })?;
+            self.check_budget(0)?;
+            if sample.many() {
+                wanted = GROUP_THREADS;
+            }
+        }
+        let helpers = Helpers::take(wanted - 1);
+        if helpers.count() == 0 {
+            return Ok(None);
+        }
         let ranges = collection.doc_partitions_at(helpers.count() + 1, Some(&snapshot));
         if ranges.len() < 2 {
             return Ok(None);
@@ -1091,6 +1159,9 @@ impl QueryExecutor<'_> {
         let mut merged: Option<Partitioned<'c>> = None;
         for result in results {
             let (fold, scanned, passes) = result?;
+            if fold.needs_serial() {
+                return Ok(None);
+            }
             match &mut merged {
                 None => {
                     merged = Some(Partitioned {
@@ -1194,7 +1265,12 @@ impl QueryExecutor<'_> {
                     1
                 };
                 let read = format!("reading only {} from the stored bytes", typed.describe());
-                if ranges > 1 {
+                if ranges > GROUP_THREADS
+                    && self.scan.threads.is_none()
+                    && !plan.collect.group_vars.is_empty()
+                {
+                    format!(" ({read}; up to {ranges} key ranges read in parallel, sampled at execution)")
+                } else if ranges > 1 {
                     format!(" ({read}; {ranges} key ranges read in parallel)")
                 } else {
                     format!(" ({read})")
@@ -1233,6 +1309,27 @@ pub(in crate::sdbql::executor) fn has_collect(clauses: &[BodyClause]) -> bool {
 mod tests {
     use super::*;
     use crate::sdbql::parser::parse;
+
+    #[test]
+    fn sample_counts_distinct_survivors_per_input_row() {
+        for (unique, stride, expected) in [
+            (4, 1, false),
+            (400, 1, false),
+            (1535, 1, false),
+            (1536, 1, true),
+            (42260, 1, true),
+            (42260, 10, false),
+        ] {
+            let mut sample = GroupSample::default();
+            for i in 0..GroupSample::SIZE as u64 {
+                if !sample.observe((i.is_multiple_of(stride)).then_some(i % unique)) {
+                    break;
+                }
+            }
+            assert_eq!(sample.many(), expected);
+            assert!(sample.seen <= GroupSample::SIZE);
+        }
+    }
 
     /// The decoded fields of the first FOR's streaming plan, `Some(None)`
     /// for whole documents, `None` when the query is not streamed.

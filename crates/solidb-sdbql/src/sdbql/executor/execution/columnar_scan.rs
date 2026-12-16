@@ -2758,9 +2758,9 @@ impl QueryExecutor<'_> {
                     .collect_top
                     .lock()
                     .clone()
-                    .filter(|(body, ..)| *body == at)
+                    .filter(|top| top.body == at)
             })
-            .map(|(_, var, ascending, k)| (var, ascending, k))
+            .map(|top| (top.variable, top.ascending, top.k))
             .filter(|_| left.is_empty() && set.tail.is_empty());
         // The plain tables become groups: all of them, or, for such a
         // query and when every thread kept its sums plain, only those that

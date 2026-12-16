@@ -592,6 +592,22 @@ fn row_policy_is_applied_per_document() {
     assert_eq!(on, run_as(false));
     let total: i64 = on.iter().map(|g| g["n"].as_i64().unwrap()).sum();
     assert_eq!(total, 20, "only acme's rows: {on:?}");
+    for (sql, expected) in [
+        (
+            "FOR o IN orders COLLECT AGGREGATE totals=SUM_BY_KEY(o.tenant,o.n) RETURN totals",
+            json!([{"key":"acme","amount":380}]),
+        ),
+        (
+            "FOR o IN orders COLLECT k=o.n AGGREGATE t=SUM(o.n) SORT t DESC,k ASC LIMIT 1 RETURN k",
+            json!(38),
+        ),
+    ] {
+        let rows = QueryExecutor::new(&engine)
+            .with_principal(viewer.clone())
+            .execute(&parse(sql).unwrap())
+            .unwrap();
+        assert_eq!(rows, [expected]);
+    }
     let explain = QueryExecutor::new(&engine)
         .with_principal(viewer.clone())
         .explain(&query)

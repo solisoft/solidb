@@ -104,8 +104,8 @@
   }
  ],
  "prev": {
-  "name": "STRING_AGG",
-  "href": "/docs/sdbql/functions/string_agg"
+  "name": "SUM_BY_KEY",
+  "href": "/docs/sdbql/functions/sum_by_key"
  },
  "next": {
   "name": "TOP_K_BY",

@@ -30,7 +30,7 @@ use super::super::types::Context;
 use super::super::{compare_values, QueryExecutor};
 use super::clauses::BUDGET_CHECK_INTERVAL;
 use crate::error::{DbError, DbResult};
-use crate::sdbql::ast::{AggregateExpr, CollectClause, Expression, Grouping};
+use crate::sdbql::ast::{AggregateExpr, BodyClause, CollectClause, Expression, Grouping};
 
 /// Hidden binding on every `COLLECT` output row: the bitmask of group
 /// variables that were rolled up on this row. Bit `i` set means group
@@ -41,6 +41,19 @@ pub(in crate::sdbql::executor) const GROUPING_MASK: &str = "\u{0}grouping";
 /// `GROUPING(name)` can find its bit. A leading NUL keeps both names out of
 /// any identifier a query can write.
 pub(in crate::sdbql::executor) const GROUP_VARS: &str = "\u{0}group_vars";
+
+/// A typed scan can supply both fields of SUM_BY_KEY without constructing
+/// an intermediate JSON array or copying the key on every row.
+pub(super) enum FoldInput<'r> {
+    Single(Option<Datum<'r>>),
+    ByKey(Datum<'r>, Datum<'r>),
+}
+
+impl<'r> From<Option<Datum<'r>>> for FoldInput<'r> {
+    fn from(value: Option<Datum<'r>>) -> Self {
+        Self::Single(value)
+    }
+}
 
 /// One group under construction.
 struct Group {
@@ -93,6 +106,8 @@ pub(super) struct CollectFold<'c> {
     /// Whether the periodic check bounds the values held; off for a fold
     /// over one partition, whose caller bounds them across partitions.
     check_held: bool,
+    /// A key whose equality may depend on the preceding ranges.
+    ambiguous_key: bool,
     keep_validated: bool,
     /// Buffers for a row's key and arguments, kept between rows (emptied,
     /// they hold nothing borrowed).
@@ -143,6 +158,7 @@ impl<'c> CollectFold<'c> {
             seen: 0,
             base: 0,
             check_held: true,
+            ambiguous_key: false,
             keep_validated: collect.into_var.is_none() || collect.keep_vars.is_empty(),
             key_buf: Vec::new(),
             arg_buf: Vec::new(),
@@ -227,7 +243,7 @@ impl<'c> CollectFold<'c> {
         &mut self,
         ex: &QueryExecutor<'_>,
         key: &[Datum<'r>],
-        args: impl Iterator<Item = Option<Datum<'r>>>,
+        args: impl Iterator<Item = impl Into<FoldInput<'r>>>,
         ordinal: u64,
     ) -> DbResult<()> {
         debug_assert!(self.collect.into_var.is_none());
@@ -252,7 +268,7 @@ impl<'c> CollectFold<'c> {
             return Ok(());
         }
         let ordinal = self.next_ordinal();
-        let gi = self.fold_datums(ex, key, std::iter::empty(), ordinal)?;
+        let gi = self.fold_datums(ex, key, std::iter::empty::<FoldInput<'_>>(), ordinal)?;
         let group = &mut self.groups[gi];
         group.count += rows as i64 - 1;
         for (i, (acc, values)) in group.aggregates.iter_mut().zip(args).enumerate() {
@@ -342,9 +358,12 @@ impl<'c> CollectFold<'c> {
         &mut self,
         ex: &QueryExecutor<'_>,
         key: &[Datum<'r>],
-        args: impl Iterator<Item = Option<Datum<'r>>>,
+        args: impl Iterator<Item = impl Into<FoldInput<'r>>>,
         ordinal: u64,
     ) -> DbResult<usize> {
+        if !self.check_held && key.iter().any(Datum::ambiguous_key) {
+            self.ambiguous_key = true;
+        }
         let hash = key_hash(key);
         let bucket = self.index.entry(hash).or_default();
         let groups = &mut self.groups;
@@ -373,7 +392,16 @@ impl<'c> CollectFold<'c> {
             if self.shared[i] != i {
                 continue;
             }
-            if acc.push(value, ordinal) {
+            let kept = match value.into() {
+                FoldInput::Single(value) => acc.push(value, ordinal),
+                FoldInput::ByKey(key, amount) => {
+                    let AggregateAccumulator::ByKey(sums) = acc else {
+                        unreachable!("keyed argument for a different aggregate")
+                    };
+                    amount.as_number().is_some_and(|n| sums.add(key, n))
+                }
+            };
+            if kept {
                 if acc.holds_numbers() {
                     self.numbers += 1;
                 } else {
@@ -454,11 +482,35 @@ impl<'c> CollectFold<'c> {
             })
     }
 
+    /// A global distribution can also be merged in strictly increasing
+    /// range order if its observed keys have transitive equality. An index
+    /// worker may interleave ranges, so only the full scan may use this.
+    pub(super) fn ordered_sums(collect: &CollectClause) -> bool {
+        collect.into_var.is_none()
+            && collect.group_vars.is_empty()
+            && collect.aggregates.iter().all(|a| {
+                AggKind::resolve(&a.function, a.argument.is_some())
+                    .is_some_and(|k| k == AggKind::SumByKey || AggregateAccumulator::mergeable(k))
+            })
+    }
+
+    pub(super) fn needs_serial(&self) -> bool {
+        self.ambiguous_key
+            || (self.collect.group_vars.is_empty()
+                && self.groups.first().is_some_and(|group| {
+                    group.aggregates.iter().any(
+                        |a| matches!(a, AggregateAccumulator::ByKey(sums) if sums.needs_serial),
+                    )
+                }))
+    }
+
     /// Fold in `other`, a fold of the same COLLECT over other rows, numbered
     /// in the same sequence: the result is the fold of all the rows, in
     /// whatever order or interleaving the two saw them. A group's key is the
-    /// one of its earliest row. Only for [`Self::mergeable`] clauses.
+    /// one of its earliest row. For [`Self::ordered_sums`] only, the caller
+    /// must merge in range order after checking [`Self::needs_serial`].
     pub(super) fn merge(&mut self, other: CollectFold<'_>) {
+        self.ambiguous_key |= other.ambiguous_key;
         self.seen += other.seen;
         for group in other.groups {
             let hash = value_key_hash(&group.key);
@@ -488,6 +540,110 @@ impl<'c> CollectFold<'c> {
         self.numbers += other.numbers;
     }
 
+    /// Once the local scan has seen all rows, select a small top k before
+    /// sorting by group key and allocating a Context for every group. The
+    /// ordinary SORT/LIMIT still orders the winners and applies the offset.
+    pub(super) fn finish_scan(
+        mut self,
+        ex: &QueryExecutor<'_>,
+        body: &[BodyClause],
+    ) -> DbResult<Vec<Context>> {
+        ex.check_budget(self.held())?;
+        let top = ex.caches.collect_top.lock().clone();
+        if let Some(top) = top.filter(|t| {
+            t.body == body.as_ptr() as usize
+                && t.k.saturating_mul(4) < self.groups.len()
+                && matches!(body.last(), Some(BodyClause::Collect(c))
+                if std::ptr::eq(c, self.collect))
+        }) {
+            if let Some(key_asc) = top.key_ascending {
+                self.select_top(&top, key_asc);
+            }
+        }
+        self.finish(ex)
+    }
+
+    fn select_top(&mut self, top: &super::super::CollectTop, key_asc: bool) {
+        let c = self.collect;
+        let [(key, _)] = c.group_vars.as_slice() else {
+            return;
+        };
+        // Restrict both the sort and the output to unambiguous bindings.
+        // Fallible finalizers in *any* group must still report their errors.
+        if c.into_var.is_some()
+            || c.grouping != Grouping::None
+            || *key == top.variable
+            || c.count_var.as_ref() == Some(key)
+            || c.aggregates.iter().any(|a| {
+                a.variable == *key
+                    || !a.options.is_empty()
+                    || !matches!(
+                        AggKind::resolve(&a.function, a.argument.is_some()),
+                        Some(AggKind::Sum | AggKind::CountRows | AggKind::CountNonNull)
+                    )
+            })
+        {
+            return;
+        }
+        // Aggregates are bound after WITH COUNT, in declaration order.
+        let agg = c
+            .aggregates
+            .iter()
+            .rposition(|a| a.variable == top.variable);
+        if agg.is_none() && c.count_var.as_ref() != Some(&top.variable) {
+            return;
+        }
+        let mut ranks = Vec::with_capacity(self.groups.len());
+        for (i, group) in self.groups.iter().enumerate() {
+            // Avoid non-transitive mixed integer/float comparisons near 2^53.
+            if !matches!(
+                &group.key[0],
+                Value::String(_) | Value::Null | Value::Bool(_)
+            ) && !group.key[0].is_i64()
+                && !group.key[0].is_u64()
+            {
+                return;
+            }
+            let rank = match agg.map(|i| &group.aggregates[i]) {
+                Some(AggregateAccumulator::Sum(sum)) => {
+                    sum.integer().unwrap_or_else(|| Value::from(sum.value()))
+                }
+                Some(
+                    AggregateAccumulator::CountRows(n) | AggregateAccumulator::CountNonNull(n),
+                ) => Value::from(*n),
+                None => Value::from(group.count),
+                _ => return,
+            };
+            let Some(number) = rank.as_f64().filter(|v| v.abs() < (1u64 << 53) as f64) else {
+                return;
+            };
+            ranks.push((i, number));
+        }
+        ranks.select_nth_unstable_by(top.k, |(i, a), (j, b)| {
+            let order = a.partial_cmp(b).unwrap();
+            let primary = if top.ascending {
+                order
+            } else {
+                order.reverse()
+            };
+            primary.then_with(|| {
+                let keys = compare_values(&self.groups[*i].key[0], &self.groups[*j].key[0]);
+                if key_asc {
+                    keys
+                } else {
+                    keys.reverse()
+                }
+            })
+        });
+        ranks.truncate(top.k);
+        // Remove in descending index order so swaps cannot move a winner.
+        ranks.sort_unstable_by_key(|(i, _)| std::cmp::Reverse(*i));
+        self.groups = ranks
+            .into_iter()
+            .map(|(i, _)| self.groups.swap_remove(i))
+            .collect();
+    }
+
     /// One row per group, ordered by key.
     ///
     /// `ROLLUP` and `CUBE` are expanded here, after every shard and every
@@ -495,6 +651,11 @@ impl<'c> CollectFold<'c> {
     /// the same state they send for an ordinary `COLLECT`.
     pub(super) fn finish(mut self, ex: &QueryExecutor<'_>) -> DbResult<Vec<Context>> {
         let collect = self.collect;
+        // Also bound the last partial batch of a scan. A single output
+        // group may contain several large keyed distributions.
+        if self.retained > 0 {
+            ex.check_budget(self.held())?;
+        }
         self.expand_grouping(ex)?;
         // AQL: with no group variables, COLLECT always yields exactly one
         // row — over empty input `WITH COUNT INTO n` is 0 and the aggregates

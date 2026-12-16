@@ -146,7 +146,7 @@
   "href": "/docs/sdbql/functions/percentile_if"
  },
  "next": {
-  "name": "SUM_IF",
-  "href": "/docs/sdbql/functions/sum_if"
+  "name": "SUM_BY_KEY",
+  "href": "/docs/sdbql/functions/sum_by_key"
  }
 }

@@ -81,6 +81,16 @@ impl Positions {
         keys: &[T],
         key: &Datum<'_>,
     ) -> bool {
+        self.distinct_position(keys, key) == keys.len()
+    }
+
+    /// Return the first matching representative, or reserve the next slot.
+    /// The caller must append the key when the result is `keys.len()`.
+    pub(super) fn distinct_position<T: std::borrow::Borrow<Value>>(
+        &mut self,
+        keys: &[T],
+        key: &Datum<'_>,
+    ) -> usize {
         use std::collections::hash_map::Entry;
         let next = keys.len();
         match self.heads.entry(self.datum_hash(key)) {
@@ -89,11 +99,17 @@ impl Positions {
             }
             Entry::Occupied(mut head) => {
                 let mut pos = *head.get();
+                // Newest first. A float can match two distinct large
+                // integers, so follow the chain back to the earliest one.
+                let mut found = None;
                 while let Some(previous) = keys.get(pos) {
                     if key.eq_value(previous.borrow()) {
-                        return false;
+                        found = Some(pos);
                     }
                     pos = self.links.get(pos).copied().unwrap_or(usize::MAX);
+                }
+                if let Some(pos) = found {
+                    return pos;
                 }
                 // Unequal keys with one hash, including adjacent integers
                 // above 2^53. Only such collisions need an extra link.
@@ -101,7 +117,7 @@ impl Positions {
                 self.links.push(head.insert(next));
             }
         }
-        true
+        next
     }
 
     #[inline]

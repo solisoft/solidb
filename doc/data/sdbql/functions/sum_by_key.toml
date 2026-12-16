@@ -1,0 +1,93 @@
+name = "SUM_BY_KEY"
+category = "aggregate"
+signature = "SUM_BY_KEY(key, amount)"
+summary = "Returns one sum per distinct key within a group."
+forms = ["aggregate"]
+see_also = ["SUM", "SUM_IF", "OBJECT_AGG", "COUNT_DISTINCT"]
+
+description = '''
+Use several calls in one [[collect|COLLECT AGGREGATE]] to total the same rows by different fields. For example, an order can contribute to a total for its customer and a separate total for its store. Each call keeps a running [[SUM]] per key.
+
+Only numeric amounts contribute. Zero creates a key. A missing, nonnumeric or `null` amount skips the row for this call alone. Write `SUM_BY_KEY(k, 1)` to count rows per key or `SUM_BY_KEY(k, paid ? total : null)` to include only paid orders.
+
+Keys use the equality of `COLLECT`. Numbers and strings stay separate. A missing key joins the `null` key. The first contributing row supplies the key shown in each result. The entries follow the order in which the contributing keys first appear. Use an explicit `SORT` for a ranking or a stable display across different scan orders.
+'''
+
+notes = '''
+- Each distinct contributing key counts towards the intermediate row limit.
+- Each result entry has two fields, `key` and `amount`. A group with no numeric amounts returns `[]`.
+- This aggregate takes two arguments in `COLLECT AGGREGATE`. It has no scalar or window form.
+- A subtotal in `ROLLUP` or `CUBE` combines the distributions of its detail groups in group creation order.
+'''
+
+[[params]]
+name = "key"
+type = "any"
+desc = "A grouping value, including arrays, objects and `null`."
+
+[[params]]
+name = "amount"
+type = "any"
+desc = "A number to add. Other values make no contribution."
+
+[returns]
+type = "array"
+desc = "One `{ key, amount }` entry per contributing key."
+
+[[examples]]
+title = "Hours by team and active hours by owner in one pass"
+query = '''
+FOR r IN [
+  {team: "a", owner: "Jo", hours: 2, active: true},
+  {team: "b", owner: "Jo", hours: 3, active: true},
+  {team: "a", owner: "Lee", hours: 7, active: false}
+]
+  COLLECT AGGREGATE teams = SUM_BY_KEY(r.team, r.hours),
+                    owners = SUM_BY_KEY(r.owner, r.active ? r.hours : null)
+  RETURN { teams, owners }
+'''
+result = '''
+[
+  {
+    "owners": [{"amount": 5, "key": "Jo"}],
+    "teams": [{"amount": 9, "key": "a"}, {"amount": 3, "key": "b"}]
+  }
+]
+'''
+
+[[examples]]
+title = "Keep zero amounts and distinguish a number from text"
+query = '''
+FOR r IN [[1, 3], [1.0, -3], ["1", 2], [null, 0], ["skip", null]]
+  COLLECT AGGREGATE totals = SUM_BY_KEY(r[0], r[1])
+  RETURN totals
+'''
+result = '''
+[
+  [
+    {"amount": 0, "key": 1},
+    {"amount": 2, "key": "1"},
+    {"amount": 0, "key": null}
+  ]
+]
+'''
+
+[[examples]]
+title = "Rank totals and break ties by key"
+query = '''
+LET totals = FIRST(
+  FOR r IN [["B", 3], ["A", 2], ["A", 1], ["C", 1]]
+    COLLECT AGGREGATE t = SUM_BY_KEY(r[0], r[1])
+    RETURN t
+)
+FOR t IN totals
+  SORT t.amount DESC, t.key ASC
+  LIMIT 2
+  RETURN [t.key, t.amount]
+'''
+result = '''
+[
+  ["A", 3],
+  ["B", 3]
+]
+'''

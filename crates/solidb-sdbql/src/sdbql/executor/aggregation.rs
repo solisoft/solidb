@@ -293,6 +293,8 @@ pub(super) enum AggKind {
     /// `OBJECT_AGG(key, value)`: `{ [key]: value }` over the group's rows;
     /// a null key is skipped, a repeated key keeps the latest row's value.
     ObjectAgg,
+    /// One exact sum per distinct key with a numeric contribution.
+    SumByKey,
     /// `APPROX_PERCENTILE(x, p)` / `APPROX_PERCENTILES(x, [p, …])` (card
     /// #1142): from a bounded sketch, within 1 %, in O(1) memory per group.
     ApproxPercentile {
@@ -373,6 +375,7 @@ impl AggKind {
             "DEC_AVG" => Self::DecAvg,
             "PERCENTILES" => Self::Percentiles,
             "OBJECT_AGG" => Self::ObjectAgg,
+            "SUM_BY_KEY" => Self::SumByKey,
             "APPROX_PERCENTILE" => Self::ApproxPercentile { many: false },
             "APPROX_PERCENTILES" => Self::ApproxPercentile { many: true },
             "CORR" => Self::Bivariate(Bivariate::Corr),
@@ -408,6 +411,7 @@ impl AggKind {
                 | Self::Last
                 | Self::StringAgg
                 | Self::ObjectAgg
+                | Self::SumByKey
         )
     }
 }
@@ -433,6 +437,56 @@ fn pair_of(value: Datum<'_>) -> Option<(Value, Value)> {
             Some((first, second))
         }
         _ => None,
+    }
+}
+
+/// Retain a key only on its first numeric contribution. Keep input order
+/// (including the first representation of equal keys) like UNIQUE. Partial
+/// sums over arbitrary partitions cannot preserve that choice in general.
+#[derive(Default, Clone)]
+pub(super) struct KeyedSums {
+    index: Positions,
+    keys: Vec<Value>,
+    sums: Vec<ExactSum>,
+    /// A large float may equal two distinct integers. Remember even a
+    /// contribution whose key matched an earlier representative. Composite
+    /// keys may contain such a float at any depth.
+    pub(super) needs_serial: bool,
+}
+
+impl KeyedSums {
+    fn slot(&mut self, key: Datum<'_>) -> (&mut ExactSum, bool) {
+        let i = self.index.distinct_position(&self.keys, &key);
+        let new = i == self.keys.len();
+        if new {
+            self.keys.push(key.into_value());
+            self.sums.push(ExactSum::default());
+        }
+        (&mut self.sums[i], new)
+    }
+
+    pub(super) fn add(&mut self, key: Datum<'_>, n: &serde_json::Number) -> bool {
+        self.needs_serial |= key.ambiguous_key();
+        let (sum, new) = self.slot(key);
+        sum.add_number(n);
+        new
+    }
+
+    fn finish(self) -> Value {
+        Value::Array(
+            self.keys
+                .into_iter()
+                .zip(self.sums)
+                .map(|(key, sum)| {
+                    let amount = sum.integer().unwrap_or_else(|| float_value(sum.value()));
+                    Value::Object(
+                        [("key".into(), key), ("amount".into(), amount)]
+                            .into_iter()
+                            .collect(),
+                    )
+                })
+                .collect(),
+        )
     }
 }
 
@@ -579,6 +633,7 @@ pub(super) enum AggregateAccumulator {
     CountRows(i64),
     CountNonNull(i64),
     Sum(ExactSum),
+    ByKey(Box<KeyedSums>),
     Avg {
         sum: ExactSum,
         count: i64,
@@ -965,6 +1020,7 @@ impl AggregateAccumulator {
             AggKind::CountRows => Self::CountRows(0),
             AggKind::CountNonNull => Self::CountNonNull(0),
             AggKind::Sum => Self::Sum(ExactSum::default()),
+            AggKind::SumByKey => Self::ByKey(Box::default()),
             AggKind::Avg => Self::Avg {
                 sum: ExactSum::default(),
                 count: 0,
@@ -1116,6 +1172,10 @@ impl AggregateAccumulator {
                 }
                 false
             }
+            Self::ByKey(sums) => match value.and_then(pair_of) {
+                Some((key, Value::Number(n))) => sums.add(Datum::of(Cow::Owned(key)), &n),
+                _ => false,
+            },
             Self::Avg { sum, count } => {
                 if let Some(n) = value.as_ref().and_then(Datum::as_f64) {
                     sum.add(n);
@@ -1756,6 +1816,7 @@ impl AggregateAccumulator {
             Self::CountRows(n) => Self::CountRows(*n),
             Self::CountNonNull(n) => Self::CountNonNull(*n),
             Self::Sum(sum) => Self::Sum(sum.clone()),
+            Self::ByKey(sums) => Self::ByKey(sums.clone()),
             Self::Avg { sum, count } => Self::Avg {
                 sum: sum.clone(),
                 count: *count,
@@ -1999,6 +2060,16 @@ impl AggregateAccumulator {
                 a.extend(b);
                 0
             }
+            // ROLLUP/CUBE combine the detail distributions in group order.
+            (Self::ByKey(a), Self::ByKey(b)) => {
+                let mut dropped = 0;
+                for (key, sum) in b.keys.into_iter().zip(b.sums) {
+                    let (target, new) = a.slot(Datum::of(Cow::Owned(key)));
+                    target.merge(&sum);
+                    dropped += usize::from(!new);
+                }
+                dropped
+            }
             (Self::Unique { values: a, .. }, Self::Unique { values: b, .. }) => a.merge(b),
             (Self::ArgBest { best, max }, Self::ArgBest { best: Some(b), .. }) => {
                 let wanted = if *max { Greater } else { Less };
@@ -2212,6 +2283,7 @@ impl AggregateAccumulator {
         match self {
             Self::CountRows(n) | Self::CountNonNull(n) => Value::Number(n.into()),
             Self::Sum(sum) => sum.integer().unwrap_or_else(|| float_value(sum.value())),
+            Self::ByKey(sums) => sums.finish(),
             Self::Avg { count: 0, .. } => Value::Null,
             Self::Avg { sum, count } => float_value(sum.value() / count as f64),
             Self::Min(v) | Self::Max(v) => v.map_or(Value::Null, |(v, _)| v),

@@ -114,7 +114,7 @@ the wrong type, and with an empty group.
 | To compute | Functions |
 |---|---|
 | A count | [[COUNT]], [[COUNT_IF]], [[COUNT_DISTINCT]], [[COUNT_DISTINCT_IF]], [[APPROX_COUNT_DISTINCT]], [[APPROX_COUNT_DISTINCT_IF]] |
-| A total, a mean | [[SUM]], [[SUM_IF]], [[AVG]], [[AVG_IF]] |
+| A total, a mean | [[SUM]], [[SUM_IF]], [[SUM_BY_KEY]], [[AVG]], [[AVG_IF]] |
 | An extreme | [[MIN]], [[MAX]], [[MIN_IF]], [[MAX_IF]] |
 | The value of the row that holds an extreme | [[ARG_MIN]], [[ARG_MAX]] |
 | One value of the group | [[FIRST]], [[LAST]], [[ANY_VALUE]] |
@@ -141,7 +141,7 @@ Three shapes of call:
   errors: write `COUNT()` and `COUNT_DISTINCT(x)`.
 - Some functions read two values on every row: `ARG_MAX(value, by)`,
   `SUM_IF(expr, condition)` and the other `_IF` functions,
-  `OBJECT_AGG(key, value)`.
+  `SUM_BY_KEY(key, amount)`, `OBJECT_AGG(key, value)`.
 - Some take settings after the expression: `PERCENTILE(expr, 95)`,
   `STRING_AGG(expr, ", ")`, `DEC_AVG(expr, 2)`. A setting is a constant or a
   [[bind-variables|bind variable]], the same for every row.
@@ -721,8 +721,9 @@ an array.
 ## Memory and speed {#performance}
 
 A `COLLECT` holds one entry per group, plus what the aggregates keep: one
-number for a `SUM`, every value for `ARRAY_AGG`, `UNIQUE`, `MEDIAN` or
-`COUNT_DISTINCT`, every row for `INTO`.
+number for a `SUM`, one sum per contributing key for [[SUM_BY_KEY]], every
+value for `ARRAY_AGG` or `MEDIAN`, each distinct value for `UNIQUE` or
+`COUNT_DISTINCT`, and every row for `INTO`.
 
 When the `COLLECT` follows a loop over a collection with only `FILTER` and
 `LET` between them, the documents are grouped as they are read and never
@@ -740,12 +741,17 @@ only store, total from the stored bytes)`. A function call, a `LET`, an
 `INTO` or a system field such as `_key` decodes what it needs, with the
 same result.
 
-On a large collection such a scan is split into key ranges read on several
-threads, and the partial groups are merged. Every aggregate takes part
-except `ARRAY_AGG`, `UNIQUE` and `SORTED_UNIQUE`, which keep the scan on one
-thread. The answer is the one-thread answer, to the bit. `EXPLAIN` then
-mentions `key ranges read in parallel`, and `SOLIDB_SCAN_THREADS` sets how
-many threads a scan may use.
+On a large collection the engine can read key ranges in parallel and
+merge the partial groups. `SOLIDB_SCAN_THREADS` caps the number of threads.
+For eligible grouped scans, `EXPLAIN` gives an upper bound. At execution
+time a sample of the stored fields can reduce the number of ranges when
+many rows start new groups. Aggregates such as `ARRAY_AGG` keep the scan
+on one thread. A global `SUM_BY_KEY` can merge ranges in scan order.
+
+When a final `COLLECT` groups by one key and computes sums or counts,
+`SORT total DESC, key ASC LIMIT 10` can select the winning groups before
+building rows. All groups still contribute to the memory limit. A computed
+tie breaker or a subtotal can require the full result.
 
 Put the conditions on rows before the `COLLECT`. There they shrink what is
 grouped and can be served by an index; a `FILTER` after it only hides

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- [`SUM_BY_KEY(key, amount)`](docs/collect-performance.md) computes several distributions in a single `COLLECT AGGREGATE` without retaining the input rows.
+- For large numbers of groups, eligible scans can use fewer parallel partitions. A final `SORT` on a sum or count with a small `LIMIT` can select winners before building result rows.
+
 ## [3.8.3](https://github.com/solisoft/solidb/compare/v3.8.2...v3.8.3) (2026-12-16)
 
 - Simple filters and projections can feed [distinct operations](docs/array-distinct.md) such as `UNIQUE`, `SORTED_UNIQUE`, `DISTINCT_BY` and `COUNT_DISTINCT_BY`. `COUNT` and `LENGTH` can skip copying the selected rows and sorting the result.
