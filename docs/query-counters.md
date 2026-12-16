@@ -1,7 +1,7 @@
 # Per-query counters and native response sizes
 
-This development feature is disabled by default. SoliDB 3.8.4 does not include
-the server flag. Start a server that supports it with `solidb --metrics` and
+SoliDB 3.9.0 introduces optional query counters. They are disabled by default.
+Start the server with `solidb --metrics` and
 request `profile: "counters"` on individual queries. The flag leaves Prometheus
 `/metrics`, its access controls and the existing process-wide metrics unchanged.
 To disable request counters again, restart without the flag. An embedded server
