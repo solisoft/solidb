@@ -112,8 +112,8 @@
   }
  ],
  "prev": {
-  "name": "DOCUMENT",
-  "href": "/docs/sdbql/functions/document"
+  "name": "DOCUMENT_FIELD",
+  "href": "/docs/sdbql/functions/document_field"
  },
  "next": {
   "name": "EXISTS",

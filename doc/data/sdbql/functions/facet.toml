@@ -1,0 +1,37 @@
+name = "FACET"
+category = "aggregate"
+signature = "FACET(value)"
+forms = ["aggregate"]
+summary = "Counts the rows that contain each distinct label."
+see_also = ["SUM_BY_KEY", "COUNT_DISTINCT"]
+
+description = '''
+In [[collect|COLLECT AGGREGATE]], pass a scalar or a flat array. Repeated labels within one row count once. Missing values and `null` are skipped. Objects and nested arrays are errors. Several facets can share a scan.
+'''
+
+notes = '''
+- Keys are strings. The number `1` and the string `"1"` share a counter.
+- Distinct labels count towards the intermediate row limit.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "A string, number, boolean or flat array of labels."
+
+[returns]
+type = "object"
+desc = "Row count per label, or an empty object when no label contributes."
+
+[[examples]]
+title = "Count products by tag"
+query = '''
+FOR tags IN [["sale", "sale", "red"], ["red"], null]
+  COLLECT AGGREGATE counts = FACET(tags)
+  RETURN counts
+'''
+result = '''
+[
+  {"red": 2, "sale": 1}
+]
+'''

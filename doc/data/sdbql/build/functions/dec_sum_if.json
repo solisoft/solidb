@@ -108,7 +108,7 @@
   "href": "/docs/sdbql/functions/count_if"
  },
  "next": {
-  "name": "FIRST_NON_NULL",
-  "href": "/docs/sdbql/functions/first_non_null"
+  "name": "FACET",
+  "href": "/docs/sdbql/functions/facet"
  }
 }

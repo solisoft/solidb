@@ -84,7 +84,7 @@
   "href": "/docs/sdbql/functions/collection_count"
  },
  "next": {
-  "name": "CREATE_VIEW",
-  "href": "/docs/sdbql/functions/create_view"
+  "name": "COLLECTION_REVISIONS",
+  "href": "/docs/sdbql/functions/collection_revisions"
  }
 }

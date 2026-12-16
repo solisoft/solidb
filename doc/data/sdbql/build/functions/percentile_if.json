@@ -84,7 +84,7 @@
   "href": "/docs/sdbql/functions/percentiles_if"
  },
  "next": {
-  "name": "STRING_AGG",
-  "href": "/docs/sdbql/functions/string_agg"
+  "name": "SPREAD_SUM",
+  "href": "/docs/sdbql/functions/spread_sum"
  }
 }

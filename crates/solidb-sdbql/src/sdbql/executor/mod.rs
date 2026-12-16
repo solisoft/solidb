@@ -15,6 +15,7 @@ mod catalog;
 mod const_fold;
 mod data_source;
 mod datum;
+mod distribution;
 mod evaluate;
 pub mod exact_sum;
 mod execution;

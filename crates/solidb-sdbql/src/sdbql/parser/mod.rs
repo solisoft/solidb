@@ -364,8 +364,34 @@ impl Parser {
         // allocation hint.
         if let Some(offset) = offset_expr {
             limit_clause = Some(LimitClause {
+                paginate: false,
                 offset,
                 count: limit_clause.and_then(|limit| limit.count),
+            });
+        }
+
+        if self.ident_eq("PAGINATE") {
+            if limit_clause.is_some() {
+                return Err(DbError::ParseError(
+                    "PAGINATE replaces LIMIT and OFFSET".into(),
+                ));
+            }
+            self.advance();
+            let offset = self.parse_expression()?;
+            self.expect(Token::Comma)?;
+            let count = self.parse_expression()?;
+            if ![&offset, &count]
+                .iter()
+                .all(|e| matches!(e, Expression::BindVariable(_) | Expression::Literal(_)))
+            {
+                return Err(DbError::ParseError(
+                    "PAGINATE takes literal or bound page and size".into(),
+                ));
+            }
+            limit_clause = Some(LimitClause {
+                paginate: true,
+                offset,
+                count: Some(count),
             });
         }
 
@@ -382,6 +408,12 @@ impl Parser {
         let mut post_limit_lets = Vec::new();
         while matches!(self.current_token(), Token::Let) {
             post_limit_lets.extend(self.parse_let_clause()?);
+        }
+
+        if limit_clause.as_ref().is_some_and(|l| l.paginate)
+            && !matches!(self.current_token(), Token::Return)
+        {
+            return Err(DbError::ParseError("PAGINATE requires RETURN".into()));
         }
 
         // A mutation after SORT / LIMIT (card #1193): `FOR d IN c SORT d.at
@@ -634,6 +666,13 @@ impl Parser {
             explain: None,
             qualify,
         };
+        if query.paginated()
+            && (query.has_mutations() || query.return_clause.as_ref().is_none_or(|r| r.distinct))
+        {
+            return Err(DbError::ParseError(
+                "PAGINATE requires a read and a non-distinct RETURN".into(),
+            ));
+        }
         self.stamp_explain(&mut query, explain)?;
         mark_mutation_bindings(&mut query);
         Ok(query)

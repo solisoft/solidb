@@ -22,7 +22,8 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
-    <p>No unreleased changes yet.</p>
+    <p><a href="/docs/sdbql/limit#paginate">PAGINATE</a> returns a page with its total. Eligible aggregate subqueries can share one scan.</p>
+    <p>Use <a href="/docs/sdbql/functions/facet">FACET</a> for label counts and <a href="/docs/sdbql/functions/spread_sum">SPREAD_SUM</a> for calendar allocations. <a href="/docs/sdbql/functions/document_field">DOCUMENT_FIELD</a> reads one field by key. <a href="/docs/sdbql/functions/collection_revisions">COLLECTION_REVISIONS</a> reads several local revision tokens.</p>
   </section>
 
   <!-- 3.9.0 -->

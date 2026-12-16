@@ -445,7 +445,7 @@ impl<'e> TypedPlan<'e> {
         }
         let mut args = Vec::with_capacity(collect.aggregates.len());
         for agg in &collect.aggregates {
-            if agg.function != "HISTOGRAM" {
+            if !matches!(agg.function.as_str(), "HISTOGRAM" | "FACET") {
                 super::super::aggregation::AggKind::resolve(&agg.function, agg.argument.is_some())?;
             }
             args.push(match &agg.argument {

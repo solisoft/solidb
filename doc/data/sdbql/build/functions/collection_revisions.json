@@ -1,0 +1,72 @@
+{
+ "name": "COLLECTION_REVISIONS",
+ "slug": "collection_revisions",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads a local revision token for each distinct collection name.",
+ "summary_html": "Reads a local revision token for each distinct collection name.",
+ "signatures": [
+  {
+   "text": "COLLECTION_REVISIONS(names)",
+   "html": "<span class=\"sg-fn\">COLLECTION_REVISIONS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"names\">names</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "names",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Unqualified collection names in the current database."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "One opaque string per name. Compare for equality only."
+ },
+ "description_html": "<p>Read this object before and after computing a report on one node. Publish only if the objects match. Check permissions and compare against a fresh read before serving the report. Each name uses the checks and local visibility rules of <a class=\"ref\" href=\"/docs/sdbql/functions/collection_revision\"><code>COLLECTION_REVISION</code></a>. A denied or missing collection fails the entire call.</p>",
+ "notes_html": "<ul><li>The reads are sequential. They do not form an atomic snapshot across collections.</li><li>The result cache is bypassed. Transactions and collections subject to a row policy for this user are refused.</li><li>Replicas can lag. Writes affect a replica's token at local apply.</li></ul>",
+ "examples": [
+  {
+   "title": "Check a report dependency",
+   "text_html": "",
+   "query": "LET revisions = COLLECTION_REVISIONS([\"customers\", \"orders\", \"customers\"])\nRETURN revisions.customers == COLLECTION_REVISION(\"customers\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers",
+    "orders"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COLLECTION_REVISION",
+   "href": "/docs/sdbql/functions/collection_revision",
+   "summary": "Returns a local revision token for a collection without scanning its documents.",
+   "summary_html": "Returns a local revision token for a collection without scanning its documents."
+  },
+  {
+   "name": "ROW_POLICY",
+   "href": "/docs/sdbql/functions/row_policy",
+   "summary": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
+   "summary_html": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator."
+  }
+ ],
+ "prev": {
+  "name": "COLLECTION_REVISION",
+  "href": "/docs/sdbql/functions/collection_revision"
+ },
+ "next": {
+  "name": "CREATE_VIEW",
+  "href": "/docs/sdbql/functions/create_view"
+ }
+}

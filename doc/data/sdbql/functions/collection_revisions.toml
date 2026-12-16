@@ -1,0 +1,32 @@
+name = "COLLECTION_REVISIONS"
+category = "database"
+signature = "COLLECTION_REVISIONS(names)"
+summary = "Reads a local revision token for each distinct collection name."
+see_also = ["COLLECTION_REVISION", "ROW_POLICY"]
+
+description = '''
+Read this object before and after computing a report on one node. Publish only if the objects match. Check permissions and compare against a fresh read before serving the report. Each name uses the checks and local visibility rules of [[COLLECTION_REVISION]]. A denied or missing collection fails the entire call.
+'''
+
+notes = '''
+- The reads are sequential. They do not form an atomic snapshot across collections.
+- The result cache is bypassed. Transactions and collections subject to a row policy for this user are refused.
+- Replicas can lag. Writes affect a replica's token at local apply.
+'''
+
+[[params]]
+name = "names"
+type = "array"
+desc = "Unqualified collection names in the current database."
+
+[returns]
+type = "object"
+desc = "One opaque string per name. Compare for equality only."
+
+[[examples]]
+title = "Check a report dependency"
+query = '''
+LET revisions = COLLECTION_REVISIONS(["customers", "orders", "customers"])
+RETURN revisions.customers == COLLECTION_REVISION("customers")
+'''
+result = "true"

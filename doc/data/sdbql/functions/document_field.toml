@@ -1,0 +1,42 @@
+name = "DOCUMENT_FIELD"
+category = "object"
+signature = "DOCUMENT_FIELD(collection, key, path)"
+summary = "Reads a field by document key or by an ordered array of keys."
+see_also = ["DOCUMENT", "KEEP"]
+
+description = '''
+Use a dotted path such as `address.city` for nested object fields. A missing field, a missing document or a document hidden by a row policy contributes `null`. Array inputs preserve order, duplicate keys and missing positions.
+'''
+
+notes = '''
+- Transactions and row policies use full document reads.
+- A dot separates path components. Empty components are invalid.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "A document collection."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "A key or an array of string keys."
+
+[[params]]
+name = "path"
+type = "string"
+desc = "A field path."
+
+[returns]
+type = "any"
+desc = "One value or an array aligned with the supplied keys."
+
+[[examples]]
+title = "Keep the position of a missing customer"
+query = '''
+RETURN DOCUMENT_FIELD("customers", ["ada", "nobody", "ada"], "name")
+'''
+result = '''
+["Ada Morel", null, "Ada Morel"]
+'''

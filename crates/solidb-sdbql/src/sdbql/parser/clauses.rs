@@ -949,7 +949,16 @@ impl Parser {
                 // Two arguments read on every row (`ARG_MAX(v, by)`,
                 // `SUM_IF(x, cond)`): folded as the array of the two, which
                 // every path evaluates as any other argument.
-                let arg = if matches!(
+                let arg = if func == "SPREAD_SUM" {
+                    let start = arg.ok_or_else(|| {
+                        DbError::ParseError("SPREAD_SUM needs four arguments".into())
+                    })?;
+                    self.expect(Token::Comma)?;
+                    let end = self.with_in_allowed(|p| p.parse_expression())?;
+                    self.expect(Token::Comma)?;
+                    let amount = self.with_in_allowed(|p| p.parse_expression())?;
+                    Some(Expression::Array(vec![start, end, amount]))
+                } else if matches!(
                     func.as_str(),
                     "ARG_MIN_IF" | "ARG_MAX_IF" | "WEIGHTED_AVG_IF" | "OBJECT_AGG_IF"
                 ) {
@@ -1017,7 +1026,7 @@ impl Parser {
                     let most = match func.as_str() {
                         "PERCENTILE" | "QUANTILE" | "PERCENTILES" | "PERCENTILE_IF"
                         | "PERCENTILES_IF" => 2,
-                        "HISTOGRAM" => 1,
+                        "HISTOGRAM" | "SPREAD_SUM" => 1,
                         "APPROX_PERCENTILES_IF" => 1,
                         "STRING_AGG" | "GROUP_CONCAT" => 2,
                         "DEC_AVG" => 2,
@@ -1069,6 +1078,11 @@ impl Parser {
                     options.push(option);
                 }
 
+                if (func == "SPREAD_SUM" && options.len() != 1)
+                    || (func == "FACET" && arg.is_none())
+                {
+                    return Err(DbError::ParseError(format!("Invalid arguments for {func}")));
+                }
                 // `ORDER BY k [DESC], … [LIMIT n]` (card #1136): the keys are
                 // read on every row with the value, as `[expr, [k, …]]`.
                 let mut order = Vec::new();
@@ -1709,11 +1723,13 @@ impl Parser {
             let count = self.parse_expression()?;
 
             Ok(LimitClause {
+                paginate: false,
                 offset: first,
                 count: Some(count),
             })
         } else {
             Ok(LimitClause {
+                paginate: false,
                 offset: Expression::Literal(Value::Number(serde_json::Number::from(0))),
                 count: Some(first),
             })

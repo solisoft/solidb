@@ -14,6 +14,15 @@ use super::super::{CollectTop, QueryExecutor, ValueSet};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::*;
 
+fn page_result(results: Vec<Value>, start: usize, size: usize, total: usize) -> Vec<Value> {
+    let number = start / size + 1;
+    let pages = total.div_ceil(size);
+    let mut out =
+        serde_json::json!({"page":number,"pages":pages,"total":total,"has_more":number<pages});
+    out["items"] = Value::Array(results);
+    vec![out]
+}
+
 struct OrderedPage {
     collection: crate::storage::Collection,
     index: String,
@@ -374,8 +383,15 @@ impl<'a> QueryExecutor<'a> {
 
     /// Evaluate the `LET`s that precede the first `FOR` (evaluated once).
     fn bind_pre_for_lets(&self, query: &Query, bindings: &mut Context) -> DbResult<()> {
-        for let_clause in &query.let_clauses {
-            self.bind_let(let_clause, bindings)?;
+        let mut remaining = query.let_clauses.as_slice();
+        while let Some((head, rest)) = remaining.split_first() {
+            let n = self.share_collect(remaining, bindings)?;
+            if n == 0 {
+                self.bind_let(head, bindings)?;
+                remaining = rest;
+            } else {
+                remaining = &remaining[n..];
+            }
         }
         Ok(())
     }
@@ -409,6 +425,18 @@ impl<'a> QueryExecutor<'a> {
             Some(expr) => Some(eval(expr, "count")?),
             None => None,
         };
+        if limit.paginate {
+            let size = count
+                .filter(|n| *n > 0)
+                .ok_or_else(|| DbError::ExecutionError("PAGINATE size must be positive".into()))?;
+            let start = offset
+                .checked_sub(1)
+                .and_then(|i| i.checked_mul(size))
+                .ok_or_else(|| {
+                    DbError::ExecutionError("Invalid PAGINATE page or offset overflow".into())
+                })?;
+            return Ok((start, Some(size)));
+        }
         Ok((offset, count))
     }
 
@@ -467,6 +495,12 @@ impl<'a> QueryExecutor<'a> {
             return_has_windows || late_lets_have_windows || body_has_windows || qualify_has_windows;
         // QUALIFY and SAMPLE change the row set a fast path would return.
         let full_pipeline = query.needs_full_pipeline();
+        let page = if let Some(limit) = query.limit_clause.as_ref().filter(|l| l.paginate) {
+            let (start, size) = self.eval_limit(limit, &initial_bindings)?;
+            Some((start, size.unwrap()))
+        } else {
+            None
+        };
 
         if let Some((for_clause, fields)) =
             crate::sdbql::executor::projection::scan_projection(query)
@@ -907,7 +941,7 @@ impl<'a> QueryExecutor<'a> {
         // `ExecCaches::collect_top`.
         *self.caches.collect_top.lock() = match (&query.sort_clause, &query.limit_clause) {
             (Some(sort), Some(limit))
-                if !return_has_windows
+                if page.is_none() && !return_has_windows
                     && !late_lets_have_windows
                     && query.qualify.is_none()
                     // ROLLUP / CUBE builds its subtotals from every detail
@@ -948,13 +982,23 @@ impl<'a> QueryExecutor<'a> {
             }
             _ => None,
         };
+        let mut page_total = None;
+        let page_rows =
+            if let Some((start, size)) = page.filter(|_| !has_windows && query.qualify.is_none()) {
+                self.stream_page(query, &initial_bindings, start, size)?
+            } else {
+                None
+            };
         let streamed = if !return_has_windows && !late_lets_have_windows && !body_has_windows {
             self.stream_first_rows(query, &initial_bindings)?
         } else {
             None
         };
         let already_qualified = streamed.is_some();
-        let (rows, mutation_stats) = if let Some(rows) = streamed {
+        let (rows, mutation_stats) = if let Some((rows, total)) = page_rows {
+            page_total = Some(total);
+            (rows, MutationStats::new())
+        } else if let Some(rows) = streamed {
             (rows, MutationStats::new())
         } else if !query.body_clauses.is_empty() {
             self.execute_body_clauses(
@@ -990,6 +1034,7 @@ impl<'a> QueryExecutor<'a> {
                 self.apply_qualify(rows, qualify, query.return_clause.as_ref(), &late)?;
         }
 
+        let total = page_total.unwrap_or(rows.len());
         // Apply SORT
         if let Some(sort) = &query.sort_clause {
             // When a LIMIT follows and no window functions need the full
@@ -1046,7 +1091,11 @@ impl<'a> QueryExecutor<'a> {
         if let Some(limit) = &query.limit_clause {
             let (offset, count) = self.eval_limit(limit, &initial_bindings)?;
 
-            let start = offset.min(rows.len());
+            let start = if page_total.is_some() && query.sort_clause.is_none() {
+                0
+            } else {
+                offset.min(rows.len())
+            };
             if start > 0 {
                 rows.drain(0..start);
             }
@@ -1099,6 +1148,11 @@ impl<'a> QueryExecutor<'a> {
             vec![]
         };
 
+        let results = if let Some((start, size)) = page {
+            page_result(results, start, size, total)
+        } else {
+            results
+        };
         Ok(QueryExecutionResult {
             results,
             mutations: mutation_stats,
@@ -1386,7 +1440,7 @@ impl QueryExecutor<'_> {
             || field.contains('.')
             || ret.distinct
             || query.has_mutations()
-            || !query_allows_fast_path(
+            || !allows_page_path(
                 query,
                 QueryAllow {
                     sort: true,
@@ -1489,7 +1543,7 @@ impl QueryExecutor<'_> {
                     keys.push(std::str::from_utf8(v).map(str::to_owned));
                 }
                 seen += 1;
-                total_key.is_some() || seen < end
+                query.paginated() || total_key.is_some() || seen < end
             });
         budget?;
         self.check_budget(keys.len())?;
@@ -1515,6 +1569,9 @@ impl QueryExecutor<'_> {
                 &query.return_clause.as_ref().unwrap().expression,
                 &ctx,
             )?);
+        }
+        if query.paginated() {
+            results = page_result(results, offset, count, seen);
         }
         Ok(Some(QueryExecutionResult {
             results,

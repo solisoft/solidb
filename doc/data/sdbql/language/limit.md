@@ -393,3 +393,33 @@ visits the preceding entries. A cursor can skip that work.
 
 Filters, row policies, grouped windows and sparse indexes missing rows
 require other plans. Use EXPLAIN to check which index supplies the order.
+
+## Pages with a total {#paginate}
+
+Use `PAGINATE page, size` in place of LIMIT or OFFSET. Both values are
+positive whole numbers supplied as literals or bind variables. Page 1
+starts at the first row. Include a unique tie breaker in SORT to keep
+the order stable between requests.
+
+```sdbql
+FOR n IN [5, 1, 3, 4, 2]
+  SORT n
+  PAGINATE 2, 2
+  RETURN n
+```
+
+```result
+[
+  {"has_more": true, "items": [3, 4], "page": 2, "pages": 3, "total": 5}
+]
+```
+
+One result row contains the projected items and the total row count
+before pagination. After COLLECT this counts groups. An out-of-range
+page keeps the requested number and returns empty items. Empty input
+has zero pages. Use a read query with a non-distinct RETURN.
+
+Computing the total requires counting all matches. On a complete
+ascending single-field index, an eligible query can count index entries
+and fetch only the documents on the page. Other plans can require a full
+scan. Separate requests can observe different writes.

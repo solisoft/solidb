@@ -235,7 +235,7 @@
   "href": "/docs/sdbql/functions/diff"
  },
  "next": {
-  "name": "ENTRIES",
-  "href": "/docs/sdbql/functions/entries"
+  "name": "DOCUMENT_FIELD",
+  "href": "/docs/sdbql/functions/document_field"
  }
 }

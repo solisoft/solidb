@@ -100,6 +100,75 @@ pub(super) fn set_test<'e>(
 }
 
 impl<'a> QueryExecutor<'a> {
+    fn document_field(&self, args: &[Value], ctx: &Context) -> DbResult<Value> {
+        let [Value::String(name), keys, Value::String(path)] = args else {
+            return Err(DbError::ExecutionError(
+                "DOCUMENT_FIELD expects a collection, key or keys and field path".into(),
+            ));
+        };
+        if path.split('.').any(str::is_empty) {
+            return Err(DbError::ExecutionError(
+                "Expected a nonempty field path".into(),
+            ));
+        }
+        let coll = if name.contains(':') {
+            self.qualified_collection(name)?
+        } else {
+            self.get_collection(name)?
+        };
+        // Policies need the whole row. Staged rows are absent from stored projections.
+        let project = self.tx_writer.is_none() && self.row_policy_gate_for(&coll, name).is_none();
+        let fields = [path.split('.').next().unwrap().to_string()];
+        let extract = |doc: Option<Value>| {
+            let mut v = doc.unwrap_or(Value::Null);
+            for part in path.split('.') {
+                v = v.get_mut(part).map(Value::take).unwrap_or(Value::Null);
+            }
+            v
+        };
+        let one = |key: &str| {
+            extract(if project {
+                coll.get_value_projected(key, &fields).ok()
+            } else {
+                self.get_visible(&coll, name, key, ctx)
+            })
+        };
+        match keys {
+            Value::String(k) => Ok(one(k)),
+            Value::Null => Ok(Value::Null),
+            Value::Array(keys) => {
+                self.check_budget(keys.len())?;
+                let mut out = Vec::with_capacity(keys.len());
+                for chunk in keys.chunks(512) {
+                    self.check_budget(0)?;
+                    let batch = chunk
+                        .iter()
+                        .map(|k| {
+                            k.as_str().ok_or_else(|| {
+                                DbError::ExecutionError(
+                                    "DOCUMENT_FIELD keys must be strings".into(),
+                                )
+                            })
+                        })
+                        .collect::<DbResult<Vec<_>>>()?;
+                    if project {
+                        out.extend(
+                            coll.get_values_projected(&batch, &fields)?
+                                .into_iter()
+                                .map(extract),
+                        );
+                    } else {
+                        out.extend(batch.into_iter().map(one));
+                    }
+                }
+                Ok(Value::Array(out))
+            }
+            _ => Err(DbError::ExecutionError(
+                "DOCUMENT_FIELD expects a string key or array".into(),
+            )),
+        }
+    }
+
     /// `GROUPING(var)` is 1 when `COLLECT … ROLLUP` / `CUBE` rolled `var` up
     /// on this output row, and 0 when `var` is a real group key.
     fn grouping(&self, args: &[Expression], ctx: &Context) -> DbResult<Value> {
@@ -836,6 +905,7 @@ impl<'a> QueryExecutor<'a> {
 
             // DOCUMENT(id) or DOCUMENT(collection, key) or DOCUMENT(collection, [keys])
             // Direct document lookup by _id or collection/key
+            "DOCUMENT_FIELD" => self.document_field(&evaluated_args, ctx),
             "DOCUMENT" => {
                 match evaluated_args.len() {
                     // DOCUMENT("collection/key") or DOCUMENT(["col/k1", "col/k2"])
@@ -1193,12 +1263,8 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Object(result.unwrap_or_default()))
             }
 
-            "COLLECTION_REVISION" => {
-                let [Value::String(name)] = evaluated_args.as_slice() else {
-                    return Err(DbError::ExecutionError(
-                        "COLLECTION_REVISION expects one collection name".into(),
-                    ));
-                };
+            "COLLECTION_REVISION" | "COLLECTION_REVISIONS" => {
+                let plural = name.eq_ignore_ascii_case("COLLECTION_REVISIONS");
                 let db = self.database.as_deref().ok_or_else(|| {
                     DbError::ExecutionError(
                         "COLLECTION_REVISION requires a database context".into(),
@@ -1213,10 +1279,37 @@ impl<'a> QueryExecutor<'a> {
                     ));
                 }
                 let admin = self.principal.as_ref().is_none_or(|p| p.can_admin);
-                self.storage
-                    .get_database(db)?
-                    .collection_revision(name, admin)
-                    .map(Value::String)
+                let database = self.storage.get_database(db)?;
+                match evaluated_args.as_slice() {
+                    [Value::String(name)] if !plural => {
+                        database.collection_revision(name, admin).map(Value::String)
+                    }
+                    [Value::Array(names)] if plural => {
+                        let mut out = serde_json::Map::new();
+                        for name in names {
+                            let name = name.as_str().ok_or_else(|| {
+                                DbError::ExecutionError(
+                                    "COLLECTION_REVISIONS expects an array of names".into(),
+                                )
+                            })?;
+                            if !out.contains_key(name) {
+                                out.insert(
+                                    name.into(),
+                                    Value::String(database.collection_revision(name, admin)?),
+                                );
+                            }
+                        }
+                        Ok(Value::Object(out))
+                    }
+                    _ => Err(DbError::ExecutionError(
+                        if plural {
+                            "COLLECTION_REVISIONS expects an array of names"
+                        } else {
+                            "COLLECTION_REVISION expects one collection name"
+                        }
+                        .into(),
+                    )),
+                }
             }
 
             // COLLECTION_COUNT(collection) - number of documents in a collection.

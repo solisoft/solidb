@@ -59,8 +59,8 @@
   }
  ],
  "prev": {
-  "name": "DEC_SUM_IF",
-  "href": "/docs/sdbql/functions/dec_sum_if"
+  "name": "FACET",
+  "href": "/docs/sdbql/functions/facet"
  },
  "next": {
   "name": "GROUPING",

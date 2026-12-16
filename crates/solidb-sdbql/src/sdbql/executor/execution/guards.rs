@@ -85,7 +85,12 @@ impl QueryAllow {
 /// not require the full pipeline (`EXPLAIN`, `QUALIFY`, `SAMPLE`).
 #[inline]
 pub(super) fn query_allows_fast_path(query: &Query, allow: QueryAllow) -> bool {
-    !query.needs_full_pipeline()
+    !query.paginated() && allows_page_path(query, allow)
+}
+
+/// The ordered index walk can count all entries while selecting the page.
+pub(super) fn allows_page_path(query: &Query, allow: QueryAllow) -> bool {
+    !query.requires_full_input()
         && query.set_operations.is_empty()
         && query.join_clauses.is_empty()
         && query.with_clause.is_none()

@@ -304,13 +304,21 @@ impl Query {
             .chain(body_exprs)
     }
 
-    /// `QUALIFY`, `SAMPLE` or `EXPLAIN` is present. Fast paths that return
+    pub fn paginated(&self) -> bool {
+        self.limit_clause.as_ref().is_some_and(|l| l.paginate)
+    }
+
+    /// `PAGINATE`, `QUALIFY`, `SAMPLE` or `EXPLAIN` is present. Fast paths that return
     /// a final result, or that stop a scan before every source row is seen,
     /// answer a different query when one of them is present, so they step
     /// aside. For `EXPLAIN` that matters on the driver, which tries its raw
     /// and index-ordered reads before `execute` and would return the rows
     /// instead of the plan.
     pub fn needs_full_pipeline(&self) -> bool {
+        self.paginated() || self.requires_full_input()
+    }
+
+    pub(crate) fn requires_full_input(&self) -> bool {
         self.explain.is_some()
             || self.qualify.is_some()
             || self.body_clauses.iter().any(|clause| {
@@ -1170,6 +1178,9 @@ pub struct LimitClause {
     /// callers must not substitute a sentinel maximum, because the count is
     /// pushed down into storage scans and index lookups as an allocation hint.
     pub count: Option<Expression>,
+    /// PAGINATE uses a one-based page number and returns a single envelope.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paginate: bool,
 }
 
 /// RETURN [DISTINCT] expression
@@ -1672,6 +1683,7 @@ mod tests {
     #[test]
     fn test_limit_clause() {
         let clause = LimitClause {
+            paginate: false,
             offset: Expression::Literal(json!(0)),
             count: Some(Expression::Literal(json!(10))),
         };
@@ -1681,6 +1693,7 @@ mod tests {
 
         // A standalone OFFSET has no count at all
         let unbounded = LimitClause {
+            paginate: false,
             offset: Expression::Literal(json!(5)),
             count: None,
         };

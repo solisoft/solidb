@@ -127,6 +127,7 @@ pub struct CollectionRefs {
 /// A query that calls one of these is never cached.
 const UNCACHEABLE_FUNCTIONS: &[&str] = &[
     "COLLECTION_REVISION",
+    "COLLECTION_REVISIONS",
     // Principal-dependent; the key carries the principal, this is defence in
     // depth (audit H1).
     "CURRENT_USER",
@@ -170,6 +171,7 @@ const UNCACHEABLE_FUNCTIONS: &[&str] = &[
 /// Functions whose first argument names the collection they read. The name
 /// must be a literal for the query to be cacheable.
 const COLLECTION_ARG_FUNCTIONS: &[&str] = &[
+    "DOCUMENT_FIELD",
     "FULLTEXT",
     "NEAR",
     "SAMPLE",

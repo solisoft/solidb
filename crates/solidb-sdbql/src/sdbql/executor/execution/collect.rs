@@ -393,7 +393,15 @@ impl<'c> CollectFold<'c> {
                 continue;
             }
             let kept = match value.into() {
-                FoldInput::Single(value) => acc.push(value, ordinal),
+                FoldInput::Single(value) => {
+                    if let AggregateAccumulator::Distribution(d) = acc {
+                        if let Some(v) = value {
+                            self.retained += d.push(v, ex.max_intermediate_rows())?;
+                        }
+                        continue;
+                    }
+                    acc.push(value, ordinal)
+                }
                 FoldInput::ByKey(key, amount) => {
                     let AggregateAccumulator::ByKey(sums) = acc else {
                         unreachable!("keyed argument for a different aggregate")
@@ -476,7 +484,7 @@ impl<'c> CollectFold<'c> {
     pub(super) fn mergeable(collect: &CollectClause) -> bool {
         collect.into_var.is_none()
             && collect.aggregates.iter().all(|a| {
-                a.function == "HISTOGRAM"
+                matches!(a.function.as_str(), "HISTOGRAM" | "FACET" | "SPREAD_SUM")
                     || AggKind::resolve(&a.function, a.argument.is_some())
                         .is_some_and(AggregateAccumulator::mergeable)
             })

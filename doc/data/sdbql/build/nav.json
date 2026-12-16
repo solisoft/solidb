@@ -1,5 +1,5 @@
 {
- "functions": 552,
+ "functions": 556,
  "categories": [
   {
    "slug": "string",
@@ -68,7 +68,7 @@
    "slug": "object",
    "title": "Objects and documents",
    "icon": "fa-cube",
-   "count": 29,
+   "count": 30,
    "href": "/docs/sdbql/functions/object"
   },
   {
@@ -145,14 +145,14 @@
    "slug": "database",
    "title": "Database and session",
    "icon": "fa-database",
-   "count": 14,
+   "count": 15,
    "href": "/docs/sdbql/functions/database"
   },
   {
    "slug": "aggregate",
    "title": "COLLECT aggregates",
    "icon": "fa-layer-group",
-   "count": 30,
+   "count": 32,
    "href": "/docs/sdbql/functions/aggregate"
   },
   {

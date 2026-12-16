@@ -142,8 +142,8 @@
   }
  ],
  "prev": {
-  "name": "PERCENTILE_IF",
-  "href": "/docs/sdbql/functions/percentile_if"
+  "name": "SPREAD_SUM",
+  "href": "/docs/sdbql/functions/spread_sum"
  },
  "next": {
   "name": "SUM_BY_KEY",

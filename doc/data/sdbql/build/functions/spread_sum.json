@@ -1,0 +1,96 @@
+{
+ "name": "SPREAD_SUM",
+ "slug": "spread_sum",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Splits each amount evenly across calendar days and sums the shares by period.",
+ "summary_html": "Splits each amount evenly across calendar days and sums the shares by period.",
+ "signatures": [
+  {
+   "text": "SPREAD_SUM(start, end, amount, period)",
+   "html": "<span class=\"sg-fn\">SPREAD_SUM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end\">end</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"period\">period</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "start",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "First day in YYYY-MM-DD format."
+  },
+  {
+   "name": "end",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Last day in YYYY-MM-DD format."
+  },
+  {
+   "name": "amount",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Total to allocate, including negative adjustments."
+  },
+  {
+   "name": "period",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A constant or bind variable specifying week, month, quarter, semester or year."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Amounts keyed by the first day of each contributing period."
+ },
+ "description_html": "<p>In <a href=\"/docs/sdbql/collect\">COLLECT AGGREGATE</a>, both dates are inclusive. With one date, the full amount goes to its period. With neither date, the row contributes nothing. Missing values, <code>null</code> and empty strings mean no date. A reversed range or invalid date raises an error for a numeric amount. Nonnumeric amounts are skipped.</p>",
+ "notes_html": "<ul><li>Weeks begin on Monday. Semesters begin in January and July.</li><li>The engine visits each overlapping period once per row. Shares use floating point arithmetic.</li></ul>",
+ "examples": [
+  {
+   "title": "Allocate six hours over three days",
+   "text_html": "",
+   "query": "FOR hours IN [6]\n  COLLECT AGGREGATE work = SPREAD_SUM(\"2024-02-28\", \"2024-03-01\", hours, \"month\")\n  RETURN work",
+   "bind": [],
+   "result": "[\n  {\"2024-02-01\": 4.0, \"2024-03-01\": 2.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM",
+   "href": "/docs/sdbql/functions/sum",
+   "summary": "Adds up the numbers of an array, of the rows of a group, or of a window.",
+   "summary_html": "Adds up the numbers of an array, of the rows of a group, or of a window."
+  },
+  {
+   "name": "SUM_BY_KEY",
+   "href": "/docs/sdbql/functions/sum_by_key",
+   "summary": "Returns one sum per distinct key within a group.",
+   "summary_html": "Returns one sum per distinct key within a group."
+  },
+  {
+   "name": "DATE_TRUNC",
+   "href": "/docs/sdbql/functions/date_trunc",
+   "summary": "Cuts a date down to the start of its year, month, week, day, hour, minute or second.",
+   "summary_html": "Cuts a date down to the start of its year, month, week, day, hour, minute or second."
+  }
+ ],
+ "prev": {
+  "name": "PERCENTILE_IF",
+  "href": "/docs/sdbql/functions/percentile_if"
+ },
+ "next": {
+  "name": "STRING_AGG",
+  "href": "/docs/sdbql/functions/string_agg"
+ }
+}

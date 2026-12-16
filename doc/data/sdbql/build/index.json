@@ -1,6 +1,6 @@
 {
- "functions": 552,
- "names": 628,
+ "functions": 556,
+ "names": 632,
  "categories": [
   {
    "slug": "string",
@@ -3868,7 +3868,7 @@
    "summary_html": "Read, merge, reshape and compare objects; fetch documents and take their identifiers apart.",
    "icon": "fa-cube",
    "href": "/docs/sdbql/functions/object",
-   "count": 29,
+   "count": 30,
    "functions": [
     {
      "name": "DEEP_MERGE",
@@ -3900,6 +3900,17 @@
      "signature": "DOCUMENT(id)",
      "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
      "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "DOCUMENT_FIELD",
+     "href": "/docs/sdbql/functions/document_field",
+     "signature": "DOCUMENT_FIELD(collection, key, path)",
+     "summary": "Reads a field by document key or by an ordered array of keys.",
+     "summary_html": "Reads a field by document key or by an ordered array of keys.",
      "aliases": [],
      "forms": [
       "function"
@@ -5860,7 +5871,7 @@
    "summary_html": "Who is running the query and what they may do, collection counts, views, and a document's past versions.",
    "icon": "fa-database",
    "href": "/docs/sdbql/functions/database",
-   "count": 14,
+   "count": 15,
    "functions": [
     {
      "name": "CAN",
@@ -5890,6 +5901,17 @@
      "signature": "COLLECTION_REVISION(collection)",
      "summary": "Returns a local revision token for a collection without scanning its documents.",
      "summary_html": "Returns a local revision token for a collection without scanning its documents.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "COLLECTION_REVISIONS",
+     "href": "/docs/sdbql/functions/collection_revisions",
+     "signature": "COLLECTION_REVISIONS(names)",
+     "summary": "Reads a local revision token for each distinct collection name.",
+     "summary_html": "Reads a local revision token for each distinct collection name.",
      "aliases": [],
      "forms": [
       "function"
@@ -6025,7 +6047,7 @@
    "summary_html": "Functions that fold the rows of a group in COLLECT … AGGREGATE.",
    "icon": "fa-layer-group",
    "href": "/docs/sdbql/functions/aggregate",
-   "count": 30,
+   "count": 32,
    "functions": [
     {
      "name": "ANY_VALUE",
@@ -6210,6 +6232,17 @@
      ]
     },
     {
+     "name": "FACET",
+     "href": "/docs/sdbql/functions/facet",
+     "signature": "FACET(value)",
+     "summary": "Counts the rows that contain each distinct label.",
+     "summary_html": "Counts the rows that contain each distinct label.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
      "name": "FIRST_NON_NULL",
      "href": "/docs/sdbql/functions/first_non_null",
      "signature": "FIRST_NON_NULL(value)",
@@ -6303,6 +6336,17 @@
      "signature": "PERCENTILE_IF(value, rank, condition, method?)",
      "summary": "Computes PERCENTILE on rows of a group where the condition is truthy.",
      "summary_html": "Computes PERCENTILE on rows of a group where the condition is truthy.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "SPREAD_SUM",
+     "href": "/docs/sdbql/functions/spread_sum",
+     "signature": "SPREAD_SUM(start, end, amount, period)",
+     "summary": "Splits each amount evenly across calendar days and sums the shares by period.",
+     "summary_html": "Splits each amount evenly across calendar days and sums the shares by period.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -6593,6 +6637,7 @@
   "coalesce_empty": "coalesce_empty",
   "collection_count": "collection_count",
   "collection_revision": "collection_revision",
+  "collection_revisions": "collection_revisions",
   "collect_list": "array_agg",
   "cologne": "cologne",
   "cologne_phonetic": "cologne",
@@ -6702,6 +6747,7 @@
   "distance": "distance",
   "distinct_by": "distinct_by",
   "document": "document",
+  "document_field": "document_field",
   "doc_as_of": "doc_as_of",
   "doc_history": "doc_history",
   "double_metaphone": "double_metaphone",
@@ -6723,6 +6769,7 @@
   "exp": "exp",
   "exp2": "exp2",
   "extract": "extract",
+  "facet": "facet",
   "fill": "fill",
   "filter": "filter",
   "filter_keys": "filter_keys",
@@ -7050,6 +7097,7 @@
   "soundex_pt": "soundex_pt",
   "split": "split",
   "split_part": "split_part",
+  "spread_sum": "spread_sum",
   "sqrt": "sqrt",
   "starts_with": "starts_with",
   "stddev": "stddev",

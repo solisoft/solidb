@@ -15,6 +15,7 @@ use super::builtins::math::{median_of, percentile_of, Moments};
 use super::builtins::stats::{float_or_null, Bivariate, Comoments, Shape};
 use super::builtins::vector::Centroid;
 use super::datum::Datum;
+use super::distribution::{Distribution, Period};
 use super::exact_sum::ExactSum;
 use super::helpers::{hash_f64, hash_str};
 use super::membership::Positions;
@@ -634,6 +635,7 @@ pub(super) enum AggregateAccumulator {
     CountNonNull(i64),
     Sum(ExactSum),
     ByKey(Box<KeyedSums>),
+    Distribution(Box<Distribution>),
     Avg {
         sum: ExactSum,
         count: i64,
@@ -951,6 +953,23 @@ impl AggregateAccumulator {
         agg: &crate::sdbql::ast::AggregateExpr,
         ex: &super::QueryExecutor<'_>,
     ) -> DbResult<Self> {
+        if agg.function == "FACET" {
+            return Ok(Self::Distribution(Box::new(Distribution::Facet(
+                HashMap::new(),
+            ))));
+        }
+        if agg.function == "SPREAD_SUM" {
+            let [unit] = agg.options.as_slice() else {
+                return Err(DbError::ExecutionError(
+                    "SPREAD_SUM requires a period".into(),
+                ));
+            };
+            let unit = ex.evaluate_expr_with_context(unit, &Context::default())?;
+            return Ok(Self::Distribution(Box::new(Distribution::Spread(
+                Period::parse(&unit)?,
+                HashMap::new(),
+            ))));
+        }
         if agg.function == "HISTOGRAM" {
             let [bounds] = agg.options.as_slice() else {
                 return Err(DbError::ExecutionError(
@@ -1172,6 +1191,7 @@ impl AggregateAccumulator {
                 }
                 false
             }
+            Self::Distribution(_) => unreachable!("folded with a bucket budget"),
             Self::ByKey(sums) => match value.and_then(pair_of) {
                 Some((key, Value::Number(n))) => sums.add(Datum::of(Cow::Owned(key)), &n),
                 _ => false,
@@ -1550,6 +1570,9 @@ impl AggregateAccumulator {
     /// `DEC_AVG` scale out of range is an error, not a null average.
     pub(super) fn check_options(function: &str, options: &[Value]) -> DbResult<()> {
         match function.to_ascii_uppercase().as_str() {
+            "SPREAD_SUM" => {
+                Period::parse(options.first().unwrap_or(&Value::Null))?;
+            }
             "HISTOGRAM" => {
                 histogram_edges(options.first().unwrap_or(&Value::Null))?;
             }
@@ -1816,6 +1839,7 @@ impl AggregateAccumulator {
             Self::CountRows(n) => Self::CountRows(*n),
             Self::CountNonNull(n) => Self::CountNonNull(*n),
             Self::Sum(sum) => Self::Sum(sum.clone()),
+            Self::Distribution(d) => Self::Distribution(d.clone()),
             Self::ByKey(sums) => Self::ByKey(sums.clone()),
             Self::Avg { sum, count } => Self::Avg {
                 sum: sum.clone(),
@@ -2061,6 +2085,7 @@ impl AggregateAccumulator {
                 0
             }
             // ROLLUP/CUBE combine the detail distributions in group order.
+            (Self::Distribution(a), Self::Distribution(b)) => a.merge(*b),
             (Self::ByKey(a), Self::ByKey(b)) => {
                 let mut dropped = 0;
                 for (key, sum) in b.keys.into_iter().zip(b.sums) {
@@ -2283,6 +2308,7 @@ impl AggregateAccumulator {
         match self {
             Self::CountRows(n) | Self::CountNonNull(n) => Value::Number(n.into()),
             Self::Sum(sum) => sum.integer().unwrap_or_else(|| float_value(sum.value())),
+            Self::Distribution(d) => d.finish(),
             Self::ByKey(sums) => sums.finish(),
             Self::Avg { count: 0, .. } => Value::Null,
             Self::Avg { sum, count } => float_value(sum.value() / count as f64),

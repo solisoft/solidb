@@ -613,7 +613,7 @@ impl<'a> QueryExecutor<'a> {
         let mut rows: Vec<Context> = vec![initial_bindings.clone()];
 
         // Optimization: Check if we can push LIMIT down to storage scan
-        let scan_limit = if query.sort_clause.is_none() {
+        let scan_limit = if query.sort_clause.is_none() && !query.paginated() {
             let for_count = query
                 .body_clauses
                 .iter()
@@ -1184,7 +1184,7 @@ impl<'a> QueryExecutor<'a> {
                 None => rows.len(),
             };
             rows = rows[start..end].to_vec();
-            documents_returned = rows.len();
+            documents_returned = if limit.paginate { 1 } else { rows.len() };
             limit_us = limit_start.elapsed().as_micros() as u64;
         }
 

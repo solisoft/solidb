@@ -1,0 +1,52 @@
+name = "SPREAD_SUM"
+category = "aggregate"
+signature = "SPREAD_SUM(start, end, amount, period)"
+forms = ["aggregate"]
+summary = "Splits each amount evenly across calendar days and sums the shares by period."
+see_also = ["SUM", "SUM_BY_KEY", "DATE_TRUNC"]
+
+description = '''
+In [[collect|COLLECT AGGREGATE]], both dates are inclusive. With one date, the full amount goes to its period. With neither date, the row contributes nothing. Missing values, `null` and empty strings mean no date. A reversed range or invalid date raises an error for a numeric amount. Nonnumeric amounts are skipped.
+'''
+
+notes = '''
+- Weeks begin on Monday. Semesters begin in January and July.
+- The engine visits each overlapping period once per row. Shares use floating point arithmetic.
+'''
+
+[[params]]
+name = "start"
+type = "string"
+desc = "First day in YYYY-MM-DD format."
+
+[[params]]
+name = "end"
+type = "string"
+desc = "Last day in YYYY-MM-DD format."
+
+[[params]]
+name = "amount"
+type = "number"
+desc = "Total to allocate, including negative adjustments."
+
+[[params]]
+name = "period"
+type = "string"
+desc = "A constant or bind variable specifying week, month, quarter, semester or year."
+
+[returns]
+type = "object"
+desc = "Amounts keyed by the first day of each contributing period."
+
+[[examples]]
+title = "Allocate six hours over three days"
+query = '''
+FOR hours IN [6]
+  COLLECT AGGREGATE work = SPREAD_SUM("2024-02-28", "2024-03-01", hours, "month")
+  RETURN work
+'''
+result = '''
+[
+  {"2024-02-01": 4.0, "2024-03-01": 2.0}
+]
+'''
