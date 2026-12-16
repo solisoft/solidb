@@ -605,23 +605,6 @@ pub struct ValueSet {
 }
 
 impl ValueSet {
-    pub(super) const MIN_HASH_LEN: usize = 16;
-
-    /// Hash borrowed MessagePack strings directly, preserving JSON equality.
-    pub(super) fn contains_datum(&self, d: &super::datum::Datum<'_>) -> bool {
-        use super::datum::Datum;
-        let hash = match d {
-            Datum::Str(s) => hash_str(s),
-            Datum::Num(n) => hash_value(&Value::Number(n.clone())),
-            Datum::Bool(b) => hash_value(&Value::Bool(*b)),
-            Datum::Null => hash_value(&Value::Null),
-            Datum::Val(v) => hash_value(v),
-        };
-        self.buckets
-            .get(&hash)
-            .is_some_and(|b| b.iter().any(|v| d.eq_value(v)))
-    }
-
     #[inline]
     pub fn with_capacity(n: usize) -> Self {
         Self {
@@ -629,11 +612,14 @@ impl ValueSet {
         }
     }
 
-    /// A set holding each distinct element of `values`.
+    /// A membership lookup. Keep all candidates, including mixed numeric representations.
     pub fn from_values(values: &[Value]) -> Self {
         let mut set = Self::with_capacity(values.len());
         for v in values {
-            set.insert(v);
+            set.buckets
+                .entry(hash_value(v))
+                .or_default()
+                .push(v.clone());
         }
         set
     }

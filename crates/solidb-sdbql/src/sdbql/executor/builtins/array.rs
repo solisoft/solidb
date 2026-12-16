@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use super::super::membership::{Positions, Probes};
 use super::super::{compare_values, hash_value, to_bool, values_equal, ValueSet};
 use crate::error::{DbError, DbResult};
 use serde_json::Value;
@@ -88,7 +89,7 @@ fn dedup_values(items: Vec<Value>) -> Vec<Value> {
 fn contains_several<T: std::borrow::Borrow<Value>>(
     name: &str,
     args: &[T],
-    cached: Option<&ValueSet>,
+    cached: Option<&Probes>,
 ) -> DbResult<Value> {
     if args.len() != 2 {
         return Err(DbError::ExecutionError(format!(
@@ -111,8 +112,8 @@ fn contains_several<T: std::borrow::Borrow<Value>>(
             wanted.iter().any(has)
         }
     };
-    if let Some(set) = cached {
-        return Ok(Value::Bool(found(&|v| set.contains(v))));
+    if let (Some(set), Value::Array(items)) = (cached, args[0].borrow()) {
+        return Ok(Value::Bool(found(&|v| set.contains(items, v))));
     }
     Ok(Value::Bool(match args[0].borrow() {
         // A few values are compared; many are looked up.
@@ -122,8 +123,12 @@ fn contains_several<T: std::borrow::Borrow<Value>>(
             found(&|value| items.iter().any(|item| values_equal(item, value)))
         }
         Value::Array(items) => {
-            let set: HashSet<_> = items.iter().map(Key).collect();
-            found(&|value| set.contains(&Key(value)))
+            let probes = Probes::default();
+            if !all && items.len() < wanted.len() {
+                items.iter().any(|v| probes.contains(wanted, v))
+            } else {
+                found(&|v| probes.contains(items, v))
+            }
         }
         Value::String(text) => {
             if let Some(other) = wanted.iter().find(|value| !value.is_string()) {
@@ -143,8 +148,7 @@ fn contains_several<T: std::borrow::Borrow<Value>>(
     }))
 }
 
-/// Row-local keys borrow their input. The executor cache still owns its
-/// values, since those can outlive an individual row.
+/// Distinct output keys borrow their input.
 #[derive(Eq)]
 struct Key<'a>(&'a Value);
 
@@ -160,10 +164,19 @@ impl std::hash::Hash for Key<'_> {
     }
 }
 
-pub(crate) fn set_call<T: std::borrow::Borrow<Value>>(
+fn ambiguous_number(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.as_f64().is_some_and(|x| x.abs() >= 9007199254740992.0),
+        Value::Array(a) => a.iter().any(ambiguous_number),
+        Value::Object(o) => o.values().any(ambiguous_number),
+        _ => false,
+    }
+}
+
+pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
     name: &str,
     args: &[T],
-    cached_first: Option<&ValueSet>,
+    cached_first: Option<&Probes>,
 ) -> DbResult<Value> {
     if matches!(name, "CONTAINS_ANY" | "CONTAINS_ALL") {
         return contains_several(name, args, cached_first);
@@ -227,44 +240,47 @@ pub(crate) fn set_call<T: std::borrow::Borrow<Value>>(
     let first = array_arg(label, args[0].borrow(), "first")?;
     if name == "INTERSECTION_COUNT" && args.len() == 2 {
         let second = array(name, args[1].borrow())?;
-        if let Some(set) = cached_first {
+        // A float near 2^53 may match two distinct integers. In that case
+        // count distinct matching first-array values, exactly as INTERSECTION.
+        if let Some(set) = cached_first.filter(|_| !second.iter().any(ambiguous_number)) {
             let mut seen = HashSet::new();
             return Ok(Value::from(
                 second
                     .iter()
-                    .filter(|v| set.contains(v) && seen.insert(Key(v)))
+                    .filter(|v| set.contains(first, v) && seen.insert(Key(v)))
                     .count(),
             ));
         }
-        // Removing a hit counts it once even if both arrays contain duplicates.
         let (small, large) = if first.len() <= second.len() {
             (first, second)
         } else {
             (second, first)
         };
-        let mut left: HashSet<_> = small.iter().map(Key).collect();
-        let total = left.len();
-        for v in large {
-            if left.is_empty() {
-                break;
+        // Removing a hit counts it once. Only use this shortcut where
+        // equal keys in the smaller input are interchangeable.
+        if !small.iter().any(ambiguous_number) {
+            let mut left: HashSet<_> = small.iter().map(Key).collect();
+            let total = left.len();
+            for v in large {
+                if left.is_empty() {
+                    break;
+                }
+                left.remove(&Key(v));
             }
-            left.remove(&Key(v));
+            return Ok(Value::from(total - left.len()));
         }
-        return Ok(Value::from(total - left.len()));
     }
     let mut others = Vec::with_capacity(args.len() - 1);
     for arg in &args[1..] {
-        others.push(
-            array(name, arg.borrow())?
-                .iter()
-                .map(Key)
-                .collect::<HashSet<_>>(),
-        );
+        let items = array(name, arg.borrow())?;
+        others.push((items, Positions::build(items)));
     }
     // Preserve first-array order. REMOVE_VALUES also preserves duplicates.
     let mut seen = HashSet::new();
     let selected = first.iter().filter(|v| {
-        others.iter().all(|s| s.contains(&Key(v)) == intersection)
+        others
+            .iter()
+            .all(|(items, s)| s.contains(items, v) == intersection)
             && (remove || seen.insert(Key(v)))
     });
     Ok(if name == "INTERSECTION_COUNT" {
@@ -938,13 +954,11 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 Ok(Some(Value::Object(out)))
             } else {
                 let omit = array_arg(name, &args[1], "second")?;
-                let mut set = ValueSet::with_capacity(omit.len());
-                for row in omit {
-                    set.insert(&key(row));
-                }
+                let keys: Vec<_> = omit.iter().map(&key).collect();
+                let set = Positions::build(&keys);
                 Ok(Some(Value::Array(
                     rows.iter()
-                        .filter(|r| !set.contains(&key(r)))
+                        .filter(|r| !set.contains(&keys, &key(r)))
                         .cloned()
                         .collect(),
                 )))
@@ -1407,7 +1421,7 @@ mod tests {
     #[test]
     fn borrowed_sets_match_cached_and_owned_values() {
         let first = json!([1,1.0,2,{"x":3},[4],0,null]);
-        let set = ValueSet::from_values(first.as_array().unwrap());
+        let set = Probes::default();
         for second in [
             json!([]),
             json!([1.0,1.0,{"x":3.0},[4.0],-0.0,null]),

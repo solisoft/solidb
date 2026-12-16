@@ -2,6 +2,7 @@
 
 python3 benchmarks/sdbql_38.py [--lambdas | --strings | --functions | --projection] BEFORE AFTER
 python3 benchmarks/sdbql_38.py --lists BINARY
+python3 benchmarks/sdbql_38.py --membership BINARY
 python3 benchmarks/sdbql_38.py --scale BINARY
 python3 benchmarks/sdbql_38.py --latest BINARY
 python3 benchmarks/sdbql_38.py --pages BINARY
@@ -21,6 +22,29 @@ import sys
 import tempfile
 import time
 import urllib.request
+
+
+def membership(sql, post):
+    """Short scope arrays against a constant permission list, median and p95 in ms."""
+    post("/bench/collection", name="actions")
+    sql('FOR i IN 1..256 INSERT {scopes:["missing",i%2==0?"xl20-P042260":"absent"]} INTO actions')
+    allowed = [f"xl20-P{i:06}" for i in range(1, 42261)]
+    tests = ["d.scopes ANY IN @allowed", "d.scopes ANY IN @policy.allowed",
+             "CONTAINS_ANY(d.scopes,@allowed)", "CONTAINS_ANY(@allowed,d.scopes)",
+             "d.scopes ANY IN ids"]
+    times = {q: [] for q in tests}
+    for run in range(22):
+        offset = run % len(tests)
+        for q in tests[offset:] + tests[:offset]:
+            prefix = "LET ids = @allowed " if q.endswith(" ids") else ""
+            args = {"policy": {"allowed": allowed}} if "@policy" in q else {"allowed": allowed}
+            data = sql(f"{prefix}FOR d IN actions FILTER {q} COLLECT WITH COUNT INTO n RETURN n", **args)
+            if data.get("cached") or data["result"] != [128]:
+                raise ValueError(f"{q}: incorrect or cached result")
+            if run:
+                times[q].append(data["executionTimeMs"])
+    for q, samples in times.items():
+        print(q, statistics.median(samples), sorted(samples)[19])
 
 
 def lists(sql, post):
@@ -336,6 +360,8 @@ def suite(binary, directory, results, mode):
             return latest(sql, post)
         if mode == "--scale":
             return scale(sql, post, server.pid)
+        if mode == "--membership":
+            return membership(sql, post)
         if mode == "--lists":
             return lists(sql, post)
         if mode == "--lambdas":
@@ -372,7 +398,7 @@ def suite(binary, directory, results, mode):
 
 
 if __name__ == "__main__":
-    single = ("--levenshtein", "--counts", "--lists", "--scale", "--latest", "--pages")
+    single = ("--levenshtein", "--counts", "--membership", "--lists", "--scale", "--latest", "--pages")
     mode = sys.argv[1] if sys.argv[1] in (*single, "--lambdas", "--strings", "--functions", "--projection") else None
     if mode in single:
         with tempfile.TemporaryDirectory() as tmp:

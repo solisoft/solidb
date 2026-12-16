@@ -19,7 +19,10 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
-    <p>No unreleased changes yet.</p>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Indexed membership checks keep every candidate when large integers and floating-point values compare equal, including inside arrays and objects.</li>
+      <li>SDBQL reuses lookup indexes for nested bind paths such as <code>@policy.allowed</code> and either array argument of <code>CONTAINS_ANY</code>. Eligible scans check array membership directly in stored documents.</li>
+    </ul>
   </section>
 
   <!-- 3.8.2 -->

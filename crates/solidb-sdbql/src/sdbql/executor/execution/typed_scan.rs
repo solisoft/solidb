@@ -18,8 +18,8 @@
 //! not compile is not typed at all, and a document this reader cannot read
 //! (another storage format, a malformed map, a key that is not UTF-8, a value
 //! that does not decode) is decoded and evaluated the ordinary way, by the
-//! caller, into the same fold. Values that are not scalars (arrays, objects)
-//! are decoded with the same decoder the ordinary path uses.
+//! caller, into the same fold. Membership filters read one array element
+//! at a time. Nested arrays and objects use the ordinary decoder.
 //!
 //! Stored documents are serialized from JSON values, so they hold no
 //! MessagePack `bin` or `ext` values; a field path that goes *through* an
@@ -28,11 +28,14 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::sync::Arc;
 
 use serde_json::Value;
 
 use super::super::datum::{Datum, NULL};
-use super::super::{QueryExecutor, ValueSet};
+use super::super::{membership::Probes, types::Context, QueryExecutor};
+use super::array_ops::Quantifier;
+use crate::sdbql::ast::ArrayQuantifier;
 use crate::sdbql::ast::{BinaryOperator, BodyClause, CollectClause, Expression, UnaryOperator};
 use crate::storage::serializer::StoredDocRef;
 
@@ -43,11 +46,60 @@ const SYSTEM_FIELDS: [&str; 5] = ["_key", "_id", "_rev", "_created_at", "_update
 const MAX_SLOTS: usize = 8;
 
 /// A field path of the loop variable: a top-level field, then members.
-#[derive(Debug, PartialEq)]
-struct SlotPath {
+#[derive(Debug)]
+struct SlotPath<'e> {
     /// Index into [`TypedPlan::tops`].
     top: usize,
     rest: Vec<String>,
+    /// A dedicated predicate slot produces a boolean, never a group key.
+    array: Option<Box<ArrayFilter<'e>>>,
+}
+
+#[derive(Debug)]
+struct ArrayFilter<'e> {
+    quantifier: Quantifier,
+    negated: bool,
+    builtin: bool,
+    values: &'e [Value],
+    probes: Arc<Probes>,
+}
+
+impl ArrayFilter<'_> {
+    fn check(&self, raw: Option<&[u8]>) -> Option<bool> {
+        let data = raw.unwrap_or_default();
+        let (len, mut pos) = match data.first().copied() {
+            Some(m @ 0x90..=0x9f) => ((m & 15) as usize, 1usize),
+            Some(0xdc) => (
+                u16::from_be_bytes(data.get(1..3)?.try_into().ok()?) as usize,
+                3,
+            ),
+            Some(0xdd) => (
+                u32::from_be_bytes(data.get(1..5)?.try_into().ok()?) as usize,
+                5,
+            ),
+            // CONTAINS_* has distinct text, null and error semantics. Let
+            // the ordinary evaluator handle these, including inside NOT.
+            _ => return (!self.builtin).then_some(false),
+        };
+        // walk_map has already validated the extent of this array.
+        self.quantifier
+            .test((0..len).map(|_| {
+                let start = pos;
+                pos = skip(data, pos).ok_or(())?;
+                let item = datum_of(&data[start..pos]).ok_or(())?;
+                Ok::<_, ()>(self.probes.contains_datum(self.values, &item) != self.negated)
+            }))
+            .ok()
+    }
+}
+
+impl SlotPath<'_> {
+    fn read<'d>(&self, top: Option<&'d [u8]>) -> Option<Datum<'d>> {
+        match &self.array {
+            None => read_slot(top, &self.rest),
+            Some(filter) => filter.check(member(top, &self.rest)?).map(Datum::Bool),
+        }
+    }
 }
 
 /// A comparison operator a FILTER compiles to.
@@ -63,34 +115,30 @@ enum CmpOp {
 
 /// A compiled FILTER condition, over the slots of a document.
 #[derive(Debug)]
-enum Pred {
+enum Pred<'e> {
     /// `field <op> constant`, or `constant <op> field` when `swapped`.
     Cmp {
         slot: usize,
         op: CmpOp,
-        constant: Value,
+        constant: &'e Value,
         swapped: bool,
     },
     /// `field IN constant` (negated for NOT IN), membership as `IN` reads it.
-    HashedIn {
-        slot: usize,
-        set: std::sync::Arc<ValueSet>,
-        negated: bool,
-    },
     In {
         slot: usize,
-        set: Value,
+        set: &'e Value,
+        probes: Arc<Probes>,
         negated: bool,
     },
     /// A bare field: its truthiness.
     Truthy(usize),
     Const(bool),
-    And(Box<Pred>, Box<Pred>),
-    Or(Box<Pred>, Box<Pred>),
-    Not(Box<Pred>),
+    And(Box<Pred<'e>>, Box<Pred<'e>>),
+    Or(Box<Pred<'e>>, Box<Pred<'e>>),
+    Not(Box<Pred<'e>>),
 }
 
-impl Pred {
+impl Pred<'_> {
     fn eval(&self, slots: &[Datum<'_>]) -> bool {
         match self {
             Pred::Cmp {
@@ -118,11 +166,15 @@ impl Pred {
                     }
                 }
             }
-            Pred::HashedIn { slot, set, negated } => set.contains_datum(&slots[*slot]) != *negated,
-            Pred::In { slot, set, negated } => {
+            Pred::In {
+                slot,
+                set,
+                probes,
+                negated,
+            } => {
                 let d = &slots[*slot];
                 let found = match set {
-                    Value::Array(items) => items.iter().any(|v| d.eq_value(v)),
+                    Value::Array(items) => probes.contains_datum(items, d),
                     Value::Object(obj) => match d {
                         Datum::Str(s) => obj.contains_key(*s),
                         Datum::Val(v) => v.as_str().is_some_and(|s| obj.contains_key(s)),
@@ -144,17 +196,17 @@ impl Pred {
 /// How a full-scan COLLECT reads its documents when its keys, arguments and
 /// FILTERs only read fields of the loop variable.
 #[derive(Debug)]
-pub(super) struct TypedPlan {
+pub(super) struct TypedPlan<'e> {
     /// The top-level fields read, as stored key bytes.
     tops: Vec<String>,
     /// Each distinct field path read.
-    slots: Vec<SlotPath>,
+    slots: Vec<SlotPath<'e>>,
     /// How many group variables: their slots are the first ones, in order.
     keys: usize,
     /// The slot of each aggregate's argument (`None`: no argument).
     args: Vec<Option<usize>>,
     /// One condition per FILTER, in order.
-    filters: Vec<Pred>,
+    filters: Vec<Pred<'e>>,
 }
 
 /// Compiles the parts of a scan's plan into a [`TypedPlan`].
@@ -162,10 +214,10 @@ struct Compiler<'e, 'a> {
     var: &'e str,
     ex: &'e QueryExecutor<'a>,
     tops: Vec<String>,
-    slots: Vec<SlotPath>,
+    slots: Vec<SlotPath<'e>>,
 }
 
-impl Compiler<'_, '_> {
+impl<'e> Compiler<'e, '_> {
     /// The slot of `expr` when it is a field path of the loop variable.
     /// `fresh`: a slot of its own even if the path is read already (the
     /// group keys take the first slots, in order, so that they are the key).
@@ -198,10 +250,15 @@ impl Compiler<'_, '_> {
         };
         let slot = SlotPath {
             top,
+            array: None,
             rest: path[1..].iter().map(|s| s.to_string()).collect(),
         };
         if !fresh {
-            if let Some(i) = self.slots.iter().position(|s| *s == slot) {
+            if let Some(i) = self
+                .slots
+                .iter()
+                .position(|s| s.array.is_none() && s.top == slot.top && s.rest == slot.rest)
+            {
                 return Some(i);
             }
         }
@@ -216,17 +273,40 @@ impl Compiler<'_, '_> {
         self.slot_of(expr, false)
     }
 
-    /// The value of a constant operand: a literal, or a bind variable that
-    /// was passed.
-    fn constant(&self, expr: &Expression) -> Option<Value> {
-        match expr {
-            Expression::Literal(v) => Some(v.clone()),
-            Expression::BindVariable(name) => self.ex.bind_vars.get(name).cloned(),
-            _ => None,
-        }
+    /// Resolving against an empty context accepts only paths that are
+    /// independent of the loop, including nested bind parameters.
+    fn constant(&self, expr: &'e Expression) -> Option<&'e Value> {
+        static EMPTY: std::sync::LazyLock<Context> = std::sync::LazyLock::new(Context::default);
+        self.ex.resolve_ref(expr, &EMPTY)
     }
 
-    fn pred(&mut self, expr: &Expression) -> Option<Pred> {
+    fn array_filter(
+        &mut self,
+        field: &Expression,
+        constant: &'e Expression,
+        quantifier: Quantifier,
+        negated: bool,
+        builtin: bool,
+    ) -> Option<Pred<'e>> {
+        let value = self.constant(constant)?;
+        let Value::Array(values) = value else {
+            return None;
+        };
+        let slot = self.slot_of(field, true)?;
+        self.slots[slot].array = Some(Box::new(ArrayFilter {
+            quantifier,
+            negated,
+            builtin,
+            values,
+            probes: self
+                .ex
+                .shared_probes(constant, &Context::default(), value)
+                .unwrap_or_default(),
+        }));
+        Some(Pred::Truthy(slot))
+    }
+
+    fn pred(&mut self, expr: &'e Expression) -> Option<Pred<'e>> {
         match expr {
             Expression::Literal(v) => Some(Pred::Const(super::super::to_bool(v))),
             Expression::FieldAccess(..) => self.slot(expr).map(Pred::Truthy),
@@ -234,6 +314,38 @@ impl Compiler<'_, '_> {
                 op: UnaryOperator::Not,
                 operand,
             } => Some(Pred::Not(Box::new(self.pred(operand)?))),
+            Expression::ArrayComparison {
+                left,
+                op,
+                right,
+                quantifier,
+            } if matches!(op, BinaryOperator::In | BinaryOperator::NotIn) => {
+                let q = match quantifier {
+                    ArrayQuantifier::Any => Quantifier::Any,
+                    ArrayQuantifier::All => Quantifier::All,
+                    ArrayQuantifier::None => Quantifier::None,
+                    ArrayQuantifier::AtLeast(n) => Quantifier::AtLeast(self.constant(n)?.as_f64()?),
+                };
+                self.array_filter(left, right, q, matches!(op, BinaryOperator::NotIn), false)
+            }
+            Expression::FunctionCall { name, args }
+                if args.len() == 2 && matches!(name.as_str(), "CONTAINS_ANY" | "CONTAINS_ALL") =>
+            {
+                let all = name == "CONTAINS_ALL";
+                let q = if all {
+                    Quantifier::All
+                } else {
+                    Quantifier::Any
+                };
+                self.array_filter(&args[1], &args[0], q, false, true)
+                    .or_else(|| {
+                        if all {
+                            None
+                        } else {
+                            self.array_filter(&args[0], &args[1], q, false, true)
+                        }
+                    })
+            }
             Expression::BinaryOp { left, op, right } => {
                 let cmp = match op {
                     BinaryOperator::And => {
@@ -251,22 +363,15 @@ impl Compiler<'_, '_> {
                     BinaryOperator::In | BinaryOperator::NotIn => {
                         let slot = self.slot(left)?;
                         let negated = matches!(op, BinaryOperator::NotIn);
-                        let hashed = match right.as_ref() {
-                            Expression::BindVariable(name) => self.ex.bind_var_set(name),
-                            Expression::Literal(Value::Array(a))
-                                if a.len() >= ValueSet::MIN_HASH_LEN =>
-                            {
-                                Some(std::sync::Arc::new(ValueSet::from_values(a)))
-                            }
-                            _ => None,
-                        };
-                        return Some(match hashed {
-                            Some(set) => Pred::HashedIn { slot, set, negated },
-                            None => Pred::In {
-                                slot,
-                                set: self.constant(right)?,
-                                negated,
-                            },
+                        let set = self.constant(right)?;
+                        return Some(Pred::In {
+                            slot,
+                            set,
+                            probes: self
+                                .ex
+                                .shared_probes(right, &Context::default(), set)
+                                .unwrap_or_default(),
+                            negated,
                         });
                     }
                     BinaryOperator::Equal => CmpOp::Eq,
@@ -298,17 +403,17 @@ impl Compiler<'_, '_> {
     }
 }
 
-impl TypedPlan {
+impl<'e> TypedPlan<'e> {
     /// The typed plan for a scan of `var` through `stages` into `collect`,
     /// or `None` when anything in them is not a field read, a compilable
     /// condition or a known aggregate — or when there is an `INTO`, whose
     /// members are rows.
     pub(super) fn compile(
-        ex: &QueryExecutor<'_>,
-        var: &str,
-        stages: &[BodyClause],
+        ex: &'e QueryExecutor<'_>,
+        var: &'e str,
+        stages: &'e [BodyClause],
         collect: &CollectClause,
-    ) -> Option<TypedPlan> {
+    ) -> Option<TypedPlan<'e>> {
         if collect.into_var.is_some() || var.starts_with('@') {
             return None;
         }
@@ -381,14 +486,14 @@ impl TypedPlan {
 /// its stored bytes, where the ordinary walk decodes the fields the FILTERs
 /// read into a row, binds it in a `Context` and evaluates them.
 #[derive(Debug)]
-pub(super) struct TypedFilters {
+pub(super) struct TypedFilters<'e> {
     tops: Vec<String>,
-    slots: Vec<SlotPath>,
+    slots: Vec<SlotPath<'e>>,
     /// The sort field's slot: a document whose sort value is an array or an
     /// object stops the read, as the ordinary walk stops on one (the index
     /// orders those as JSON text, not as SORT does).
     sort_slot: Option<usize>,
-    filters: Vec<Pred>,
+    filters: Vec<Pred<'e>>,
 }
 
 /// What [`TypedFilters::check`] made of a document.
@@ -404,16 +509,16 @@ pub(super) enum Check {
     Fallback,
 }
 
-impl TypedFilters {
+impl<'e> TypedFilters<'e> {
     /// `filters` (over the loop variable `var`) and the read of
     /// `var.sort_field`, or `None` when any of them is not a field read or a
     /// compilable condition.
     pub(super) fn compile(
-        ex: &QueryExecutor<'_>,
-        var: &str,
-        filters: &[&Expression],
+        ex: &'e QueryExecutor<'_>,
+        var: &'e str,
+        filters: &[&'e Expression],
         sort_field: &str,
-    ) -> Option<TypedFilters> {
+    ) -> Option<TypedFilters<'e>> {
         if var.starts_with('@') {
             return None;
         }
@@ -443,10 +548,10 @@ impl TypedFilters {
     /// `filters` alone, for a read with no order to keep: [`Self::check`]
     /// never answers [`Check::Stop`].
     pub(super) fn compile_unsorted(
-        ex: &QueryExecutor<'_>,
-        var: &str,
-        filters: &[&Expression],
-    ) -> Option<TypedFilters> {
+        ex: &'e QueryExecutor<'_>,
+        var: &'e str,
+        filters: &[&'e Expression],
+    ) -> Option<TypedFilters<'e>> {
         if var.starts_with('@') {
             return None;
         }
@@ -477,7 +582,7 @@ impl TypedFilters {
         }
         let mut slots = [NULL; MAX_SLOTS];
         for (i, slot) in self.slots.iter().enumerate() {
-            match read_slot(tops[slot.top], &slot.rest) {
+            match slot.read(tops[slot.top]) {
                 Some(d) => slots[i] = d,
                 None => return Check::Fallback,
             }
@@ -501,7 +606,7 @@ impl TypedFilters {
 
 /// Reads documents with a [`TypedPlan`].
 pub(super) struct TypedReader<'p> {
-    plan: &'p TypedPlan,
+    plan: &'p TypedPlan<'p>,
 }
 
 /// What reading one document gave.
@@ -515,7 +620,7 @@ pub(super) enum Read {
 }
 
 impl<'p> TypedReader<'p> {
-    pub(super) fn new(plan: &'p TypedPlan) -> Self {
+    pub(super) fn new(plan: &'p TypedPlan<'p>) -> Self {
         Self { plan }
     }
 
@@ -540,7 +645,7 @@ impl<'p> TypedReader<'p> {
         }
         let mut slots = [NULL; MAX_SLOTS];
         for (i, slot) in plan.slots.iter().enumerate() {
-            match read_slot(tops[slot.top], &slot.rest) {
+            match slot.read(tops[slot.top]) {
                 Some(d) => slots[i] = d,
                 None => return Ok(Read::Fallback),
             }
@@ -587,6 +692,13 @@ fn find_tops<'d>(bytes: &'d [u8], tops: &[String], out: &mut [Option<&'d [u8]>])
 /// here. A member of something that is not an object is null, as field
 /// access reads it.
 fn read_slot<'d>(top: Option<&'d [u8]>, rest: &[String]) -> Option<Datum<'d>> {
+    match member(top, rest)? {
+        None => Some(NULL),
+        Some(raw) => datum_of(raw),
+    }
+}
+
+fn member<'d>(top: Option<&'d [u8]>, rest: &[String]) -> Option<Option<&'d [u8]>> {
     let mut current = top;
     for name in rest {
         let Some(raw) = current else {
@@ -605,10 +717,7 @@ fn read_slot<'d>(top: Option<&'d [u8]>, rest: &[String]) -> Option<Datum<'d>> {
             None
         };
     }
-    match current {
-        None => Some(NULL),
-        Some(raw) => datum_of(raw),
-    }
+    Some(current)
 }
 
 /// Call `f` with each key and value of the one MessagePack map `data` is,
@@ -813,6 +922,31 @@ fn datum_of(raw: &[u8]) -> Option<Datum<'_>> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn stored_array_headers_and_fallback() {
+        let mut filter = ArrayFilter {
+            quantifier: Quantifier::Any,
+            negated: false,
+            builtin: false,
+            values: &vec![json!("target"); 16],
+            probes: Arc::default(),
+        };
+        for len in [0, 1, 16, 65536] {
+            let mut values = vec!["miss"; len];
+            if let Some(last) = values.last_mut() {
+                *last = "target";
+            }
+            let raw = rmp_serde::to_vec_named(&values).unwrap();
+            assert_eq!(filter.check(Some(&raw)), Some(len > 0));
+        }
+        assert_eq!(filter.check(Some(&[0xdc])), None);
+        assert_eq!(filter.check(Some(&[0x91])), None);
+        assert_eq!(filter.check(None), Some(false));
+        filter.builtin = true;
+        assert_eq!(filter.check(None), None);
+        assert_eq!(filter.check(Some(&[0xc0])), None);
+    }
 
     /// Every scalar decodes to the value the ordinary decode gives.
     #[test]

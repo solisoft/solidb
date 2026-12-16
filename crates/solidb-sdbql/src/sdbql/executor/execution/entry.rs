@@ -1136,13 +1136,11 @@ impl<'a> QueryExecutor<'a> {
                 }
                 SetOperator::Intersect | SetOperator::Except => {
                     let keep_when_present = op.op == SetOperator::Intersect;
-                    let mut right = ValueSet::with_capacity(rhs.results.len());
-                    for value in &rhs.results {
-                        right.insert(value);
-                    }
+                    let right = super::super::membership::Positions::build(&rhs.results);
                     let mut seen = ValueSet::with_capacity(acc.results.len());
                     acc.results.retain(|value| {
-                        right.contains(value) == keep_when_present && seen.insert(value)
+                        right.contains(&rhs.results, value) == keep_when_present
+                            && seen.insert(value)
                     });
                 }
             }

@@ -307,14 +307,37 @@ impl<'a> QueryExecutor<'a> {
                 &pair[..]
             };
             if set_call {
-                let cached = match (&args[0], name) {
-                    (
-                        Expression::BindVariable(k),
-                        "CONTAINS_ANY" | "CONTAINS_ALL" | "INTERSECTION_COUNT",
-                    ) if args.len() == 2 => self.bind_var_set(k),
-                    _ => None,
-                };
-                return super::builtins::array::set_call(name, values, cached.as_deref());
+                // Only array overlap is symmetric. Keep text, null and error
+                // handling in set_call, and never swap the operands of ALL.
+                if let [a, b] = values {
+                    if let (Value::Array(first), Value::Array(second)) = (a.as_ref(), b.as_ref()) {
+                        let probes =
+                            |i: usize| self.shared_probes(&args[i], ctx, values[i].as_ref());
+                        if name == "CONTAINS_ANY" {
+                            let larger = usize::from(second.len() > first.len());
+                            for i in [larger, 1 - larger] {
+                                if let Some(index) = probes(i) {
+                                    let (haystack, needles) = if i == 0 {
+                                        (first, second)
+                                    } else {
+                                        (second, first)
+                                    };
+                                    return Ok(Value::Bool(
+                                        needles.iter().any(|v| index.contains(haystack, v)),
+                                    ));
+                                }
+                            }
+                        } else if matches!(name, "CONTAINS_ALL" | "INTERSECTION_COUNT") {
+                            let cached = probes(0);
+                            return super::builtins::array::set_call(
+                                name,
+                                values,
+                                cached.as_deref(),
+                            );
+                        }
+                    }
+                }
+                return super::builtins::array::set_call(name, values, None);
             }
             return match name {
                 "VECTOR_SIMILARITY" | "VECTOR_DISTANCE" => Self::vector_pair(name, values),

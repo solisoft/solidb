@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- [Array membership](docs/quantified-in.md) preserves every numeric candidate in indexed lookups. A float that matches two distinct integers at or above 2⁵³ can no longer hide a match in scalar IN, CONTAINS_ANY or related set filters.
+- SDBQL reuses indexes for nested bind paths such as `@policy.allowed` and either array argument of CONTAINS_ANY. Eligible scans check quantified membership directly in stored arrays.
+
 ## [3.8.2](https://github.com/solisoft/solidb/compare/v3.8.1...v3.8.2) (2026-12-15)
 
 - ANY IN, ALL IN, NONE IN and AT LEAST now share a lookup index across documents when the right array is a large bind parameter, a shared LET binding or a flat list of literals. This also applies to NOT IN and short left arrays.

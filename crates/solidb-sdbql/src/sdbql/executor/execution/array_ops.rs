@@ -7,121 +7,49 @@
 //!
 //! The expression evaluator dispatches both variants here.
 
+use super::super::membership::{Probes, MIN_HASH_LEN};
 use serde_json::Value;
 use std::borrow::Cow;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::Arc;
 
 use super::super::types::Context;
-use super::super::{
-    evaluate_binary_op, get_field_value, hash_value, to_bool, values_equal, QueryExecutor,
-};
+use super::super::{evaluate_binary_op, get_field_value, to_bool, QueryExecutor};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::{ArrayQuantifier, BinaryOperator, Expression};
 
 /// Name the element is bound to inside an inline array expression.
 const CURRENT: &str = "CURRENT";
 
-// Keep every position. Above 2^53 a float can equal two distinct
-// integers, so deduplicating candidates can lose a match.
-struct Positions {
-    heads: HashMap<u64, usize>,
-    links: Vec<usize>,
+/// Shared by the expression evaluator and the stored-array reader. An
+/// iterator can stop before decoding the next element once the result is known.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Quantifier {
+    Any,
+    All,
+    None,
+    AtLeast(f64),
 }
 
-impl Positions {
-    fn build(rhs: &[Value]) -> Self {
-        let mut heads = HashMap::with_capacity(rhs.len());
-        let links = rhs
-            .iter()
-            .enumerate()
-            .map(|(i, v)| heads.insert(hash_value(v), i).unwrap_or(usize::MAX))
-            .collect();
-        Self { heads, links }
-    }
-
-    fn contains(&self, rhs: &[Value], item: &Value) -> bool {
-        let mut pos = self
-            .heads
-            .get(&hash_value(item))
-            .copied()
-            .unwrap_or(usize::MAX);
-        while let Some(candidate) = rhs.get(pos) {
-            if values_equal(item, candidate) {
-                return true;
-            }
-            pos = self.links[pos];
+impl Quantifier {
+    pub(super) fn test<E>(self, results: impl Iterator<Item = Result<bool, E>>) -> Result<bool, E> {
+        if matches!(self, Self::AtLeast(n) if n <= 0.0) {
+            return Ok(true);
         }
-        false
-    }
-}
-
-#[derive(Default)]
-struct Probes {
-    linear: AtomicUsize,
-    positions: OnceLock<Positions>,
-}
-
-impl Probes {
-    fn contains(&self, rhs: &[Value], item: &Value) -> bool {
-        // Count across rows, so even one probe per document amortizes the
-        // build. An isolated early exit needs no index.
-        if self.positions.get().is_none() && self.linear.fetch_add(1, Ordering::Relaxed) < 4 {
-            return rhs.iter().any(|v| values_equal(item, v));
-        }
-        self.positions
-            .get_or_init(|| Positions::build(rhs))
-            .contains(rhs, item)
-    }
-}
-
-#[derive(Default)]
-pub(in crate::sdbql::executor) struct QuantifiedCache {
-    binds: HashMap<String, Arc<Probes>>,
-    variables: HashMap<String, (Weak<Value>, Arc<Probes>)>,
-    literals: HashMap<usize, (Weak<Expression>, Arc<Probes>)>,
-}
-
-impl QuantifiedCache {
-    // Weak references prevent address reuse and force copy-on-write for
-    // mutable bindings. Rebinding a LET replaces its entry, even under the
-    // same name. The lock is released before building or probing the index.
-    fn get(&mut self, expr: &Arc<Expression>, ctx: &Context) -> Option<Arc<Probes>> {
-        match expr.as_ref() {
-            Expression::BindVariable(name) => {
-                if let Some(probes) = self.binds.get(name) {
-                    return Some(probes.clone());
-                }
-                Some(self.binds.entry(name.clone()).or_default().clone())
-            }
-            Expression::Variable(name) => {
-                let binding = ctx.get_shared(name)?;
-                if let Some((old, probes)) = self.variables.get(name) {
-                    if old.as_ptr() == Arc::as_ptr(binding) {
-                        return Some(probes.clone());
+        let mut hits = 0usize;
+        for result in results {
+            match (self, result?) {
+                (Self::Any, true) => return Ok(true),
+                (Self::None, true) | (Self::All, false) => return Ok(false),
+                (Self::AtLeast(n), true) => {
+                    hits += 1;
+                    if hits as f64 >= n {
+                        return Ok(true);
                     }
                 }
-                let probes = Arc::new(Probes::default());
-                self.variables
-                    .insert(name.clone(), (Arc::downgrade(binding), probes.clone()));
-                Some(probes)
+                _ => {}
             }
-            Expression::Literal(_) => {
-                let id = Arc::as_ptr(expr) as usize;
-                if let Some((_, probes)) = self.literals.get(&id) {
-                    return Some(probes.clone());
-                }
-                if self.literals.len() >= 16 {
-                    self.literals.retain(|_, (e, _)| e.strong_count() > 0);
-                }
-                let probes = Arc::new(Probes::default());
-                self.literals
-                    .insert(id, (Arc::downgrade(expr), probes.clone()));
-                Some(probes)
-            }
-            _ => None,
         }
+        Ok(matches!(self, Self::All | Self::None))
     }
 }
 
@@ -151,19 +79,12 @@ impl<'a> QueryExecutor<'a> {
         }
         let indexed = right_val
             .as_array()
-            .filter(|rhs| membership && rhs.len() >= 64 && !items.is_empty());
-        // Missing bind variables can resolve to a row-local backtick name.
-        let shared = indexed.and_then(|_| match right.as_ref() {
-            Expression::BindVariable(name) if !self.bind_vars.contains_key(name) => None,
-            Expression::BindVariable(_) | Expression::Variable(_) | Expression::Literal(_) => {
-                self.caches.quantified.lock().get(right, ctx)
-            }
-            _ => None,
-        });
+            .filter(|rhs| membership && rhs.len() >= MIN_HASH_LEN && !items.is_empty());
+        let shared = indexed.and_then(|_| self.quantified_probes(right, ctx, &right_val));
         let local = Probes::default();
         let probes = shared
             .as_deref()
-            .or_else(|| (items.len() >= 16).then_some(&local));
+            .or_else(|| (items.len() >= MIN_HASH_LEN).then_some(&local));
         let matches = |item: &Value| -> DbResult<bool> {
             if let (Some(rhs), Some(probes)) = (indexed, probes) {
                 return Ok(probes.contains(rhs, item) != matches!(op, BinaryOperator::NotIn));
@@ -171,66 +92,21 @@ impl<'a> QueryExecutor<'a> {
             Ok(to_bool(&evaluate_binary_op(item, op, &right_val)?))
         };
 
-        let result = match quantifier {
-            ArrayQuantifier::Any => {
-                let mut any = false;
-                for item in items {
-                    if matches(item)? {
-                        any = true;
-                        break;
-                    }
+        let quantifier = match quantifier {
+            ArrayQuantifier::Any => Quantifier::Any,
+            ArrayQuantifier::All => Quantifier::All,
+            ArrayQuantifier::None => Quantifier::None,
+            ArrayQuantifier::AtLeast(expr) => match self.evaluate_expr_with_context(expr, ctx)? {
+                Value::Number(n) => Quantifier::AtLeast(n.as_f64().unwrap_or(0.0)),
+                other => {
+                    return Err(DbError::ExecutionError(format!(
+                        "AT LEAST expects a number, got {}",
+                        other
+                    )))
                 }
-                any
-            }
-            ArrayQuantifier::All => {
-                let mut all = true;
-                for item in items {
-                    if !matches(item)? {
-                        all = false;
-                        break;
-                    }
-                }
-                all
-            }
-            ArrayQuantifier::None => {
-                let mut none = true;
-                for item in items {
-                    if matches(item)? {
-                        none = false;
-                        break;
-                    }
-                }
-                none
-            }
-            ArrayQuantifier::AtLeast(count_expr) => {
-                let wanted = match self.evaluate_expr_with_context(count_expr, ctx)? {
-                    Value::Number(n) => n.as_f64().unwrap_or(0.0),
-                    other => {
-                        return Err(DbError::ExecutionError(format!(
-                            "AT LEAST expects a number, got {}",
-                            other
-                        )))
-                    }
-                };
-                if wanted <= 0.0 {
-                    true
-                } else {
-                    let mut hits = 0usize;
-                    let mut reached = false;
-                    for item in items {
-                        if matches(item)? {
-                            hits += 1;
-                            if hits as f64 >= wanted {
-                                reached = true;
-                                break;
-                            }
-                        }
-                    }
-                    reached
-                }
-            }
+            },
         };
-        Ok(Value::Bool(result))
+        quantifier.test(items.iter().map(matches)).map(Value::Bool)
     }
 
     /// Evaluate an inline array expression:
@@ -351,11 +227,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let db = crate::storage::StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
         let list = json!((0..100).collect::<Vec<_>>());
-        let exec = QueryExecutor::with_bind_vars(&db, [("allowed".into(), list.clone())].into());
+        let exec = QueryExecutor::with_bind_vars(
+            &db,
+            [
+                ("allowed".into(), list.clone()),
+                ("policy".into(), json!({"allowed":list})),
+            ]
+            .into(),
+        );
         let mut ctx = Context::default();
         ctx.insert("ids".into(), list.clone());
         let left = Expression::Literal(json!([99]));
         let bind = Arc::new(Expression::BindVariable("allowed".into()));
+        let path = Arc::new(Expression::FieldAccess(
+            Box::new(Expression::BindVariable("policy".into())),
+            "allowed".into(),
+        ));
         let var = Arc::new(Expression::Variable("ids".into()));
         let literal = Arc::new(Expression::Literal(list));
         let check = |rhs: &Arc<Expression>, context: &Context| {
@@ -368,25 +255,28 @@ mod tests {
             )
             .unwrap()
         };
-        for rhs in [&bind, &var, &literal] {
+        for rhs in [&bind, &path, &var, &literal] {
             for _ in 0..4 {
                 assert_eq!(check(rhs, &ctx), true);
             }
-            let probes = exec.caches.quantified.lock().get(rhs, &ctx).unwrap();
+            let probes = exec
+                .quantified_probes(rhs, &ctx, exec.resolve_ref(rhs, &ctx).unwrap())
+                .unwrap();
             assert!(probes.positions.get().is_none());
             for _ in 0..10 {
                 assert_eq!(check(rhs, &ctx.clone()), true);
             }
             assert!(probes.positions.get().is_some());
-            let cached = exec.caches.quantified.lock().get(rhs, &ctx).unwrap();
+            let cached = exec
+                .quantified_probes(rhs, &ctx, exec.resolve_ref(rhs, &ctx).unwrap())
+                .unwrap();
             assert!(Arc::ptr_eq(&probes, &cached));
         }
         ctx.get_mut("ids").unwrap()[99] = json!(1000);
         assert_eq!(check(&var, &ctx), false);
         assert_eq!(check(&bind, &ctx), true);
         exec.reset_query_caches();
-        let cache = exec.caches.quantified.lock();
-        assert!(cache.variables.is_empty() && cache.binds.is_empty() && cache.literals.is_empty());
+        assert!(exec.caches.membership.lock().is_empty());
     }
 
     #[test]

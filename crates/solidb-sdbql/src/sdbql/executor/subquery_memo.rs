@@ -65,7 +65,7 @@ use serde_json::Value;
 
 use super::const_fold::is_pure_function;
 use super::types::Context;
-use super::{QueryExecutor, ValueSet};
+use super::{membership::Positions, QueryExecutor};
 use crate::error::DbResult;
 use crate::sdbql::ast::{query_any_expression, BodyClause, Expression, Query};
 
@@ -108,7 +108,7 @@ struct Computed {
     bound: Bindings,
     /// Always a `Value::Array`, shared with the rows it is bound into.
     rows: Arc<Value>,
-    set: Option<Arc<ValueSet>>,
+    set: Option<Arc<Positions>>,
 }
 
 impl SubqueryMemo {
@@ -396,7 +396,7 @@ impl QueryExecutor<'_> {
         &self,
         query: &Query,
         rows: &Arc<Value>,
-    ) -> Option<Arc<ValueSet>> {
+    ) -> Option<Arc<Positions>> {
         let Value::Array(items) = rows.as_ref() else {
             return None;
         };
@@ -413,7 +413,7 @@ impl QueryExecutor<'_> {
             .filter(|last| Arc::ptr_eq(&last.rows, rows))?;
         Some(
             last.set
-                .get_or_insert_with(|| Arc::new(ValueSet::from_values(items)))
+                .get_or_insert_with(|| Arc::new(Positions::build(items)))
                 .clone(),
         )
     }

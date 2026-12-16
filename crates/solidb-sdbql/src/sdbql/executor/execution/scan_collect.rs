@@ -197,7 +197,7 @@ fn projection(
 struct IndexCollect<'q> {
     plan: Plan<'q>,
     collection: crate::storage::Collection,
-    typed: TypedPlan,
+    typed: TypedPlan<'q>,
     /// For each outer row, the index key ranges to read.
     reads: Vec<Vec<super::super::index_opt::KeyRange>>,
 }
@@ -206,7 +206,7 @@ struct IndexCollect<'q> {
 struct RangeCollect<'q> {
     plan: Plan<'q>,
     collection: crate::storage::Collection,
-    typed: TypedPlan,
+    typed: TypedPlan<'q>,
     /// The index entries to read.
     range: super::super::index_opt::KeyRange,
 }
@@ -457,7 +457,7 @@ impl QueryExecutor<'_> {
     /// choice of the planner that is not a compound index, for any of
     /// `rows`.
     fn plan_index_collect<'q>(
-        &self,
+        &'q self,
         clauses: &'q [BodyClause],
         i: usize,
         rows: &[Context],
@@ -584,7 +584,7 @@ impl QueryExecutor<'_> {
     /// the planner that is a range on a single-field index, for one outer
     /// row.
     fn plan_range_collect<'q>(
-        &self,
+        &'q self,
         clauses: &'q [BodyClause],
         i: usize,
         rows: &[Context],

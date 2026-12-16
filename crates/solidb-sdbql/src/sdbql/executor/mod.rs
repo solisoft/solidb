@@ -24,6 +24,7 @@ mod geo_opt;
 mod helpers;
 mod index_opt;
 mod materialized_views;
+mod membership;
 pub mod phonetic;
 mod projection;
 mod subquery_memo;
@@ -169,9 +170,7 @@ struct ExecCaches {
     /// `None` = no policy binds this principal on that collection.
     row_policy_gates:
         parking_lot::Mutex<HashMap<String, Option<std::sync::Arc<data_source::RowPolicyGate>>>>,
-    /// Hash sets for `x IN @bindVar`, keyed by bind variable name (audit P9).
-    in_sets: parking_lot::Mutex<HashMap<String, std::sync::Arc<ValueSet>>>,
-    quantified: parking_lot::Mutex<execution::QuantifiedCache>,
+    membership: parking_lot::Mutex<membership::Cache>,
     /// Window-function context keys, keyed by the address of the
     /// `WindowFunctionCall` node; the node is kept alongside and compared on
     /// every hit, so a different AST reusing the address cannot alias.
@@ -279,8 +278,7 @@ impl ExecCaches {
             .store(0, std::sync::atomic::Ordering::Relaxed);
         *self.hash_probe.lock() = Default::default();
         self.row_policy_gates.lock().clear();
-        self.in_sets.lock().clear();
-        *self.quantified.lock() = Default::default();
+        *self.membership.lock() = Default::default();
         self.window_keys.lock().clear();
         self.graph_results.lock().clear();
         *self.bm25_query.lock() = None;

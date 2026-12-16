@@ -170,7 +170,7 @@ impl<'a> QueryExecutor<'a> {
         match self.memoized_subquery(q, ctx)? {
             Some(rows) => {
                 if let Some(set) = self.memoized_subquery_set(q, &rows) {
-                    let found = set.contains(left_val);
+                    let found = set.contains(rows.as_array().expect("memoized rows"), left_val);
                     return Ok(Value::Bool(found != matches!(op, BinaryOperator::NotIn)));
                 }
                 evaluate_binary_op(left_val, op, &rows)
@@ -180,26 +180,6 @@ impl<'a> QueryExecutor<'a> {
                 evaluate_binary_op(left_val, op, &rows)
             }
         }
-    }
-
-    /// `ValueSet` for `x IN @var` when `@var` is a large array: built once per
-    /// executor instead of scanning the array for every row (audit P9).
-    pub(super) fn bind_var_set(&self, name: &str) -> Option<Arc<ValueSet>> {
-        if let Some(set) = self.caches.in_sets.lock().get(name) {
-            return Some(set.clone());
-        }
-        let Value::Array(items) = self.bind_vars.get(name)? else {
-            return None;
-        };
-        if items.len() < ValueSet::MIN_HASH_LEN {
-            return None;
-        }
-        let set = Arc::new(ValueSet::from_values(items));
-        self.caches
-            .in_sets
-            .lock()
-            .insert(name.to_string(), set.clone());
-        Some(set)
     }
 
     /// The context key a window function's precomputed value is stored under.
@@ -494,17 +474,6 @@ impl<'a> QueryExecutor<'a> {
                         if let Expression::Subquery(q) = right.as_ref() {
                             return self.evaluate_in_subquery(left, op, q, ctx);
                         }
-                        let set = match right.as_ref() {
-                            Expression::BindVariable(name) => self.bind_var_set(name),
-                            _ => None,
-                        };
-                        if let Some(set) = set {
-                            let found = match self.resolve_ref(left, ctx) {
-                                Some(v) => set.contains(v),
-                                None => set.contains(&self.evaluate_expr_with_context(left, ctx)?),
-                            };
-                            return Ok(Value::Bool(found != matches!(op, BinaryOperator::NotIn)));
-                        }
                     }
                     // Borrow operands that are simple variable/field paths so
                     // `FILTER doc.f == @v` evaluates without cloning anything.
@@ -524,6 +493,16 @@ impl<'a> QueryExecutor<'a> {
                             &right_owned
                         }
                     };
+                    if matches!(op, BinaryOperator::In | BinaryOperator::NotIn) {
+                        if let Some(items) = right_val.as_array() {
+                            if let Some(probes) = self.shared_probes(right, ctx, right_val) {
+                                return Ok(Value::Bool(
+                                    probes.contains(items, left_val)
+                                        != matches!(op, BinaryOperator::NotIn),
+                                ));
+                            }
+                        }
+                    }
                     evaluate_binary_op(left_val, op, right_val)
                 }
             },
