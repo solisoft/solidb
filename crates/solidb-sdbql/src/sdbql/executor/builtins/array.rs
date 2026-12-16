@@ -85,6 +85,29 @@ fn dedup_values(items: Vec<Value>) -> Vec<Value> {
     items.into_iter().filter(|v| seen.insert(v)).collect()
 }
 
+/// Overlap is symmetric. Prefer indexing the larger array, then whichever
+/// one can be reused across rows. The caller has validated both arrays.
+fn overlap(a: &[Value], b: &[Value], cached: impl Fn(usize) -> Option<Arc<Probes>>) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let arrays = [a, b];
+    let large = usize::from(b.len() > a.len());
+    let small = 1 - large;
+    let (side, shared) = if let Some(set) = cached(large) {
+        (large, Some(set))
+    } else if let Some(set) = cached(small) {
+        (small, Some(set))
+    } else {
+        (large, None)
+    };
+    let local = Probes::default();
+    let set = shared.as_deref().unwrap_or(&local);
+    arrays[1 - side]
+        .iter()
+        .any(|v| set.contains(arrays[side], v))
+}
+
 /// `CONTAINS_ANY` and `CONTAINS_ALL`: null for a null haystack or null
 /// values; no value at all is in nothing (`ANY`) and in everything (`ALL`).
 fn contains_several<T: std::borrow::Borrow<Value>>(
@@ -107,31 +130,12 @@ fn contains_several<T: std::borrow::Borrow<Value>>(
     };
     let all = name == "CONTAINS_ALL";
     Ok(Value::Bool(match args[0].borrow() {
+        Value::Array(items) if !all => overlap(items, wanted, cached),
         Value::Array(items) => {
-            // Only array overlap is symmetric. Prefer indexing the larger
-            // array, then whichever one can be reused across rows.
-            let (haystack, needles, shared) = if all {
-                (items, wanted, cached(0))
-            } else {
-                let arrays = [items, wanted];
-                let large = usize::from(wanted.len() > items.len());
-                let small = 1 - large;
-                if let Some(set) = cached(large) {
-                    (arrays[large], arrays[small], Some(set))
-                } else if let Some(set) = cached(small) {
-                    (arrays[small], arrays[large], Some(set))
-                } else {
-                    (arrays[large], arrays[small], None)
-                }
-            };
             let local = Probes::default();
+            let shared = cached(0);
             let set = shared.as_deref().unwrap_or(&local);
-            let has = |v| set.contains(haystack, v);
-            if all {
-                needles.iter().all(has)
-            } else {
-                needles.iter().any(has)
-            }
+            wanted.iter().all(|v| set.contains(items, v))
         }
         Value::String(text) => {
             if let Some(other) = wanted.iter().find(|value| !value.is_string()) {
@@ -181,9 +185,18 @@ fn ambiguous_number(value: &Value) -> bool {
     }
 }
 
+/// What the enclosing expression needs from the set function.
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::sdbql::executor) enum SetOutput {
+    Normal,
+    Length,
+    Test { nonempty: bool },
+}
+
 pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
     name: &str,
     args: &[T],
+    output: SetOutput,
     cached: impl Fn(usize) -> Option<Arc<Probes>>,
 ) -> DbResult<Value> {
     if matches!(name, "CONTAINS_ANY" | "CONTAINS_ALL") {
@@ -194,20 +207,31 @@ pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
             .ok_or_else(|| DbError::ExecutionError(format!("{name}: all arguments must be arrays")))
     }
     if matches!(name, "UNION" | "UNION_DISTINCT" | "UNION_COUNT") {
-        let count = name == "UNION_COUNT";
-        if count && args.len() < 2 {
+        let count = name == "UNION_COUNT" || output == SetOutput::Length;
+        if name == "UNION_COUNT" && args.len() < 2 {
             return Err(DbError::ExecutionError(
                 "UNION_COUNT requires at least two arrays".into(),
             ));
         }
-        let mut seen = HashSet::new();
-        let mut result = Vec::new();
-        for arg in args {
-            let values = if count {
-                array_arg(name, arg.borrow(), "each")?
+        let arrays = args.iter().map(|arg| {
+            if name == "UNION_COUNT" {
+                array_arg(name, arg.borrow(), "each")
             } else {
-                array(name, arg.borrow())?
-            };
+                array(name, arg.borrow())
+            }
+        });
+        if let SetOutput::Test { nonempty } = output {
+            let mut any = false;
+            for values in arrays {
+                // Even a later invalid argument must still raise its error.
+                any |= !values?.is_empty();
+            }
+            return Ok(Value::Bool(any == nonempty));
+        }
+        let mut seen = HashSet::with_hasher(foldhash::fast::RandomState::default());
+        let mut result = Vec::new();
+        for values in arrays {
+            let values = values?;
             seen.reserve(values.len());
             for v in values {
                 if seen.insert(Key(v)) && !count {
@@ -238,7 +262,11 @@ pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
             )));
         }
         if args[0].borrow().is_null() {
-            return Ok(Value::Null);
+            return Ok(match output {
+                SetOutput::Normal => Value::Null,
+                SetOutput::Length => Value::from(0),
+                SetOutput::Test { nonempty } => Value::Bool(!nonempty),
+            });
         }
     } else if args.len() < 2 {
         return Err(DbError::ExecutionError(format!(
@@ -247,15 +275,20 @@ pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
     }
     let first = array_arg(label, args[0].borrow(), "first")?;
     let second = array(name, args[1].borrow())?;
-    let count = name == "INTERSECTION_COUNT";
+    let count = output == SetOutput::Length || name == "INTERSECTION_COUNT";
+    if intersection && args.len() == 2 {
+        if let SetOutput::Test { nonempty } = output {
+            return Ok(Value::Bool(overlap(first, second, cached) == nonempty));
+        }
+    }
     let cached_second = cached(1);
-    if count && args.len() == 2 {
+    if intersection && count && args.len() == 2 {
         // A float near 2^53 may match two distinct integers. In that case
         // count distinct matching first-array values, exactly as INTERSECTION.
         if cached_second.is_none() || first.len() > second.len() {
             if let Some(set) = cached(0).filter(|_| !second.iter().any(ambiguous_number)) {
                 set.prepare(first, second.len());
-                let mut seen = HashSet::new();
+                let mut seen = HashSet::with_hasher(foldhash::fast::RandomState::default());
                 return Ok(Value::from(
                     second
                         .iter()
@@ -292,16 +325,30 @@ pub(in crate::sdbql::executor) fn set_call<T: std::borrow::Borrow<Value>>(
     for (i, arg) in args.iter().enumerate().skip(2) {
         others.push((array(name, arg.borrow())?, cached(i).unwrap_or_default()));
     }
-    probes.prepare(second, first.len());
-    // Preserve first-array order. REMOVE_VALUES also preserves duplicates.
-    let mut seen = HashSet::new();
-    let selected = first.iter().filter(|v| {
+    let matches = |v: &Value| {
         probes.contains(second, v) == intersection
             && others
                 .iter()
                 .all(|(items, s)| s.contains(items, v) == intersection)
-            && (remove || seen.insert(Key(v)))
-    });
+    };
+    // A single qualifying value settles emptiness, regardless of duplicates.
+    if let SetOutput::Test { nonempty } = output {
+        // Keep the first early exit free of index construction. For a
+        // long subset check, avoid scanning the whole lookup array four
+        // times when the first value passed.
+        let mut input = first.iter();
+        if input.next().is_some_and(matches) {
+            return Ok(Value::Bool(nonempty));
+        }
+        probes.prepare(second, input.len());
+        return Ok(Value::Bool(input.any(matches) == nonempty));
+    }
+    probes.prepare(second, first.len());
+    // Preserve first-array order. REMOVE_VALUES also preserves duplicates.
+    let mut seen = HashSet::with_hasher(foldhash::fast::RandomState::default());
+    let selected = first
+        .iter()
+        .filter(|v| matches(v) && (remove || seen.insert(Key(v))));
     Ok(if count {
         Value::from(selected.count())
     } else {
@@ -521,7 +568,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
         // CONTAINS_ANY(haystack, values) / CONTAINS_ALL(haystack, values):
         // whether an array holds one, or each, of the values — or a text
         // one, or each, of the texts.
-        "CONTAINS_ANY" | "CONTAINS_ALL" => set_call(name,args,|_|None).map(Some),
+        "CONTAINS_ANY" | "CONTAINS_ALL" => set_call(name,args,SetOutput::Normal,|_|None).map(Some),
         // With a lambda these never reach this module (`expression.rs`).
         "TAKE_WHILE" | "DROP_WHILE" | "FIND_INDEX" => Err(DbError::ExecutionError(format!(
             "{name} takes an array and a lambda: {name}(array, x -> condition)"
@@ -772,7 +819,7 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             items.extend_from_slice(base);
             Ok(Some(Value::Array(items)))
         }
-        "UNION" | "UNION_DISTINCT" | "UNION_COUNT" | "INTERSECTION" | "INTERSECTION_COUNT" | "MINUS" | "DIFFERENCE" | "REMOVE_VALUES" => set_call(name,args,|_|None).map(Some),
+        "UNION" | "UNION_DISTINCT" | "UNION_COUNT" | "INTERSECTION" | "INTERSECTION_COUNT" | "MINUS" | "DIFFERENCE" | "REMOVE_VALUES" => set_call(name,args,SetOutput::Normal,|_|None).map(Some),
         "REMOVE_VALUE" => {
             // AQL: REMOVE_VALUE(anyArray, value, limit?)
             if args.len() < 2 || args.len() > 3 {
@@ -1448,23 +1495,29 @@ mod tests {
         ] {
             let pair = [&first, &second];
             for name in ["CONTAINS_ANY", "CONTAINS_ALL", "INTERSECTION_COUNT"] {
-                let plain = set_call(name, &pair, |_| None).unwrap();
+                let plain = set_call(name, &pair, SetOutput::Normal, |_| None).unwrap();
                 assert_eq!(
                     plain,
-                    set_call(name, &pair, |i| (i == 0).then(|| set.clone())).unwrap()
+                    set_call(name, &pair, SetOutput::Normal, |i| (i == 0)
+                        .then(|| set.clone()))
+                    .unwrap()
                 );
                 if name == "INTERSECTION_COUNT" {
-                    let common = set_call("INTERSECTION", &pair, |_| None).unwrap();
+                    let common =
+                        set_call("INTERSECTION", &pair, SetOutput::Normal, |_| None).unwrap();
                     assert_eq!(plain, json!(common.as_array().unwrap().len()));
                 }
             }
         }
         let pair = [json!([3, 3, 2, 1, 1]), json!([2.0])];
         assert_eq!(
-            set_call("REMOVE_VALUES", &pair, |_| None).unwrap(),
+            set_call("REMOVE_VALUES", &pair, SetOutput::Normal, |_| None).unwrap(),
             json!([3, 3, 1, 1])
         );
-        assert_eq!(set_call("MINUS", &pair, |_| None).unwrap(), json!([3, 1]));
+        assert_eq!(
+            set_call("MINUS", &pair, SetOutput::Normal, |_| None).unwrap(),
+            json!([3, 1])
+        );
     }
 
     #[test]

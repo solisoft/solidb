@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- LENGTH and COUNT can measure array set operations without building a result array. Empty-set checks stop at the first qualifying value. Eligible scans read stored arrays directly for checks such as `LENGTH(MINUS(d.scopes, @allowed)) == 0`.
 - MINUS, DIFFERENCE, INTERSECTION, INTERSECTION_COUNT and REMOVE_VALUES can reuse a large bound list across documents. Membership checks hash each lookup key once.
 - [Array membership](docs/quantified-in.md) preserves every numeric candidate in indexed lookups. A float that matches two distinct integers at or above 2⁵³ can no longer hide a match in scalar IN, CONTAINS_ANY or related set filters.
 - SDBQL reuses indexes for nested bind paths such as `@policy.allowed` and either array argument of CONTAINS_ANY. Eligible scans check quantified membership directly in stored arrays.

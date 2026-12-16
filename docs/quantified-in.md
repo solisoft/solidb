@@ -59,6 +59,37 @@ every item can build the index immediately when both arrays have at least
 validated. Their indexes are built lazily. Each reused index holds positions
 for its array until the query ends, with no additional work on writes.
 
+## Counting or testing a set
+
+For array inputs, these queries check whether all scopes are allowed or
+whether any scope is allowed, respectively.
+
+```sdbql
+FOR d IN actions FILTER LENGTH(MINUS(d.scopes, @allowed)) == 0 RETURN d._key
+```
+
+```sdbql
+FOR d IN actions FILTER LENGTH(INTERSECTION(d.scopes, @allowed)) > 0 RETURN d._key
+```
+
+Scalar LENGTH and COUNT applied directly to MINUS, DIFFERENCE, INTERSECTION,
+UNION, UNION_DISTINCT or REMOVE_VALUES can count without copying the
+result array. Distinct counts can still require memory for distinct keys.
+REMOVE_VALUES counts every surviving occurrence. The aggregate forms
+inside COLLECT are unchanged.
+
+Comparisons that only need emptiness can stop at the first qualifying
+value. These include `== 0`, `!= 0`, `> 0`, `<= 0`, `< 1`, `>= 1` and their
+reversed forms with literal bounds. This also applies to INTERSECTION_COUNT
+and UNION_COUNT. All input expressions still run in order, and the original
+arity, type and null rules apply. In particular, `LENGTH(REMOVE_VALUES(null, []))`
+is zero. A missing scope list in MINUS can produce an error.
+
+Typed scans support two-array emptiness checks for MINUS, DIFFERENCE
+and REMOVE_VALUES with the stored field first and the constant second.
+INTERSECTION and INTERSECTION_COUNT accept the stored field on either
+side. The ordinary evaluator handles non-array fields.
+
 ## Short arrays per stored document
 
 ```sdbql
@@ -88,9 +119,47 @@ is constant across a scan, bind it with LET before FOR.
 ## Unreleased measurements
 
 Ryzen 7 255, one warm-up and 21 measured executions, median / p95 in
-milliseconds (11th and 20th sorted values). The direct executor benchmark
-above now runs with typed collection disabled and enabled on the same
-data and CI build. Both paths reuse the permission index within each query.
+milliseconds (11th and 20th sorted values). All direct executor runs
+use the CI profile with the result cache bypassed.
+
+### Set lengths and empty-set checks
+
+The same `per_document_timings` test ran before and after the change,
+with typed scans enabled. Each expression filters 408,000 stored documents
+against 42,260 IDs and returns a count of 204,000. For the MINUS case,
+the allowed list replaces its first ID with the common first scope so
+that the second ID decides whether the document passes.
+
+| Filter | 6b1d0e76 | With direct checks |
+|---|---:|---:|
+| `LENGTH(MINUS(d.scopes, @allowed)) == 0` | 285.76 / 293.06 | 13.61 / 19.06 |
+| `LENGTH(INTERSECTION(d.scopes, @allowed)) > 0` | 282.59 / 326.52 | 13.90 / 16.38 |
+| `d.scopes ANY IN @allowed` | 13.07 / 15.12 | 12.99 / 15.00 |
+
+For `set_length_timings`, each array contains 42,260 strings. Arrays
+`@a` and `@b` are disjoint. Array `@c` has the same IDs in the same order
+as `@a`. This makes the first item decisive for each emptiness test below.
+
+| Expression | 6b1d0e76 | With direct checks |
+|---|---:|---:|
+| `LENGTH(MINUS(@a, @b))` | 6.34 / 7.13 | 1.95 / 2.15 |
+| `LENGTH(MINUS(@a, @b)) == 0` | 6.14 / 7.56 | .021 / .025 |
+| `LENGTH(INTERSECTION(@a, @c))` | 6.92 / 7.61 | 2.41 / 2.63 |
+| `LENGTH(INTERSECTION(@a, @c)) > 0` | 6.76 / 8.04 | .00098 / .00102 |
+| `INTERSECTION_COUNT(@a, @c) != 0` | 5.46 / 6.62 | .00093 / .00102 |
+| `COUNT(REMOVE_VALUES(@a, @b))` | 2.52 / 2.91 | .666 / .709 |
+| `LENGTH(UNION(@a, @b))` | 10.30 / 11.86 | 1.71 / 3.59 |
+
+When all the IDs match in reverse order, proving that MINUS is empty
+requires checking the whole first array. That case took 1.08 / 1.12 ms
+after the change, compared with 1.01 / 1.04 ms in the previous run below.
+The first probe can now exit before building an index. A successful
+subset check still pays for that initial linear search.
+
+### Earlier measurements at 6b1d0e76
+
+The direct executor benchmark ran with typed collection disabled and
+enabled on the same data and CI build. Both paths reuse the permission index within each query.
 The typed plan can also use parallel partitions. For comparison, the same
 typed scan over 408,000 rows took 18.64 / 22.33 ms on fa9cf7c8.
 
@@ -100,7 +169,7 @@ typed scan over 408,000 rows took 18.64 / 22.33 ms on fa9cf7c8.
 | 10,000 | 4.61 / 5.10 | 1.79 / 1.93 |
 | 408,000 | 174.03 / 181.62 | 11.62 / 11.96 |
 
-### Set operations
+#### Set operations
 
 The direct executor ran the same benchmark on fa9cf7c8 and the optimized
 code with the CI profile. Each `per_row_set_timings` query processes
@@ -127,7 +196,7 @@ for `LENGTH(MINUS(@a, @b)) == 0`. The table shows the optimized build.
 | 20,000 | .612 / .622 | .446 / .449 | .044 / .044 | .044 / .044 |
 | 42,260 | 1.36 / 1.42 | 1.01 / 1.04 | .090 / .093 | .090 / .094 |
 
-### Server measurements
+#### Server measurements
 
 For the server comparison run
 `python3 benchmarks/sdbql_38.py --membership BINARY` for each binary.

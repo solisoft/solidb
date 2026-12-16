@@ -20,6 +20,7 @@
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
     <ul class="list-disc pl-6 space-y-2">
+      <li><code>LENGTH</code> and <code>COUNT</code> can measure set operations without building a result array. Eligible scans can check <code>LENGTH(MINUS(d.scopes, @allowed)) == 0</code> directly in stored documents.</li>
       <li><code>MINUS</code>, <code>DIFFERENCE</code>, <code>INTERSECTION</code>, <code>INTERSECTION_COUNT</code> and <code>REMOVE_VALUES</code> can reuse a large bound list across documents.</li>
       <li>Indexed membership checks keep every candidate when large integers and floating-point values compare equal, including inside arrays and objects.</li>
       <li>SDBQL reuses lookup indexes for nested bind paths such as <code>@policy.allowed</code> and either array argument of <code>CONTAINS_ANY</code>. Eligible scans check array membership directly in stored documents.</li>

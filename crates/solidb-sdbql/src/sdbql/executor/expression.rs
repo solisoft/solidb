@@ -475,6 +475,16 @@ impl<'a> QueryExecutor<'a> {
                             return self.evaluate_in_subquery(left, op, q, ctx);
                         }
                     }
+                    if let Some(test) = super::evaluate::set_test(left, op, right) {
+                        return self.evaluate_set(
+                            test.name,
+                            test.args,
+                            ctx,
+                            super::builtins::array::SetOutput::Test {
+                                nonempty: test.nonempty,
+                            },
+                        );
+                    }
                     // Borrow operands that are simple variable/field paths so
                     // `FILTER doc.f == @v` evaluates without cloning anything.
                     let left_owned;

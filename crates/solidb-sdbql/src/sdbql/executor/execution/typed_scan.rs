@@ -77,7 +77,7 @@ impl ArrayFilter<'_> {
                 u32::from_be_bytes(data.get(1..5)?.try_into().ok()?) as usize,
                 5,
             ),
-            // CONTAINS_* has distinct text, null and error semantics. Let
+            // Set functions have distinct text, null and error semantics. Let
             // the ordinary evaluator handle these, including inside NOT.
             _ => return (!self.builtin).then_some(false),
         };
@@ -347,6 +347,25 @@ impl<'e> Compiler<'e, '_> {
                     })
             }
             Expression::BinaryOp { left, op, right } => {
+                if let Some(test) = super::super::evaluate::set_test(left, op, right) {
+                    let [first, second] = test.args else {
+                        return None;
+                    };
+                    let q = if test.nonempty {
+                        Quantifier::Any
+                    } else {
+                        Quantifier::None
+                    };
+                    return match test.name {
+                        "INTERSECTION" | "INTERSECTION_COUNT" => self
+                            .array_filter(first, second, q, false, true)
+                            .or_else(|| self.array_filter(second, first, q, false, true)),
+                        "MINUS" | "DIFFERENCE" | "REMOVE_VALUES" => {
+                            self.array_filter(first, second, q, true, true)
+                        }
+                        _ => None,
+                    };
+                }
                 let cmp = match op {
                     BinaryOperator::And => {
                         return Some(Pred::And(

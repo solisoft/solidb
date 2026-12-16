@@ -19,6 +19,8 @@ Returns how many things `value` holds, as a whole number. What is counted depend
 
 A subquery is an array, so `LENGTH(FOR … RETURN 1)` counts the rows it returns. A collection is not: `LENGTH(customers)` fails with `Variable 'customers' not found`. Count a whole collection with [[COLLECTION_COUNT]].
 
+When applied directly to [[MINUS]], [[INTERSECTION]], [[UNION]] or [[REMOVE_VALUES]], `LENGTH` can count the result without building the array. To check whether every scope is allowed, use `LENGTH(MINUS(d.scopes, @allowed)) == 0` with two arrays. A single scope outside the list settles the question. The set function still checks its arguments, so a missing or invalid list can raise an error.
+
 In `COLLECT … AGGREGATE`, `LENGTH` counts the rows of each group, whatever its argument holds: a row where the argument is `null` is counted too. That is the one place where it differs from [[COUNT]], which counts only the rows where its argument is not `null`. Called as plain functions, the two names run the same code. See [[collect]].
 '''
 

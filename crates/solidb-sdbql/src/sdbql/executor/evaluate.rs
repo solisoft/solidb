@@ -6,12 +6,13 @@
 
 use serde_json::{json, Value};
 
-use super::builtins::Route;
+use super::builtins::{array::SetOutput, Route};
 use super::types::Context;
 use super::utils::number_from_f64;
 use super::{compare_values, get_field_ref, to_bool, QueryExecutor};
 use crate::error::{DbError, DbResult};
-use crate::sdbql::ast::Expression;
+use crate::sdbql::ast::{BinaryOperator, Expression};
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// Ceiling on a search's result count (`VECTOR_SEARCH` k and ef,
@@ -27,6 +28,72 @@ const FULLTEXT_DEFAULT_LIMIT: usize = 100;
 
 /// Largest n-gram size `NGRAM_SIMILARITY` / `NGRAM_MATCH` accept.
 const MAX_NGRAM_SIZE: u64 = 16;
+
+fn returns_set(name: &str) -> bool {
+    matches!(
+        name,
+        "UNION" | "UNION_DISTINCT" | "INTERSECTION" | "MINUS" | "DIFFERENCE" | "REMOVE_VALUES"
+    )
+}
+
+// Lambdas dispatch before built-ins. Let the original set function
+// validate arity, including the zero- and one-array forms of UNION.
+fn plain_args(args: &[Expression]) -> bool {
+    !args.iter().any(|a| matches!(a, Expression::Lambda { .. }))
+}
+
+fn array_set(expr: &Expression) -> Option<(&str, &[Expression])> {
+    let Expression::FunctionCall { name, args } = expr else {
+        return None;
+    };
+    (returns_set(name) && plain_args(args)).then_some((name, args))
+}
+
+/// A comparison that depends only on whether a set contains any value.
+/// Both the typed reader and ordinary evaluator use this recognition rule.
+pub(super) struct SetTest<'e> {
+    pub name: &'e str,
+    pub args: &'e [Expression],
+    pub nonempty: bool,
+}
+
+pub(super) fn set_test<'e>(
+    left: &'e Expression,
+    op: &BinaryOperator,
+    right: &'e Expression,
+) -> Option<SetTest<'e>> {
+    use BinaryOperator::*;
+    let (name, args, number, reversed) = match (left, right) {
+        (Expression::FunctionCall { name, args }, Expression::Literal(n)) => (name, args, n, false),
+        (Expression::Literal(n), Expression::FunctionCall { name, args }) => (name, args, n, true),
+        _ => return None,
+    };
+    // A length is a non-negative integer. Only literal bounds are
+    // elided, so both arguments still evaluate in source order.
+    let nonempty = match (number.as_f64()?, op, reversed) {
+        (0.0, Equal, _)
+        | (0.0, LessThanOrEqual, false)
+        | (0.0, GreaterThanOrEqual, true)
+        | (1.0, LessThan, false)
+        | (1.0, GreaterThan, true) => false,
+        (0.0, NotEqual, _)
+        | (0.0, GreaterThan, false)
+        | (0.0, LessThan, true)
+        | (1.0, GreaterThanOrEqual, false)
+        | (1.0, LessThanOrEqual, true) => true,
+        _ => return None,
+    };
+    let (name, args) = match (name.as_str(), args.as_slice()) {
+        ("LENGTH" | "COUNT", [arg]) => array_set(arg)?,
+        (n @ ("INTERSECTION_COUNT" | "UNION_COUNT"), args) if plain_args(args) => (n, args),
+        _ => return None,
+    };
+    Some(SetTest {
+        name,
+        args,
+        nonempty,
+    })
+}
 
 impl<'a> QueryExecutor<'a> {
     /// `GROUPING(var)` is 1 when `COLLECT … ROLLUP` / `CUBE` rolled `var` up
@@ -148,6 +215,53 @@ impl<'a> QueryExecutor<'a> {
         }
     }
 
+    // Borrow fields, literals and bind variables independently. Evaluate
+    // computed arguments once, in order, even when a default is unused.
+    fn with_borrowed_args<'v>(
+        &'v self,
+        args: &'v [Expression],
+        ctx: &'v Context,
+        run: impl FnOnce(&[Cow<'v, Value>]) -> DbResult<Value>,
+    ) -> DbResult<Value> {
+        let value = |expr| match self.resolve_ref(expr, ctx) {
+            Some(v) => Ok(Cow::Borrowed(v)),
+            None => self.evaluate_expr_with_context(expr, ctx).map(Cow::Owned),
+        };
+        let pair;
+        let triple;
+        let many;
+        let values = match args {
+            [a, b] => {
+                pair = [value(a)?, value(b)?];
+                &pair[..]
+            }
+            [a, b, c] => {
+                triple = [value(a)?, value(b)?, value(c)?];
+                &triple[..]
+            }
+            _ => {
+                many = args.iter().map(value).collect::<DbResult<Vec<_>>>()?;
+                &many[..]
+            }
+        };
+        run(values)
+    }
+
+    pub(super) fn evaluate_set(
+        &self,
+        name: &str,
+        args: &[Expression],
+        ctx: &Context,
+        output: SetOutput,
+    ) -> DbResult<Value> {
+        self.with_borrowed_args(args, ctx, |values| {
+            super::builtins::array::set_call(name, values, output, |i| match &values[i] {
+                Cow::Borrowed(v) => self.shared_probes(&args[i], ctx, v),
+                Cow::Owned(_) => None,
+            })
+        })
+    }
+
     /// Evaluate a function call
     pub(super) fn evaluate_function(
         &self,
@@ -206,6 +320,9 @@ impl<'a> QueryExecutor<'a> {
             // `LENGTH(FOR v IN c FILTER v.f == x RETURN 1)`: counted in the
             // index on `f` when there is one, without running the subquery.
             "LENGTH" | "COUNT" if args.len() == 1 => {
+                if let Some((inner, inputs)) = array_set(&args[0]) {
+                    return self.evaluate_set(inner, inputs, ctx, SetOutput::Length);
+                }
                 if let Expression::Subquery(query) = &args[0] {
                     if let Some(n) = self.try_index_count_rows(query, ctx)? {
                         return Ok(Value::Number(n.into()));
@@ -261,71 +378,36 @@ impl<'a> QueryExecutor<'a> {
             _ => {}
         }
 
-        let set_call = matches!(
-            name,
-            "UNION"
-                | "UNION_DISTINCT"
-                | "UNION_COUNT"
-                | "INTERSECTION"
-                | "INTERSECTION_COUNT"
-                | "MINUS"
-                | "DIFFERENCE"
-                | "REMOVE_VALUES"
-                | "CONTAINS_ANY"
-                | "CONTAINS_ALL"
-        );
-        // Borrow fields, literals and bind variables independently. Evaluate
-        // computed arguments once, in order, even when a default is unused.
-        if (set_call && args.len() >= 2)
-            || ((2..=3).contains(&args.len())
-                && matches!(
+        if args.len() >= 2
+            && (returns_set(name)
+                || matches!(
                     name,
-                    "GET"
-                        | "HAS"
-                        | "KEEP"
-                        | "UNSET"
-                        | "SET_PATH"
-                        | "UNSET_PATH"
-                        | "DEEP_MERGE"
-                        | "MERGE_RECURSIVE"
-                        | "VECTOR_SIMILARITY"
-                        | "VECTOR_DISTANCE"
+                    "UNION_COUNT" | "INTERSECTION_COUNT" | "CONTAINS_ANY" | "CONTAINS_ALL"
                 ))
         {
-            use std::borrow::Cow;
-            let value = |expr| match self.resolve_ref(expr, ctx) {
-                Some(v) => Ok(Cow::Borrowed(v)),
-                None => self.evaluate_expr_with_context(expr, ctx).map(Cow::Owned),
-            };
-            let pair;
-            let triple;
-            let many;
-            let values = match args {
-                [a, b] => {
-                    pair = [value(a)?, value(b)?];
-                    &pair[..]
-                }
-                [a, b, c] => {
-                    triple = [value(a)?, value(b)?, value(c)?];
-                    &triple[..]
-                }
-                _ => {
-                    many = args.iter().map(value).collect::<DbResult<Vec<_>>>()?;
-                    &many[..]
-                }
-            };
-            if set_call {
-                return super::builtins::array::set_call(name, values, |i| match &values[i] {
-                    Cow::Borrowed(v) => self.shared_probes(&args[i], ctx, v),
-                    Cow::Owned(_) => None,
-                });
-            }
-            return match name {
+            return self.evaluate_set(name, args, ctx, SetOutput::Normal);
+        }
+        if (2..=3).contains(&args.len())
+            && matches!(
+                name,
+                "GET"
+                    | "HAS"
+                    | "KEEP"
+                    | "UNSET"
+                    | "SET_PATH"
+                    | "UNSET_PATH"
+                    | "DEEP_MERGE"
+                    | "MERGE_RECURSIVE"
+                    | "VECTOR_SIMILARITY"
+                    | "VECTOR_DISTANCE"
+            )
+        {
+            return self.with_borrowed_args(args, ctx, |values| match name {
                 "VECTOR_SIMILARITY" | "VECTOR_DISTANCE" => Self::vector_pair(name, values),
                 _ => super::builtins::misc::object_call(name, values)?.ok_or_else(|| {
                     DbError::ExecutionError(format!("unknown object function {name}"))
                 }),
-            };
+            });
         }
 
         // One argument already in the context (a variable, a field path, a

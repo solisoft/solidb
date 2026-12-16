@@ -118,20 +118,31 @@ fn per_document_timings() {
     let b: Vec<_> = (1..=42260)
         .map(|i| json!(format!("xl20-P{i:06}")))
         .collect();
-    let query = parse(
-        "FOR d IN actions FILTER d.scopes ANY IN @allowed COLLECT WITH COUNT INTO n RETURN n",
-    )
-    .unwrap();
     for rows in [256, 10000, 408000] {
         while c.count() < rows {
             let start = c.count();
             c.insert_batch((start..rows.min(start+2000)).map(|i|json!({"scopes":["missing",if i%2==0 {"xl20-P042260"} else {"absent"}]})).collect()).unwrap();
         }
-        for typed in [false, true] {
+        for (expr, typed) in [
+            ("d.scopes ANY IN @allowed", false),
+            ("d.scopes ANY IN @allowed", true),
+            ("LENGTH(MINUS(d.scopes, @allowed)) == 0", true),
+            ("LENGTH(INTERSECTION(d.scopes, @allowed)) > 0", true),
+        ] {
+            let query = parse(&format!(
+                "FOR d IN actions FILTER {expr} COLLECT WITH COUNT INTO n RETURN n"
+            ))
+            .unwrap();
+            let mut ids = b.clone();
+            // The first scope must be allowed for the subset check so the
+            // last scope still decides whether the document passes.
+            if expr.contains("MINUS") {
+                ids[0] = json!("missing");
+            }
             let exec = QueryExecutor::with_database_and_bind_vars(
                 &engine,
                 "xl".into(),
-                [("allowed".into(), Value::Array(b.clone()))].into(),
+                [("allowed".into(), Value::Array(ids))].into(),
             )
             .with_typed_collect(typed);
             let run = || assert_eq!(exec.execute(&query).unwrap(), [json!(rows / 2)]);
@@ -143,7 +154,10 @@ fn per_document_timings() {
                 times.push(t.elapsed());
             }
             times.sort();
-            println!("{rows} rows typed={typed} {:?} {:?}", times[10], times[19]);
+            println!(
+                "{rows} rows {expr} typed={typed} {:?} {:?}",
+                times[10], times[19]
+            );
         }
     }
 }
@@ -246,7 +260,10 @@ fn stored_membership_matches_expression_evaluation() {
         if typed
             && matches!(
                 filter,
-                "d.data.s ANY IN @p.ids" | "CONTAINS_ANY(d.data.s,@p.ids)"
+                "d.data.s ANY IN @p.ids"
+                    | "CONTAINS_ANY(d.data.s,@p.ids)"
+                    | "LENGTH(MINUS(d.data.s,@p.ids)) == 0"
+                    | "0 < INTERSECTION_COUNT(@p.ids,d.data.s)"
             )
         {
             let notes = ex.explain(&q).unwrap().warnings;
@@ -294,6 +311,14 @@ fn stored_membership_matches_expression_evaluation() {
             "CONTAINS_ALL(@p.ids,d.data.s)",
             "CONTAINS_ALL(d.data.s,@p.ids)",
             "d.data.s ANY IN @p.ids AND LENGTH(d.data.s) > 0",
+            "LENGTH(MINUS(d.data.s,@p.ids)) == 0",
+            "0 < INTERSECTION_COUNT(@p.ids,d.data.s)",
+            "COUNT(DIFFERENCE(d.data.s,@p.ids)) != 0",
+            "LENGTH(REMOVE_VALUES(d.data.s,@p.ids)) < 1",
+            "0.0 >= LENGTH(INTERSECTION(d.data.s,@p.ids))",
+            "LENGTH(INTERSECTION(@p.ids,d.data.s)) >= 1",
+            "LENGTH(MINUS(@p.ids,d.data.s)) == 0",
+            "NOT (LENGTH(MINUS(d.data.s,@p.ids)) > 0)",
         ] {
             let reference = run(f, false);
             if !with_missing {
@@ -429,4 +454,154 @@ fn intersection_count_keeps_first_array_semantics_for_large_numbers() {
     )
     .unwrap();
     assert_eq!(exec.execute(&q).unwrap(), [json!([2, 1, 2, 1, [], []])]);
+}
+
+#[test]
+#[ignore = "timing, counting and testing a set without returning its values"]
+fn set_length_timings() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let ids = |prefix: &str| {
+        Value::Array(
+            (1..=42260)
+                .map(|i| json!(format!("{prefix}-P{i:06}")))
+                .collect(),
+        )
+    };
+    let exec = QueryExecutor::with_bind_vars(
+        &engine,
+        [
+            ("a".into(), ids("xl20")),
+            ("b".into(), ids("other")),
+            ("c".into(), ids("xl20")),
+        ]
+        .into(),
+    );
+    for (expr, expected) in [
+        ("LENGTH(MINUS(@a, @b))", json!(42260)),
+        ("LENGTH(MINUS(@a, @b)) == 0", json!(false)),
+        ("LENGTH(INTERSECTION(@a, @c))", json!(42260)),
+        ("LENGTH(INTERSECTION(@a, @c)) > 0", json!(true)),
+        ("INTERSECTION_COUNT(@a, @c) != 0", json!(true)),
+        ("COUNT(REMOVE_VALUES(@a, @b))", json!(42260)),
+        ("LENGTH(UNION(@a, @b))", json!(84520)),
+    ] {
+        let q = parse(&format!("RETURN {expr}")).unwrap();
+        let run = || assert_eq!(exec.execute(&q).unwrap(), std::slice::from_ref(&expected));
+        run();
+        let mut times = Vec::new();
+        for _ in 0..21 {
+            let start = Instant::now();
+            run();
+            times.push(start.elapsed());
+        }
+        times.sort();
+        println!("{expr} {:?} {:?}", times[10], times[19]);
+    }
+}
+
+#[test]
+fn lengths_and_empty_tests_match_materialized_sets() {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    let mut ids = vec![json!("x"); 32];
+    ids.extend([
+        json!(null),
+        json!({"k":[1.0]}),
+        json!(9007199254740992_u64),
+        json!(9007199254740992.0),
+    ]);
+    let exec = QueryExecutor::with_bind_vars(
+        &engine,
+        [
+            ("ids".into(), Value::Array(ids)),
+            (
+                "a".into(),
+                json!([9007199254740993_u64,null,{"k":[1]},"x","x",2,2.0,"2"]),
+            ),
+            ("empty".into(), json!([])),
+        ]
+        .into(),
+    );
+    let run = |expr: &str| {
+        exec.execute(&parse(&format!("RETURN {expr}")).unwrap())
+            .map_err(|e| e.to_string())
+    };
+    for name in [
+        "MINUS",
+        "DIFFERENCE",
+        "INTERSECTION",
+        "UNION",
+        "UNION_DISTINCT",
+        "REMOVE_VALUES",
+    ] {
+        for args in [
+            "@a,@ids",
+            "@ids,@a",
+            "@empty,@a",
+            "@empty,@empty",
+            "@a,@empty",
+            "@ids,@ids",
+            "@a,@ids,['2'],[2]",
+            "@a, REVERSE(@ids)",
+            "null,@ids",
+            "@a,null",
+            "@a,@ids,false",
+            "@empty,@ids,@missing",
+            "@a",
+            "",
+        ] {
+            let set = format!("{name}({args})");
+            let result = run(&set);
+            let Ok(rows) = result else {
+                let err = result.unwrap_err();
+                for expr in [format!("LENGTH({set})"), format!("COUNT({set}) > 0")] {
+                    assert_eq!(run(&expr).unwrap_err(), err, "{expr}");
+                }
+                continue;
+            };
+            let n = rows[0].as_array().map_or(0, Vec::len);
+            let mut measures = vec![format!("LENGTH({set})"), format!("COUNT({set})")];
+            if matches!(name, "INTERSECTION" | "UNION") && args.contains(',') {
+                measures.push(format!("{name}_COUNT({args})"));
+            }
+            for m in measures {
+                let expr=format!("[{m},{m} == 0,0.0 != {m},0 < {m},{m} > 0,{m} >= 1,1 <= {m},{m} < 1,1 > {m},{m} <= 0,0 >= {m},{m} == 1,{m} > 1]");
+                assert_eq!(
+                    run(&expr).unwrap(),
+                    [json!([
+                        n,
+                        n == 0,
+                        n != 0,
+                        n > 0,
+                        n > 0,
+                        n >= 1,
+                        n >= 1,
+                        n < 1,
+                        n < 1,
+                        n == 0,
+                        n == 0,
+                        n == 1,
+                        n > 1
+                    ])],
+                    "{expr}"
+                );
+            }
+        }
+    }
+    // A numeric count nested inside LENGTH is the length of its decimal representation.
+    assert_eq!(
+        run("LENGTH(UNION_COUNT(@ids,@a)) == 0").unwrap(),
+        [json!(false)]
+    );
+    for expr in [
+        "UNION_COUNT(@a, null) > 0",
+        "UNION_COUNT(@a) > 0",
+        "UNION_COUNT() == 0",
+        "INTERSECTION_COUNT(@empty, @ids, null) == 0",
+        "LENGTH(MINUS(@a,@empty,@missing)) != 0",
+        "LENGTH(UNION(@a,@ids,@missing)) != 0",
+    ] {
+        assert!(run(expr).is_err(), "{expr}");
+    }
 }
