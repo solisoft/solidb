@@ -21,6 +21,7 @@ The mean is pulled by extreme values. When a few large values would hide the typ
 '''
 
 notes = '''
+- For a bound array, `AVG(MAP(@rows, r -> r.work.hours))` can read the hours directly. Only numeric values contribute to the sum and the divisor.
 - The function form takes an array and nothing else: `AVG(null)` and `AVG(5)` fail with `AVG: not applicable to (…)`.
 - A missing reading is skipped, not read as zero. To count it as `0`, say so: `AVG(f.visitors ?? 0)`.
 - `AVERAGE` is the same function and the same aggregate, but only `AVG` is accepted with `OVER (…)`: `AVERAGE(x) OVER ()` fails with `Unknown window function: AVERAGE`.

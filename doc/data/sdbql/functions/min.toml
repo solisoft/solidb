@@ -20,6 +20,7 @@ The values do not have to be numbers. They are compared in the order [[sort]] us
 '''
 
 notes = '''
+- For a bound array, `MIN(MAP(@rows, r -> r.score))` can read scores directly. If several values tie for the minimum, the first one wins.
 - The array form takes an array and nothing else: `MIN(null)` and `MIN(5)` fail with `MIN: not applicable to (…)`.
 - The several-arguments form accepts numbers and `null` only: `MIN("a", "b")` fails with `MIN: not applicable to (string, string)`. To compare values of any type, or to skip `null` instead of returning it, use [[LEAST]].
 - With mixed types the smallest value may not be a number: `MIN([3, "a", true])` is `true`.

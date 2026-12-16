@@ -44,7 +44,7 @@
   "desc_html": "Filters an array and maps the retained elements in input order."
  },
  "description_html": "<p>Filters an array and maps the retained elements in input order. For each match the mapper runs before the next predicate. This avoids an intermediate filtered array. With functions that read mutable state the evaluation order can differ from MAP over FILTER.</p>",
- "notes_html": "<ul><li>For a bound array, <code>COUNT</code> and <code>LENGTH</code> can skip building the result array. Every matching row still runs its mapper before the next predicate.</li></ul>",
+ "notes_html": "<ul><li><code>SUM(FILTER_MAP(@rows, r -&gt; r.active, r -&gt; r.work.hours))</code> can add the hours as it selects each active row.</li><li>For a bound array, <code>COUNT</code> and <code>LENGTH</code> can skip building the result array. A mapper that can fail still runs for each matching row before the next predicate.</li></ul>",
  "examples": [
   {
    "title": "Working with five numbers",

@@ -20,6 +20,7 @@ The count is exact, which means every different value is kept until the count is
 '''
 
 notes = '''
+- For a bound array, `COUNT_DISTINCT(MAP(@rows, r -> r.scope))` can track distinct scopes without copying every scope into a separate array.
 - A streaming group keeps one copy of each distinct value. Repeated string values can be compared directly in stored documents.
 - The function form takes an array and nothing else: `COUNT_DISTINCT(null)` fails with `COUNT_DISTINCT: not applicable to (null)`. An attribute that may be `null` needs a fallback: `COUNT_DISTINCT(doc.tags ?? [])`.
 - In SQL, `COUNT(DISTINCT x)` ignores `NULL`. Here a `null` among the values adds one to the count, in both forms. To leave it out of a group's count, use `COUNT_DISTINCT_IF(x, x != null)`.

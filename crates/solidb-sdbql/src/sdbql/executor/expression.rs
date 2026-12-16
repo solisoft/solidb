@@ -6,6 +6,7 @@
 //! - evaluate_hof_with_lambda: Higher-order function evaluation
 
 mod array_lambda;
+mod pipeline;
 
 use super::aggregation::DistinctValues;
 use super::execution::clauses::ROWS_BETWEEN_CHECKS;
@@ -702,6 +703,10 @@ impl<'a> QueryExecutor<'a> {
                     if args.is_empty() && matches!(name.as_str(), "COUNT" | "LENGTH") {
                         if let Some(result) = self.borrowed_lambda_length(left, ctx) {
                             return result;
+                        }
+                    } else if args.is_empty() {
+                        if let Some(result) = self.pipeline_fold(name, left, ctx) {
+                            return Ok(result);
                         }
                     } else if args.len() == 1 {
                         if let Some(result) =

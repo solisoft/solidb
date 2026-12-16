@@ -13,6 +13,7 @@ The position is where [[TAKE_WHILE]] and [[DROP_WHILE]] cut an array when given 
 '''
 
 notes = '''
+- `FIND_INDEX(FILTER(@rows, r -> r.active), r -> r.id == @id)` can stop at the first match. The returned index counts only active rows.
 - For a bound array, `FIND_INDEX(@rows, r -> r.id == @id)` can stop at the first match without copying the input documents.
 - `-1` means that no element passed. It is a position for other functions: `NTH(array, -1)` and `array[-1]` read the last member. Test the result before using it as a position.
 - `array` must be an array. `null` fails with `FIND_INDEX expects an array as first argument, got Null`, a text with `FIND_INDEX expects an array as first argument, got String("abc")`. In a [[filter]] clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: `FIND_INDEX(doc.tags ?? [], …)`.

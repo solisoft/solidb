@@ -19,6 +19,11 @@ const MAX_ROUND_DECIMALS: i64 = 308;
 
 /// Evaluate math functions
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
+    if let [Value::Array(items)] = args {
+        if let Some(fold) = ArrayFold::from_name(name) {
+            return Ok(Some(fold.apply(items.iter())));
+        }
+    }
     match name {
         "FLOOR" => unary(name, args, f64::floor),
         "CEIL" | "CEILING" => unary(name, args, f64::ceil),
@@ -298,75 +303,15 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             );
             Ok(Some(best.cloned().unwrap_or(Value::Null)))
         }
-        // AQL: the smallest / largest non-null element in the type order
-        // (null < bool < number < string < array < object), as given: an
-        // integer stays one, like the MIN / MAX aggregates.
-        "MIN" | "MINIMUM" | "MAX" | "MAXIMUM" if args.len() == 1 && args[0].is_array() => {
-            let arr = args[0].as_array().unwrap();
-            let want_min = name.starts_with("MIN");
-            let mut best: Option<&Value> = None;
-            for v in arr.iter().filter(|v| !v.is_null()) {
-                let replace = match best {
-                    None => true,
-                    Some(cur) => {
-                        let ord = compare_values(v, cur);
-                        if want_min {
-                            ord == std::cmp::Ordering::Less
-                        } else {
-                            ord == std::cmp::Ordering::Greater
-                        }
-                    }
-                };
-                if replace {
-                    best = Some(v);
-                }
-            }
-            Ok(Some(best.cloned().unwrap_or(Value::Null)))
-        }
-        "SUM" if args.len() == 1 && args[0].is_array() => {
-            // Exact, rounded once: what `COLLECT … AGGREGATE SUM` gives. The
-            // sign of a zero is the running sum's, which started at -0.0:
-            // `-0.0` for no numbers or only `-0.0`s, else `+0.0`.
-            // Integers add to an integer (`0` for no number at all).
-            let arr = args[0].as_array().unwrap();
-            let mut sum = ExactSum::default();
-            let mut negative_zero = true;
-            for n in arr.iter().filter_map(|v| v.as_number()) {
-                if let Some(x) = n.as_f64() {
-                    negative_zero &= x == 0.0 && x.is_sign_negative();
-                }
-                sum.add_number(n);
-            }
-            Ok(Some(sum.integer().unwrap_or_else(|| {
-                num(if negative_zero { -0.0 } else { sum.value() })
-            })))
-        }
         "PRODUCT" => {
-            // AQL: product of the numbers in the array; null is skipped and
-            // the empty product is 1.
+            // ArrayFold handles arrays above. Preserve the arity and null rules here.
             check_args(name, args, 1)?;
             if args[0].is_null() {
                 return Ok(Some(Value::Null));
             }
-            let arr = args[0].as_array().ok_or_else(|| {
-                DbError::ExecutionError("PRODUCT: argument must be an array".to_string())
-            })?;
-            let product: f64 = arr.iter().filter_map(|v| v.as_f64()).product();
-            Ok(Some(num(product)))
-        }
-        "AVG" | "AVERAGE" if args.len() == 1 && args[0].is_array() => {
-            let arr = args[0].as_array().unwrap();
-            let mut sum = ExactSum::default();
-            let mut n = 0u64;
-            for x in arr.iter().filter_map(|v| v.as_f64()) {
-                sum.add(x);
-                n += 1;
-            }
-            if n == 0 {
-                Ok(Some(Value::Null))
-            } else {
-                Ok(Some(num(sum.value() / n as f64)))
-            }
+            Err(DbError::ExecutionError(
+                "PRODUCT: argument must be an array".to_string(),
+            ))
         }
         "RAND" | "RANDOM" if args.is_empty() => {
             use rand::Rng;
@@ -467,12 +412,6 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
                 }
             });
             Ok(Some(result.map(num).unwrap_or(Value::Null)))
-        }
-        "COUNT_DISTINCT" | "COUNT_UNIQUE" | "UNIQUE_COUNT"
-            if args.len() == 1 && args[0].is_array() =>
-        {
-            let arr = args[0].as_array().unwrap();
-            Ok(Some(super::array::count_distinct(arr)))
         }
         "DECAY_GAUSS" | "DECAY_EXP" | "DECAY_LINEAR" => decay(name, args),
         _ => Ok(None),
@@ -632,6 +571,76 @@ pub fn median_of(nums: &mut [f64]) -> Option<f64> {
             .copied()
             .fold(f64::NEG_INFINITY, f64::max);
         Some((lower + upper) / 2.0)
+    }
+}
+
+/// The same fold over a materialized array or a sequence of borrowed
+/// fields. The caller validates the input before starting the iteration.
+pub(in crate::sdbql::executor) enum ArrayFold {
+    Sum,
+    Product,
+    Average,
+    Min,
+    Max,
+    CountDistinct,
+}
+
+impl ArrayFold {
+    pub(in crate::sdbql::executor) fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "SUM" => Self::Sum,
+            "PRODUCT" => Self::Product,
+            "AVG" | "AVERAGE" => Self::Average,
+            "MIN" | "MINIMUM" => Self::Min,
+            "MAX" | "MAXIMUM" => Self::Max,
+            "COUNT_DISTINCT" | "COUNT_UNIQUE" | "UNIQUE_COUNT" => Self::CountDistinct,
+            _ => return None,
+        })
+    }
+
+    pub(in crate::sdbql::executor) fn apply<'a>(
+        self,
+        items: impl Iterator<Item = &'a Value>,
+    ) -> Value {
+        match self {
+            Self::Sum => {
+                let mut sum = NumberSum::default();
+                for v in items {
+                    sum.push(v);
+                }
+                sum.finish()
+            }
+            Self::Product => num(items.filter_map(Value::as_f64).product()),
+            Self::Average => {
+                let mut sum = ExactSum::default();
+                let mut n = 0u64;
+                for x in items.filter_map(Value::as_f64) {
+                    sum.add(x);
+                    n += 1;
+                }
+                if n == 0 {
+                    Value::Null
+                } else {
+                    num(sum.value() / n as f64)
+                }
+            }
+            Self::Min | Self::Max => {
+                // Preserve the first representation on ties, including 1 vs 1.0.
+                let want = if matches!(self, Self::Min) {
+                    std::cmp::Ordering::Less
+                } else {
+                    std::cmp::Ordering::Greater
+                };
+                let mut best = None;
+                for item in items.filter(|v| !v.is_null()) {
+                    if best.is_none_or(|cur| compare_values(item, cur) == want) {
+                        best = Some(item);
+                    }
+                }
+                best.cloned().unwrap_or(Value::Null)
+            }
+            Self::CountDistinct => super::array::count_distinct(items),
+        }
     }
 }
 

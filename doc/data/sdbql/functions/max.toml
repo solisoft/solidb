@@ -20,6 +20,7 @@ The values do not have to be numbers. They are compared in the order [[sort]] us
 '''
 
 notes = '''
+- For a bound array, `MAX(MAP(@rows, r -> r.score))` can read scores directly. If several values tie for the maximum, the first one wins.
 - The array form takes an array and nothing else: `MAX(null)` and `MAX(5)` fail with `MAX: not applicable to (…)`.
 - The several-arguments form accepts numbers and `null` only: `MAX("a", "b")` fails with `MAX: not applicable to (string, string)`. To compare values of any type, or to skip `null` instead of returning it, use [[GREATEST]].
 - With mixed types the largest value is the one whose type sorts last: `MAX([3, "a", true])` is `"a"`, and an object beats everything.

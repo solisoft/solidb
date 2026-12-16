@@ -84,12 +84,12 @@ fn resolve_position(pos: i64, len: usize) -> Option<usize> {
 /// Keep references only to keys that survived earlier comparisons.
 /// As in a streaming COLLECT, a discarded key never hides a later one.
 fn distinct_by<'a>(
-    items: &'a [Value],
+    items: impl IntoIterator<Item = &'a Value>,
     key_of: impl Fn(&'a Value) -> &'a Value,
 ) -> impl Iterator<Item = &'a Value> {
     let mut index = Positions::default();
     let mut keys = Vec::new();
-    items.iter().filter(move |item| {
+    items.into_iter().filter(move |item| {
         let key = key_of(item);
         let fresh = index.insert_distinct(&keys, &Datum::Val(Cow::Borrowed(key)));
         if fresh {
@@ -99,7 +99,9 @@ fn distinct_by<'a>(
     })
 }
 
-pub(in crate::sdbql::executor) fn count_distinct(items: &[Value]) -> Value {
+pub(in crate::sdbql::executor) fn count_distinct<'a>(
+    items: impl IntoIterator<Item = &'a Value>,
+) -> Value {
     Value::from(distinct_by(items, |v| v).count())
 }
 

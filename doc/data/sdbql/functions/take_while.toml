@@ -13,6 +13,7 @@ Calls `predicate` on the elements of `array` in order and returns the elements r
 '''
 
 notes = '''
+- `SUM(TAKE_WHILE(@values, n -> n >= 0))` can add values directly up to the first failed comparison. Later values contribute nothing.
 - For a bound array, `COUNT(TAKE_WHILE(@rows, r -> r.active))` can count the leading matches without copying them.
 - `array` must be an array. `null` fails with `TAKE_WHILE expects an array as first argument, got Null`, a text with `TAKE_WHILE expects an array as first argument, got String("abc")`. In a [[filter]] clause that error does not stop the query: the row is dropped. Give an attribute that may be missing a fallback: `TAKE_WHILE(doc.tags ?? [], …)`.
 - Without a lambda the call fails with `TAKE_WHILE takes an array and a lambda: TAKE_WHILE(array, x -> condition)`. For the first `n` elements, use [[TAKE]].

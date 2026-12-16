@@ -1,5 +1,6 @@
 //! Single-pass array lambdas. Borrow immutable inputs and move items from
 //! computed arrays. Only the rows that reach a lambda need to be evaluated.
+use super::pipeline::Pipeline;
 use super::{
     evaluate_binary_op, to_bool, Context, DbResult, Expression, LambdaPlan, LambdaScope,
     QueryExecutor, Value,
@@ -54,7 +55,7 @@ impl ArrayOp {
     pub(super) fn run<'v>(
         self,
         exec: &QueryExecutor<'_>,
-        mut items: impl ExactSizeIterator<Item = Cow<'v, Value>>,
+        mut items: impl Iterator<Item = Cow<'v, Value>>,
         mut scope: LambdaScope<'_>,
         mut mapper: Option<LambdaScope<'_>>,
         length: bool,
@@ -62,13 +63,13 @@ impl ArrayOp {
         // A direct read always produces exactly one value, even for
         // missing fields. Other mappers can fail and must still run.
         if length && self == Self::Map && matches!(scope.plan, LambdaPlan::Read(_)) {
-            return Ok(Value::from(items.len()));
+            return Ok(Value::from(items.count()));
         }
         let mut out = if length {
             Output::Length(0)
         } else {
             Output::Values(if self == Self::Map {
-                Vec::with_capacity(items.len())
+                Vec::with_capacity(items.size_hint().0)
             } else {
                 Vec::new()
             })
@@ -132,7 +133,7 @@ impl ArrayOp {
                         if self == Self::DropWhile {
                             out.push(item);
                             match &mut out {
-                                Output::Length(n) => *n += items.len(),
+                                Output::Length(n) => *n += items.count(),
                                 Output::Values(rows) => rows.extend(items.map(Cow::into_owned)),
                             }
                         }
@@ -225,6 +226,9 @@ impl QueryExecutor<'_> {
         expr: &Expression,
         ctx: &Context,
     ) -> Option<DbResult<Value>> {
+        if let Some(pipeline) = Pipeline::compile(self, expr, ctx) {
+            return Some(Ok(Value::from(pipeline.count())));
+        }
         match expr {
             Expression::FunctionCall { name, args } => {
                 let (source, tail) = args.split_first()?;
@@ -244,8 +248,8 @@ impl QueryExecutor<'_> {
         }
     }
 
-    /// Only canonical calls on an existing array qualify. Keep the usual
-    /// dispatch for computed inputs, invalid shapes and non-array errors.
+    /// Borrow an existing array, or stream simple preceding steps into this
+    /// final lambda. Fall back before evaluating any unsupported expression.
     pub(in crate::sdbql::executor) fn borrowed_array_lambda(
         &self,
         name: &str,
@@ -264,8 +268,11 @@ impl QueryExecutor<'_> {
         let Expression::Lambda { params, body } = first else {
             return None;
         };
-        let Value::Array(rows) = self.resolve_ref(source, ctx)? else {
-            return None;
+        let rows = self.resolve_ref(source, ctx);
+        let pipeline = match rows {
+            Some(Value::Array(_)) => None,
+            Some(_) => return None,
+            None => Some(Pipeline::compile(self, source, ctx)?),
         };
         let mapper = match (op, rest) {
             (ArrayOp::FilterMap, [Expression::Lambda { params, body }]) => {
@@ -276,6 +283,10 @@ impl QueryExecutor<'_> {
             _ => return None,
         };
         let scope = LambdaScope::new(self, params, body, ctx);
+        if let Some(pipeline) = pipeline {
+            return Some(op.run(self, pipeline.map(Cow::Borrowed), scope, mapper, length));
+        }
+        let rows = rows?.as_array()?;
         Some(op.run(self, rows.iter().map(Cow::Borrowed), scope, mapper, length))
     }
 }

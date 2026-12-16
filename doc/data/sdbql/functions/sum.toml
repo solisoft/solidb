@@ -20,6 +20,7 @@ The function and the aggregate add exactly and round once, at the end: the total
 '''
 
 notes = '''
+- For a bound array, `@rows |> FILTER(r -> r.active) |> MAP(r -> r.work.hours) |> SUM()` adds the hours in one pass without building either intermediate array.
 - The function form takes an array and nothing else: `SUM(null)` and `SUM(5)` fail with `SUM: not applicable to (…)`. An attribute that may be missing needs a fallback: `SUM(NOT_NULL(doc.items, [])[*].qty)`.
 - In the aggregate and window forms, a row whose value is `null` or not a number adds nothing and does not fail.
 - A float total is still a binary float. The paid orders of the sample shop add up to `127.39999999999999`, the exact sum of the floats as they are stored. For money, keep amounts as decimal text and add them with [[DEC_SUM]], or round the total with [[ROUND]].

@@ -445,6 +445,12 @@ impl<'a> QueryExecutor<'a> {
             });
         }
 
+        if let [input @ (Expression::FunctionCall { .. } | Expression::Pipeline { .. })] = args {
+            if let Some(result) = self.pipeline_fold(name, input, ctx) {
+                return Ok(result);
+            }
+        }
+
         // One argument already in the context (a variable, a field path, a
         // literal, a bind var) is passed by reference: `LENGTH(cs)` over a
         // shared 1,079-document LET used to copy it on every call (1.1 s for

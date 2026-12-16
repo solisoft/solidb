@@ -16,6 +16,7 @@ For the number of documents of a whole collection, [[COLLECTION_COUNT]] reads it
 '''
 
 notes = '''
+- `COUNT(FILTER(MAP(@rows, r -> r.work.hours), h -> h >= 5))` can count matching hours in one pass without building either array.
 - For a bound array, `@rows |> FILTER(r -> r.work.hours >= 5) |> COUNT()` can count matches without building the filtered array.
 - `COUNT(*)` does not parse: `Unexpected token in expression: Star`. Write `COUNT()` in an aggregate and `COUNT(1)` in a window.
 - `COUNT() OVER (…)`, with no argument, counts nothing and gives `0` on every row: the missing argument is read as `null` on each row. Pass `1`.

@@ -37,8 +37,9 @@ checks for a literal key containing a dot. Captured LET values share their
 existing storage. Parameters can shadow a capture without modifying it.
 
 Interpreted expressions can still copy each row they visit. Computed inputs
-such as subqueries still need to produce their own arrays. Intermediate
-results of longer pipelines can still be materialized. Each full traversal
+such as subqueries still need to produce their own arrays. See
+[array pipelines](array-pipelines.md) for the chains that can stream their results.
+Each full traversal
 takes linear time for fixed-size rows and constant-cost lambdas. The direct
 MAP length check takes constant time once the input is available. The
 optimization adds no persistent state or write overhead.

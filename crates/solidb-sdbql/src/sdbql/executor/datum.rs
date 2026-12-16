@@ -20,6 +20,7 @@ use std::cmp::Ordering;
 use serde_json::Value;
 
 use super::{compare_values, values_equal};
+use crate::sdbql::ast::BinaryOperator;
 
 #[derive(Debug, Clone)]
 pub enum Datum<'a> {
@@ -171,6 +172,52 @@ impl<'a> Datum<'a> {
             Datum::Num(n) => n.as_f64().unwrap_or(0.0) != 0.0,
             Datum::Str(s) => !s.is_empty(),
             Datum::Val(v) => super::to_bool(v),
+        }
+    }
+}
+
+/// A comparison operator a FILTER compiles to.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum CmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl CmpOp {
+    pub(super) fn compile(op: &BinaryOperator) -> Option<Self> {
+        Some(match op {
+            BinaryOperator::Equal => Self::Eq,
+            BinaryOperator::NotEqual => Self::Ne,
+            BinaryOperator::LessThan => Self::Lt,
+            BinaryOperator::LessThanOrEqual => Self::Le,
+            BinaryOperator::GreaterThan => Self::Gt,
+            BinaryOperator::GreaterThanOrEqual => Self::Ge,
+            _ => return None,
+        })
+    }
+
+    /// The same comparison for a decoded slot and a borrowed array field.
+    #[inline]
+    pub(super) fn test(self, field: &Datum<'_>, constant: &Value, swapped: bool) -> bool {
+        let order = || {
+            let ord = field.cmp_value(constant);
+            if swapped {
+                ord.reverse()
+            } else {
+                ord
+            }
+        };
+        match self {
+            Self::Eq => field.eq_value(constant),
+            Self::Ne => !field.eq_value(constant),
+            Self::Lt => order() == Ordering::Less,
+            Self::Le => order() != Ordering::Greater,
+            Self::Gt => order() == Ordering::Greater,
+            Self::Ge => order() != Ordering::Less,
         }
     }
 }

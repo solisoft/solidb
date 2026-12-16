@@ -14,6 +14,7 @@ Use the text form to cut a value around a separator, together with [[SUBSTRING]]
 '''
 
 notes = '''
+- `FIND(FILTER(@rows, r -> r.active), r -> r.id == @id)` can stop reading the bound array as soon as it finds an active row with the requested ID.
 - For a bound array, `FIND(@rows, r -> r.id == @id)` can read each ID in place. Only the matching document needs copying.
 - `null` for `text` or `search` gives `null`.
 - In the array form a `null` array is an error, not `null`: `FIND_FIRST expects an array as first argument, got Null`. Write `FIND_FIRST(doc.tags || [], …)` for a field that may be missing.

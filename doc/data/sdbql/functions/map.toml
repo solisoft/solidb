@@ -13,6 +13,7 @@ When the function returns an array, the result is an array of arrays: [[FLAT_MAP
 '''
 
 notes = '''
+- A field projection such as `MAP(@rows, r -> r.work.hours)` can feed `SUM`, `AVG`, `PRODUCT`, `MIN`, `MAX` or `COUNT_DISTINCT` directly.
 - For a bound array, `COUNT(MAP(@rows, r -> r.work.hours))` can use the input length directly. Even a missing field contributes one result. A mapper that can fail still runs.
 - `array` must be an array. `null`, text or an object fail with `MAP expects an array as first argument, got Null`. Give an attribute that may be missing a fallback: `MAP(doc.tags ?? [], …)`.
 - The function receives the element and nothing else. There is no index parameter: a second parameter is never bound, and reading it fails with `Variable 'i' not found`. To work with positions, map over them: `MAP(RANGE(0, LENGTH(arr) - 1), i -> arr[i])`.

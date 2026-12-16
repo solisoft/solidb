@@ -13,6 +13,7 @@ Use it to compound rates (growth factors, discounts, probabilities of independen
 '''
 
 notes = '''
+- For a bound array, `PRODUCT(MAP(@rows, r -> r.factor))` can multiply the numbers in input order without building the array of factors.
 - `PRODUCT(null)` is `null`. Any other value that is not an array fails with `PRODUCT: argument must be an array`.
 - The numbers are multiplied as floats. Past 2^53 the result is no longer exact to the unit (`PRODUCT(1..25)` is `1.5511210043330986e+25`), and a product outside the range of a float is `null`.
 - A single `0` in the array makes the product `0.0`.

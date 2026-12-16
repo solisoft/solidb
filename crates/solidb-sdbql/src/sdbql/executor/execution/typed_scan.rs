@@ -27,12 +27,11 @@
 //! check that the object's other members would decode.
 
 use std::borrow::Cow;
-use std::cmp::Ordering;
 use std::sync::Arc;
 
 use serde_json::Value;
 
-use super::super::datum::{Datum, NULL};
+use super::super::datum::{CmpOp, Datum, NULL};
 use super::super::{membership::Probes, types::Context, QueryExecutor};
 use super::array_ops::Quantifier;
 use crate::sdbql::ast::ArrayQuantifier;
@@ -102,17 +101,6 @@ impl SlotPath<'_> {
     }
 }
 
-/// A comparison operator a FILTER compiles to.
-#[derive(Debug, Clone, Copy)]
-enum CmpOp {
-    Eq,
-    Ne,
-    Lt,
-    Le,
-    Gt,
-    Ge,
-}
-
 /// A compiled FILTER condition, over the slots of a document.
 #[derive(Debug)]
 enum Pred<'e> {
@@ -146,26 +134,7 @@ impl Pred<'_> {
                 op,
                 constant,
                 swapped,
-            } => {
-                let d = &slots[*slot];
-                match op {
-                    CmpOp::Eq => d.eq_value(constant),
-                    CmpOp::Ne => !d.eq_value(constant),
-                    _ => {
-                        let mut ord = d.cmp_value(constant);
-                        if *swapped {
-                            ord = ord.reverse();
-                        }
-                        match op {
-                            CmpOp::Lt => ord == Ordering::Less,
-                            CmpOp::Le => ord != Ordering::Greater,
-                            CmpOp::Gt => ord == Ordering::Greater,
-                            CmpOp::Ge => ord != Ordering::Less,
-                            CmpOp::Eq | CmpOp::Ne => unreachable!("handled above"),
-                        }
-                    }
-                }
-            }
+            } => op.test(&slots[*slot], constant, *swapped),
             Pred::In {
                 slot,
                 set,
@@ -402,13 +371,7 @@ impl<'e> Compiler<'e, '_> {
                             negated,
                         });
                     }
-                    BinaryOperator::Equal => CmpOp::Eq,
-                    BinaryOperator::NotEqual => CmpOp::Ne,
-                    BinaryOperator::LessThan => CmpOp::Lt,
-                    BinaryOperator::LessThanOrEqual => CmpOp::Le,
-                    BinaryOperator::GreaterThan => CmpOp::Gt,
-                    BinaryOperator::GreaterThanOrEqual => CmpOp::Ge,
-                    _ => return None,
+                    _ => CmpOp::compile(op)?,
                 };
                 if let Some(constant) = self.constant(right) {
                     return Some(Pred::Cmp {
