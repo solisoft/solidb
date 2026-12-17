@@ -1,6 +1,6 @@
 # Dashboard queries
 
-These features are unreleased. The examples use local document collections.
+Available since SoliDB 3.9.0. The examples use local document collections.
 
 ## Read the page and its total together
 

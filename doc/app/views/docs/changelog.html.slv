@@ -1,7 +1,7 @@
 <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
   <div class="mb-12">
     <h1 class="text-4xl font-bold tracking-tight text-white sm:text-5xl mb-6">Changelog</h1>
-    <p>Start with the <a href="#v3-9-0">v3.9.0 release notes</a> for optional query counters and native response sizes.
+    <p>Start with the <a href="#v3-9-0">v3.9.0 release notes</a> for dashboard queries and optional query counters.
       The changes under <a href="#unreleased">Unreleased</a> are in development.</p>
     <nav aria-label="Recent releases" class="flex flex-wrap gap-x-4 gap-y-2 text-sm">
       <a href="#unreleased">Unreleased</a>
@@ -22,18 +22,19 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
-    <p><a href="/docs/sdbql/limit#paginate">PAGINATE</a> returns a page with its total. Eligible aggregate subqueries can share one scan.</p>
-    <p>Use <a href="/docs/sdbql/functions/facet">FACET</a> for label counts and <a href="/docs/sdbql/functions/spread_sum">SPREAD_SUM</a> for calendar allocations. <a href="/docs/sdbql/functions/document_field">DOCUMENT_FIELD</a> reads one field by key. <a href="/docs/sdbql/functions/collection_revisions">COLLECTION_REVISIONS</a> reads several local revision tokens.</p>
+    <p>No unreleased changes yet.</p>
   </section>
 
   <!-- 3.9.0 -->
   <section id="v3-9-0" class="mb-16 scroll-mt-24">
     <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mb-4">
       <h2 class="text-3xl font-bold text-white">v3.9.0</h2>
-      <time datetime="2026-12-16">December 16, 2026</time>
+      <time datetime="2026-12-17">December 17, 2026</time>
       <a class="text-sm" href="https://github.com/solisoft/solidb/compare/v3.8.4...v3.9.0">Compare with v3.8.4 ↗</a>
     </div>
     <ul class="list-disc pl-6 space-y-2">
+      <li><a href="/docs/sdbql/limit#paginate">PAGINATE</a> returns a page with its total. Eligible aggregate subqueries can share one scan.</li>
+      <li>Use <a href="/docs/sdbql/functions/facet">FACET</a> for label counts and <a href="/docs/sdbql/functions/spread_sum">SPREAD_SUM</a> for calendar allocations. <a href="/docs/sdbql/functions/document_field">DOCUMENT_FIELD</a> reads one field by key. <a href="/docs/sdbql/functions/collection_revisions">COLLECTION_REVISIONS</a> reads several local revision tokens.</li>
       <li>Start the server with <code>solidb --metrics</code> to allow <a href="/docs/api-queries#query-counters">per-query counters</a> on HTTP and native requests that specify <code>profile: "counters"</code>. The Rust client can also report the exact response frame size on older servers.</li>
     </ul>
   </section>

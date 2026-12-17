@@ -2,11 +2,10 @@
 
 ## [Unreleased]
 
+## [3.9.0](https://github.com/solisoft/solidb/compare/v3.8.4...v3.9.0) (2026-12-17)
+
 - [SDBQL dashboard queries](docs/dashboard-queries.md) can return a page with its total, count labels with `FACET`, and allocate amounts across calendar periods with `SPREAD_SUM`. Eligible adjacent aggregate subqueries share one scan.
 - `DOCUMENT_FIELD` reads a field for one or more keys. `COLLECTION_REVISIONS` checks several local collection revisions in one request.
-
-## [3.9.0](https://github.com/solisoft/solidb/compare/v3.8.4...v3.9.0) (2026-12-16)
-
 - Start the server with `solidb --metrics` to allow [per-query counters](docs/query-counters.md) on HTTP and native requests that specify `profile: "counters"`. The Rust client can also report the exact response frame size on older servers.
 
 ## [3.8.4](https://github.com/solisoft/solidb/compare/v3.8.3...v3.8.4) (2026-12-16)
