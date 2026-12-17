@@ -1127,6 +1127,12 @@ impl StorageEngine {
         self.db.engine_counters()
     }
 
+    /// Maximum retained document operations per watched keyspace.
+    /// Zero (the default) disables key histories.
+    pub fn set_change_history_limit(&self, limit: usize) {
+        self.db.set_change_history_limit(limit);
+    }
+
     /// Which storage engine holds this instance's data.
     pub fn engine_kind(&self) -> super::kv::EngineKind {
         self.db.engine_kind()

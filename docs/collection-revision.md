@@ -114,3 +114,7 @@ The observed tracked versus untracked difference was 0.064 µs per insert
 in one run. Small differences are within run-to-run noise. These synthetic
 measurements exclude network, request decoding, authentication, fetching
 permissions and computing or fetching the aggregate.
+
+With [optional change history](collection-changes.md), the same token can
+also identify keys to refresh. Enabling history serializes publications
+on watched keyspaces and adds reads of the previous document state.

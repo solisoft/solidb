@@ -19,7 +19,9 @@ pub mod profile;
 pub mod tallies;
 
 mod revisions;
-pub use revisions::{DOC_PREFIX, ROW_POLICY_META_KEY, SHARD_CONFIG_KEY, SHARED_CF};
+pub use revisions::{
+    CollectionChanges, DOC_PREFIX, ROW_POLICY_META_KEY, SHARD_CONFIG_KEY, SHARED_CF,
+};
 mod select;
 pub mod solistore;
 
@@ -186,6 +188,7 @@ pub struct KvMemory {
 /// Methods without `_cf` act on the default column family.
 pub struct Kv {
     revisions: revisions::Registry,
+    change_limit: std::sync::atomic::AtomicUsize,
     tallies: tallies::Registry,
     db: ::solistore::Db,
 }
@@ -195,6 +198,7 @@ impl From<::solistore::Db> for Kv {
         Kv {
             db,
             revisions: Default::default(),
+            change_limit: Default::default(),
             tallies: Default::default(),
         }
     }
@@ -206,12 +210,14 @@ impl Kv {
     }
 
     pub fn cf_handle(&self, name: &str) -> Option<KvCf<'_>> {
-        self.db.cf_handle(name).map(|cf| KvCf(cf, &self.tallies))
+        self.db
+            .cf_handle(name)
+            .map(|cf| KvCf(cf, &self.tallies, &self.change_limit))
     }
 
     /// The default column family.
     pub fn default_cf(&self) -> KvCf<'_> {
-        KvCf(self.db.default_cf(), &self.tallies)
+        KvCf(self.db.default_cf(), &self.tallies, &self.change_limit)
     }
 
     pub fn cf_names(&self) -> Vec<String> {
@@ -593,7 +599,11 @@ impl KvSnapshot<'_> {
 }
 
 /// A handle on one column family of a [`Kv`].
-pub struct KvCf<'a>(::solistore::ColumnFamily, &'a tallies::Registry);
+pub struct KvCf<'a>(
+    ::solistore::ColumnFamily,
+    &'a tallies::Registry,
+    &'a std::sync::atomic::AtomicUsize,
+);
 
 impl KvCf<'_> {
     pub(crate) fn solistore(&self) -> &::solistore::ColumnFamily {
@@ -629,13 +639,13 @@ impl KvBatch {
     }
 
     pub fn put_cf<K: AsRef<[u8]>, V: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K, value: V) {
-        self.2.record(cf, key.as_ref());
+        self.2.record(cf, key.as_ref(), true);
         self.1.record(cf, key.as_ref(), None);
         self.0.put(&cf.0, key, value)
     }
 
     pub fn delete_cf<K: AsRef<[u8]>>(&mut self, cf: &KvCf, key: K) {
-        self.2.record(cf, key.as_ref());
+        self.2.record(cf, key.as_ref(), false);
         self.1.record(cf, key.as_ref(), None);
         self.0.delete(&cf.0, key)
     }

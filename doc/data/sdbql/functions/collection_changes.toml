@@ -1,0 +1,45 @@
+name = "COLLECTION_CHANGES"
+category = "database"
+signature = "COLLECTION_CHANGES(collection, revision)"
+summary = "Lists changed document keys since a local collection revision."
+see_also = ["COLLECTION_REVISION", "COLLECTION_REVISIONS", "SNAPSHOT_DIFF"]
+
+description = '''
+Enable the in-memory history with `solidb --change-history 10000`. The number limits retained changes per watched collection. The default is zero and calls fail when disabled. Take a starting token with [[COLLECTION_REVISION]] on the same node. Use `RETURN COLLECTION_CHANGES("orders", @revision)` to read the next token and its changes together.
+
+The result contains `revision`, `reset_required`, `inserted`, `updated` and `deleted`. Each list contains sorted keys. A key inserted then removed disappears. A key removed and recreated is updated if it existed at the start. Rewriting identical content can also count as an update.
+
+If `reset_required` is true, discard the delta and rebuild from fresh data. The three arrays are empty in that case. Before saving an incremental result, read the current token again and discard the result if it differs from the returned revision. Check permissions separately every time.
+'''
+
+notes = '''
+- History is local to one server and disappears on restart.
+- Retention gaps, invalid tokens, range deletions, ambiguous writes, oversized batches and collection recreation can require a reset.
+- The permission, transaction and replication restrictions of [[COLLECTION_REVISION]] apply. Queries bypass the result cache.
+- A batch exceeding the limit or containing a document key longer than 1024 bytes can invalidate history for every collection it touches.
+'''
+
+[[params]]
+name = "collection"
+type = "string"
+desc = "An unqualified shared document or edge collection in the current database."
+
+[[params]]
+name = "revision"
+type = "string"
+desc = "An opaque token previously read on this node."
+
+[returns]
+type = "object"
+desc = "The new revision, a reset flag and three arrays of keys."
+
+[[examples]]
+title = "Read a collection without an intervening write"
+text = "Start the server with change history enabled."
+query = '''
+LET r = COLLECTION_REVISION("customers")
+RETURN KEEP(COLLECTION_CHANGES("customers", r), "inserted", "updated", "deleted", "reset_required")
+'''
+result = '''
+{"deleted": [], "inserted": [], "reset_required": false, "updated": []}
+'''

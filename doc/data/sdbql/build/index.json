@@ -1,6 +1,6 @@
 {
- "functions": 556,
- "names": 632,
+ "functions": 557,
+ "names": 633,
  "categories": [
   {
    "slug": "string",
@@ -5871,7 +5871,7 @@
    "summary_html": "Who is running the query and what they may do, collection counts, views, and a document's past versions.",
    "icon": "fa-database",
    "href": "/docs/sdbql/functions/database",
-   "count": 15,
+   "count": 16,
    "functions": [
     {
      "name": "CAN",
@@ -5879,6 +5879,17 @@
      "signature": "CAN(action?, doc?)",
      "summary": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them.",
      "summary_html": "Tells whether the user running the query may read, write or administer, and, given a document, whether its owner or access list lets them.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "COLLECTION_CHANGES",
+     "href": "/docs/sdbql/functions/collection_changes",
+     "signature": "COLLECTION_CHANGES(collection, revision)",
+     "summary": "Lists changed document keys since a local collection revision.",
+     "summary_html": "Lists changed document keys since a local collection revision.",
      "aliases": [],
      "forms": [
       "function"
@@ -6635,6 +6646,7 @@
   "closeness": "closeness",
   "coalesce": "coalesce",
   "coalesce_empty": "coalesce_empty",
+  "collection_changes": "collection_changes",
   "collection_count": "collection_count",
   "collection_revision": "collection_revision",
   "collection_revisions": "collection_revisions",

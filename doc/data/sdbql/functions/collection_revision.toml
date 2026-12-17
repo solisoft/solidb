@@ -2,7 +2,7 @@ name = "COLLECTION_REVISION"
 category = "database"
 signature = "COLLECTION_REVISION(collection)"
 summary = "Returns a local revision token for a collection without scanning its documents."
-see_also = ["COLLECTION_COUNT", "DOCUMENT", "ROW_POLICY"]
+see_also = ["COLLECTION_COUNT", "DOCUMENT", "ROW_POLICY", "COLLECTION_CHANGES"]
 
 description = '''
 Read the revision before computing an aggregate and again afterwards on the same node. Save the aggregate with its token only if the two tokens match. Compare the saved token with a fresh revision on every read. Check permissions separately.

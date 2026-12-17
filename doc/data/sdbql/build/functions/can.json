@@ -95,7 +95,7 @@
  ],
  "prev": null,
  "next": {
-  "name": "COLLECTION_COUNT",
-  "href": "/docs/sdbql/functions/collection_count"
+  "name": "COLLECTION_CHANGES",
+  "href": "/docs/sdbql/functions/collection_changes"
  }
 }

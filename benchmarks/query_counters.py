@@ -71,7 +71,7 @@ def settings(profile):
 
 
 @contextmanager
-def serve(binary, metrics=False, stderr=None):
+def serve(binary, metrics=False, stderr=None, *, extra_args=(), rows=400000):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -82,7 +82,7 @@ def serve(binary, metrics=False, stderr=None):
             env["MALLOC_CONF"] = "stats_print:true,stats_print_opts:J"
         proc = subprocess.Popen(
             [binary, "--port", str(port), "--host", "127.0.0.1", "--data-dir", tmp]
-            + (["--metrics"] if metrics else []),
+            + (["--metrics"] if metrics else []) + list(extra_args),
             env=env, stdout=subprocess.DEVNULL, stderr=stderr or subprocess.DEVNULL)
         db = Server(port, password, proc)
         try:
@@ -92,7 +92,7 @@ def serve(binary, metrics=False, stderr=None):
                     break
                 except OSError:
                     time.sleep(.1)
-            db.load(100 if stderr else 400000)
+            db.load(100 if stderr else rows)
             db.conn.close()
             yield db
         finally:

@@ -1,0 +1,84 @@
+{
+ "name": "COLLECTION_CHANGES",
+ "slug": "collection_changes",
+ "category": "database",
+ "category_title": "Database and session",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Lists changed document keys since a local collection revision.",
+ "summary_html": "Lists changed document keys since a local collection revision.",
+ "signatures": [
+  {
+   "text": "COLLECTION_CHANGES(collection, revision)",
+   "html": "<span class=\"sg-fn\">COLLECTION_CHANGES</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"revision\">revision</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An unqualified shared document or edge collection in the current database."
+  },
+  {
+   "name": "revision",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "An opaque token previously read on this node."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "The new revision, a reset flag and three arrays of keys."
+ },
+ "description_html": "<p>Enable the in-memory history with <code>solidb --change-history 10000</code>. The number limits retained changes per watched collection. The default is zero and calls fail when disabled. Take a starting token with <a class=\"ref\" href=\"/docs/sdbql/functions/collection_revision\"><code>COLLECTION_REVISION</code></a> on the same node. Use <code>RETURN COLLECTION_CHANGES(\"orders\", @revision)</code> to read the next token and its changes together.</p>\n<p>The result contains <code>revision</code>, <code>reset_required</code>, <code>inserted</code>, <code>updated</code> and <code>deleted</code>. Each list contains sorted keys. A key inserted then removed disappears. A key removed and recreated is updated if it existed at the start. Rewriting identical content can also count as an update.</p>\n<p>If <code>reset_required</code> is true, discard the delta and rebuild from fresh data. The three arrays are empty in that case. Before saving an incremental result, read the current token again and discard the result if it differs from the returned revision. Check permissions separately every time.</p>",
+ "notes_html": "<ul><li>History is local to one server and disappears on restart.</li><li>Retention gaps, invalid tokens, range deletions, ambiguous writes, oversized batches and collection recreation can require a reset.</li><li>The permission, transaction and replication restrictions of <a class=\"ref\" href=\"/docs/sdbql/functions/collection_revision\"><code>COLLECTION_REVISION</code></a> apply. Queries bypass the result cache.</li><li>A batch exceeding the limit or containing a document key longer than 1024 bytes can invalidate history for every collection it touches.</li></ul>",
+ "examples": [
+  {
+   "title": "Read a collection without an intervening write",
+   "text_html": "<p>Start the server with change history enabled.</p>",
+   "query": "LET r = COLLECTION_REVISION(\"customers\")\nRETURN KEEP(COLLECTION_CHANGES(\"customers\", r), \"inserted\", \"updated\", \"deleted\", \"reset_required\")",
+   "bind": [],
+   "result": "{\"deleted\": [], \"inserted\": [], \"reset_required\": false, \"updated\": []}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COLLECTION_REVISION",
+   "href": "/docs/sdbql/functions/collection_revision",
+   "summary": "Returns a local revision token for a collection without scanning its documents.",
+   "summary_html": "Returns a local revision token for a collection without scanning its documents."
+  },
+  {
+   "name": "COLLECTION_REVISIONS",
+   "href": "/docs/sdbql/functions/collection_revisions",
+   "summary": "Reads a local revision token for each distinct collection name.",
+   "summary_html": "Reads a local revision token for each distinct collection name."
+  },
+  {
+   "name": "SNAPSHOT_DIFF",
+   "href": "/docs/sdbql/functions/snapshot_diff",
+   "summary": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between.",
+   "summary_html": "Compares a versioned collection at two instants and returns the documents inserted, updated and deleted in between."
+  }
+ ],
+ "prev": {
+  "name": "CAN",
+  "href": "/docs/sdbql/functions/can"
+ },
+ "next": {
+  "name": "COLLECTION_COUNT",
+  "href": "/docs/sdbql/functions/collection_count"
+ }
+}

@@ -77,6 +77,12 @@
    "href": "/docs/sdbql/functions/row_policy",
    "summary": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator.",
    "summary_html": "Reads, declares or lifts the row policy of a collection: a condition every row must meet to be seen by a user who is not an administrator."
+  },
+  {
+   "name": "COLLECTION_CHANGES",
+   "href": "/docs/sdbql/functions/collection_changes",
+   "summary": "Lists changed document keys since a local collection revision.",
+   "summary_html": "Lists changed document keys since a local collection revision."
   }
  ],
  "prev": {

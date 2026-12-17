@@ -1,5 +1,5 @@
 {
- "functions": 556,
+ "functions": 557,
  "categories": [
   {
    "slug": "string",
@@ -145,7 +145,7 @@
    "slug": "database",
    "title": "Database and session",
    "icon": "fa-database",
-   "count": 15,
+   "count": 16,
    "href": "/docs/sdbql/functions/database"
   },
   {

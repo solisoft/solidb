@@ -1,6 +1,9 @@
 //! Local revisions of shared document keyspaces. Record keys even in a batch
 //! built before the first revision request. Only publication matters.
+mod history;
 use super::{Kv, KvCf};
+pub use history::CollectionChanges;
+use history::{Capture, History};
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +18,16 @@ pub const SHARD_CONFIG_KEY: &str = "_stats:shard_config";
 pub(super) struct Revision {
     incarnation: Uuid,
     generation: AtomicU64,
+    history: Option<Box<History>>,
+}
+impl Revision {
+    fn token(&self) -> String {
+        format!(
+            "{}-{:016x}",
+            self.incarnation.simple(),
+            self.generation.load(Ordering::Relaxed)
+        )
+    }
 }
 
 // Writers hold shared guards so concurrent commits can still group.
@@ -24,6 +37,10 @@ impl Kv {
     /// Run a metadata-only read with publication excluded for this keyspace.
     /// The callback must not write or acquire another revision guard.
     pub fn with_revision<T>(&self, id: u64, read: impl FnOnce(String) -> T) -> T {
+        self.read_revision(id, |rev| read(rev.token()))
+    }
+
+    fn read_revision<T>(&self, id: u64, read: impl FnOnce(&Revision) -> T) -> T {
         let mut registry = self.revisions.read();
         if !registry.contains_key(&id) {
             drop(registry);
@@ -32,6 +49,7 @@ impl Kv {
                 RwLock::new(Revision {
                     incarnation: Uuid::new_v4(),
                     generation: AtomicU64::default(),
+                    history: None,
                 })
             });
             registry = parking_lot::RwLockWriteGuard::downgrade(entries);
@@ -40,13 +58,10 @@ impl Kv {
         // Saturated counters are never handed out, even after concurrent writes.
         if *rev.generation.get_mut() == u64::MAX {
             rev.incarnation = Uuid::new_v4();
+            rev.history = None;
             *rev.generation.get_mut() = 0;
         }
-        read(format!(
-            "{}-{:016x}",
-            rev.incarnation.simple(),
-            rev.generation.load(Ordering::Relaxed)
-        ))
+        read(&rev)
     }
 }
 
@@ -55,6 +70,7 @@ pub(super) struct Changes {
     // No heap allocation for a batch writing just one collection.
     first: Option<u64>,
     additional: Option<Box<Additional>>,
+    capture: Capture,
 }
 
 #[derive(Default)]
@@ -73,16 +89,20 @@ impl Changes {
         }
     }
 
-    pub fn record(&mut self, cf: &KvCf, key: &[u8]) {
+    pub fn record(&mut self, cf: &KvCf, key: &[u8], put: bool) {
         if cf.0.name() != SHARED_CF || key.len() < 8 {
             return;
         }
         let logical = &key[8..];
-        if logical.starts_with(DOC_PREFIX.as_bytes())
-            || logical == ROW_POLICY_META_KEY.as_bytes()
+        if let Some(doc) = logical.strip_prefix(DOC_PREFIX.as_bytes()) {
+            let id = u64::from_be_bytes(key[..8].try_into().unwrap());
+            self.add(id);
+            self.capture.record(cf.2, id, doc, put);
+        } else if logical == ROW_POLICY_META_KEY.as_bytes()
             || logical == SHARD_CONFIG_KEY.as_bytes()
         {
             self.add(u64::from_be_bytes(key[..8].try_into().unwrap()));
+            self.capture = Capture::Gap;
         }
     }
 
@@ -90,6 +110,7 @@ impl Changes {
         if cf.0.name() != SHARED_CF || from >= to {
             return;
         }
+        self.capture = Capture::Gap;
         let prefix = |key: &[u8]| {
             let mut bytes = [0; 8];
             let n = key.len().min(8);
@@ -108,6 +129,7 @@ impl Changes {
     }
 
     pub fn append(&mut self, other: Self) {
+        self.capture.append(other.capture);
         if let Some(id) = other.first {
             self.add(id);
         }
@@ -142,6 +164,21 @@ impl Changes {
         // Holding this read lock through publication also orders the *first*
         // observation against batches for which there was no watcher yet.
         let registry = db.revisions.read();
+        let limit = db.change_limit.load(Ordering::Relaxed);
+        if limit > 0 {
+            let ids = self.first.into_iter().chain(
+                self.additional
+                    .iter()
+                    .flat_map(|extra| extra.ids.iter().copied()),
+            );
+            let watched: Vec<_> = ids
+                .filter_map(|id| registry.get(&id).map(|rev| (id, rev)))
+                .collect();
+            if watched.is_empty() {
+                return write();
+            }
+            return self.capture.publish(db, limit, watched, write);
+        }
         let first = self
             .first
             .and_then(|id| registry.get(&id))

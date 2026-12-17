@@ -1263,7 +1263,7 @@ impl<'a> QueryExecutor<'a> {
                 Ok(Value::Object(result.unwrap_or_default()))
             }
 
-            "COLLECTION_REVISION" | "COLLECTION_REVISIONS" => {
+            "COLLECTION_REVISION" | "COLLECTION_REVISIONS" | "COLLECTION_CHANGES" => {
                 let plural = name.eq_ignore_ascii_case("COLLECTION_REVISIONS");
                 let db = self.database.as_deref().ok_or_else(|| {
                     DbError::ExecutionError(
@@ -1280,6 +1280,30 @@ impl<'a> QueryExecutor<'a> {
                 }
                 let admin = self.principal.as_ref().is_none_or(|p| p.can_admin);
                 let database = self.storage.get_database(db)?;
+                if name.eq_ignore_ascii_case("COLLECTION_CHANGES") {
+                    let [Value::String(collection), Value::String(since)] =
+                        evaluated_args.as_slice()
+                    else {
+                        return Err(DbError::ExecutionError(
+                            "COLLECTION_CHANGES expects a collection and revision string".into(),
+                        ));
+                    };
+                    let changes = database.collection_changes(collection, since, admin)?;
+                    self.check_budget(
+                        changes.inserted.len() + changes.updated.len() + changes.deleted.len(),
+                    )?;
+                    return Ok(Value::Object(
+                        [
+                            ("revision".into(), Value::String(changes.revision)),
+                            ("reset_required".into(), Value::Bool(changes.reset_required)),
+                            ("inserted".into(), Value::from(changes.inserted)),
+                            ("updated".into(), Value::from(changes.updated)),
+                            ("deleted".into(), Value::from(changes.deleted)),
+                        ]
+                        .into_iter()
+                        .collect(),
+                    ));
+                }
                 match evaluated_args.as_slice() {
                     [Value::String(name)] if !plural => {
                         database.collection_revision(name, admin).map(Value::String)

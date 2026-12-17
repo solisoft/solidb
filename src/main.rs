@@ -327,6 +327,11 @@ struct Args {
     #[arg(long)]
     metrics: bool,
 
+    /// Retain up to N document changes per watched collection for
+    /// COLLECTION_CHANGES. In memory only. Zero disables tracking.
+    #[arg(long, default_value_t = 0)]
+    change_history: usize,
+
     /// PEM certificate chain for native HTTPS termination. Requires --tls-key.
     /// Without these, serve plain HTTP and terminate TLS at a reverse proxy.
     #[arg(long)]
@@ -881,6 +886,7 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
     log_storage_profile(base, &storage_profile, &block_cache_from);
 
     let storage = StorageEngine::with_cluster_config(&args.data_dir, cluster_config.clone())?;
+    storage.set_change_history_limit(args.change_history);
     storage.set_local_node(given_node_id, !args.peers.is_empty());
     storage.initialize()?;
     tracing::info!("Storage engine initialized: {}", storage.engine_kind());

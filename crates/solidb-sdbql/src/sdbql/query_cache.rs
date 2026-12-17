@@ -126,6 +126,7 @@ pub struct CollectionRefs {
 /// invalidate on (models, named graphs, vertex look-ups by `_id`, the catalog).
 /// A query that calls one of these is never cached.
 const UNCACHEABLE_FUNCTIONS: &[&str] = &[
+    "COLLECTION_CHANGES",
     "COLLECTION_REVISION",
     "COLLECTION_REVISIONS",
     // Principal-dependent; the key carries the principal, this is defence in

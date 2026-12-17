@@ -113,8 +113,8 @@
   }
  ],
  "prev": {
-  "name": "CAN",
-  "href": "/docs/sdbql/functions/can"
+  "name": "COLLECTION_CHANGES",
+  "href": "/docs/sdbql/functions/collection_changes"
  },
  "next": {
   "name": "COLLECTION_REVISION",
