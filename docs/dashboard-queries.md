@@ -181,3 +181,13 @@ keys until first insertion. Global aggregates can merge partitions in scan
 order. Ambiguous numeric keys force serial evaluation. Expressions outside
 the typed reader, such as arbitrary function calls, use the general fold.
 These separate local runs measure the synthetic query only.
+
+### Direct pagination over projected documents
+
+The same page benchmark with direct field comparisons took 129.00 / 131.76 ms
+without facets and 187.30 / 193.88 ms with one tag facet (median / p95).
+The earlier results were 265.05 / 267.80 and 341.09 / 345.93 ms respectively.
+This optimization applies to simple local scans without filters, row
+policies or computed sort and facet fields. The general path still applies
+the access checks before counting. A separate index plan may avoid the
+full scan when no facet is requested.

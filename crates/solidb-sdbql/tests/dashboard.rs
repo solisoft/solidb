@@ -612,3 +612,22 @@ fn spread_window() {
     assert_eq!(run("FOR i IN [1] COLLECT AGGREGATE s=SPREAD_SUM('2024-01-01',null,4,'week',@from,null) RETURN s").unwrap(),[json!({})]);
     assert!(run("FOR i IN [1] COLLECT AGGREGATE s=SPREAD_SUM(null,null,4,'week',@from,'2024-01-01') RETURN s").is_err());
 }
+
+#[test]
+fn direct_facet_page() {
+    let (_d, e) = setup();
+    let exec = QueryExecutor::with_database(&e, "shop".into());
+    for order in [
+        "",
+        "SORT i.tag",
+        "SORT i.missing,i.tag DESC,i.sku",
+        "SORT i.sku DESC",
+    ] {
+        let run = |filter| {
+            exec.execute(&parse(&format!("FOR i IN items {filter} {order} PAGINATE 4,7 FACETS {{labels:i.tag,missing:i.absent}} RETURN i._key")).unwrap()).unwrap()
+        };
+        assert_eq!(run(""), run("FILTER i.sku >= 0"));
+    }
+    let q = parse("FOR i IN items PAGINATE 1,1 FACETS {v:i.sku} RETURN i.tag").unwrap();
+    assert!(exec.with_max_intermediate_rows(5).execute(&q).is_err());
+}

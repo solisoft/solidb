@@ -1,4 +1,4 @@
-use super::super::{types::Context, QueryExecutor};
+use super::super::{compare_values, get_field_ref, types::Context, QueryExecutor};
 use super::guards::{is_plain_collection_loop, ForLoopAllow};
 use crate::{error::DbResult, sdbql::ast::*};
 
@@ -51,22 +51,52 @@ impl<'q> Facets<'q> {
     }
 }
 
+fn field<'a>(expr: &'a Expression, var: &str) -> Option<&'a str> {
+    match expr {
+        Expression::FieldAccess(base, name) if matches!(base.as_ref(),Expression::Variable(v) if v==var) => {
+            Some(name)
+        }
+        _ => None,
+    }
+}
+
+fn read<'a>(doc: &'a Value, name: &str) -> &'a Value {
+    get_field_ref(doc, name).unwrap_or(&Value::Null)
+}
+
+/// Compare borrowed fields. The scan ordinal breaks ties across block
+/// boundaries, including ties on missing fields.
+fn trim_page(rows: &mut Vec<(usize, Value)>, sort: &[(&str, bool)], k: usize) {
+    let cmp = |a: &(usize, Value), b: &(usize, Value)| {
+        for &(name, asc) in sort {
+            let order = compare_values(read(&a.1, name), read(&b.1, name));
+            if !order.is_eq() {
+                return if asc { order } else { order.reverse() };
+            }
+        }
+        a.0.cmp(&b.0)
+    };
+    rows.select_nth_unstable_by(k - 1, cmp);
+    rows.truncate(k);
+    rows.sort_unstable_by(cmp);
+}
+
 impl QueryExecutor<'_> {
     /// One local scan counts all matches. For simple sort fields the stable
     /// top-k selection can discard a suffix after each block: no later row
     /// can move a discarded candidate back into the first k positions.
-    pub(super) fn stream_page(
+    pub(super) fn stream_page<'q>(
         &self,
-        q: &Query,
+        q: &'q Query,
         outer: &Context,
         start: usize,
         size: usize,
-        facets: &mut Option<Facets>,
+        facets: &mut Option<Facets<'q>>,
     ) -> DbResult<Option<(Vec<Context>, usize)>> {
         let [BodyClause::For(source), stages @ ..] = q.body_clauses.as_slice() else {
             return Ok(None);
         };
-        let simple_field = |(expr, _): &(Expression, bool)| matches!(expr, Expression::FieldAccess(base,_) if matches!(&**base, Expression::Variable(v) if *v == source.variable));
+        let simple_field = |(expr, _): &(Expression, bool)| field(expr, &source.variable).is_some();
         if !is_plain_collection_loop(source, ForLoopAllow::PLAIN)
             || !stages.iter().all(|s| matches!(s, BodyClause::Filter(_)))
             || q.sort_clause
@@ -88,6 +118,79 @@ impl QueryExecutor<'_> {
             .saturating_mul(2)
             .max(256)
             .min(self.max_intermediate_rows());
+        // The visibility gate and both filter stages always run before
+        // their respective outputs. When all are absent, sort and count
+        // directly on projected documents, binding only surviving rows.
+        if gate.is_none()
+            && stages.is_empty()
+            && !source.variable.starts_with('@')
+            && (q.sort_clause.is_some() || facets.is_some())
+        {
+            let mut plain;
+            let f = match facets {
+                Some(f) => f,
+                None => {
+                    plain = Facets {
+                        limit: q.limit_clause.as_ref().expect("pagination"),
+                        counts: Vec::new(),
+                        buckets: 0,
+                    };
+                    &mut plain
+                }
+            };
+            if f.limit.page_filter.is_none() {
+                let names = f
+                    .limit
+                    .facets
+                    .iter()
+                    .map(|(_, e)| field(e, &source.variable))
+                    .collect::<Option<Vec<_>>>();
+                if let Some(names) = names {
+                    let sort: Vec<_> = q
+                        .sort_clause
+                        .iter()
+                        .flat_map(|s| &s.fields)
+                        .map(|(e, asc)| {
+                            (
+                                field(e, &source.variable).expect("checked simple field"),
+                                *asc,
+                            )
+                        })
+                        .collect();
+                    let mut kept = Vec::new();
+                    let fields = self.scan_projection_for(source);
+                    collection.for_each_value(fields.as_deref(), |doc| {
+                        for (name, counts) in names.iter().zip(&mut f.counts) {
+                            let v = Datum::of(std::borrow::Cow::Borrowed(read(&doc, name)));
+                            f.buckets += counts.push(v, self.max_intermediate_rows())?;
+                        }
+                        total += 1;
+                        if !sort.is_empty() || (total > start && total <= k) {
+                            kept.push((total, doc));
+                            if kept.len() >= trim && kept.len() > k {
+                                trim_page(&mut kept, &sort, k);
+                            }
+                        }
+                        if total.is_multiple_of(1024)
+                            || f.buckets > self.max_intermediate_rows()
+                            || kept.len() > self.max_intermediate_rows()
+                        {
+                            self.check_budget(f.buckets.max(kept.len()))?;
+                        }
+                        Ok(())
+                    })?;
+                    if kept.len() > k {
+                        trim_page(&mut kept, &sort, k);
+                    }
+                    for (_, doc) in kept {
+                        let mut ctx = outer.clone();
+                        ctx.insert(source.variable.clone(), doc);
+                        rows.push(ctx);
+                    }
+                    return Ok(Some((rows, total)));
+                }
+            }
+        }
         let mut visit = |doc| {
             visited += 1;
             if visited.is_multiple_of(1024) {

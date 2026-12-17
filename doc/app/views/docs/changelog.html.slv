@@ -23,6 +23,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p>Simple PAGINATE FACETS queries now compare projected document fields directly and bind only retained rows.</p>
     <p>SPREAD_SUM supports named amounts, inclusive reporting windows and optional normalization of reversed dates.</p>
     <p>AGGREGATE_EACH groups nested array members independently within COLLECT.</p>
     <p>AGGREGATE_BY shares decoded fields across metrics and can merge ordered scan partitions for compatible keys.</p>
