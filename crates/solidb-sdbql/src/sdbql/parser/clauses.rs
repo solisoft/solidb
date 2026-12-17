@@ -1048,6 +1048,25 @@ impl Parser {
                 // Two arguments read on every row (`ARG_MAX(v, by)`,
                 // `SUM_IF(x, cond)`): folded as the array of the two, which
                 // every path evaluates as any other argument.
+                // Compile FACET_IF into a lazy conditional. Ineligible
+                // labels are neither evaluated nor retained.
+                let (func, arg) = if func == "FACET_IF" {
+                    let value = arg.ok_or_else(|| {
+                        DbError::ParseError("FACET_IF requires a value and a condition".into())
+                    })?;
+                    self.expect(Token::Comma)?;
+                    let condition = self.with_in_allowed(|p| p.parse_expression())?;
+                    (
+                        "FACET".to_owned(),
+                        Some(Expression::Ternary {
+                            condition: Box::new(condition),
+                            true_expr: Box::new(value),
+                            false_expr: Box::new(Expression::Literal(serde_json::Value::Null)),
+                        }),
+                    )
+                } else {
+                    (func, arg)
+                };
                 let arg = if func == "SPREAD_SUM" {
                     let start = arg.ok_or_else(|| {
                         DbError::ParseError("SPREAD_SUM needs four arguments".into())

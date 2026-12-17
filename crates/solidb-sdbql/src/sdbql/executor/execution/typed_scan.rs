@@ -538,7 +538,7 @@ impl<'e> TypedPlan<'e> {
                 }) if matches!(**false_expr, Expression::Literal(Value::Null))
                     && matches!(
                         agg.function.as_str(),
-                        "SUM" | "AVG" | "MIN" | "MAX" | "COUNT"
+                        "SUM" | "AVG" | "MIN" | "MAX" | "COUNT" | "FACET"
                     ) =>
                 {
                     Argument::When(c.pred(condition)?, c.slot(true_expr)?)

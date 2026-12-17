@@ -1,0 +1,76 @@
+{
+ "name": "FACET_IF",
+ "slug": "facet_if",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Counts the eligible rows that contain each distinct label.",
+ "summary_html": "Counts the eligible rows that contain each distinct label.",
+ "signatures": [
+  {
+   "text": "FACET_IF(value, condition)",
+   "html": "<span class=\"sg-fn\">FACET_IF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"condition\">condition</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A string, number, boolean or flat array of labels."
+  },
+  {
+   "name": "condition",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Only truthy rows contribute to this distribution."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Row count per label, or an empty object when no label contributes."
+ },
+ "description_html": "<p>In <a href=\"/docs/sdbql/collect\">COLLECT AGGREGATE</a>, pass a scalar or a flat array. Repeated labels within one row count once. Missing values and <code>null</code> are skipped. Objects and nested arrays are errors. Only rows with a truthy condition evaluate the value. Several conditional facets can share a scan.</p>",
+ "notes_html": "<ul><li>Keys are strings. The number <code>1</code> and the string <code>\"1\"</code> share a counter.</li><li>Distinct labels count towards the intermediate row limit.</li></ul>",
+ "examples": [
+  {
+   "title": "Count tags on available products",
+   "text_html": "",
+   "query": "FOR p IN [{tags:[\"sale\",\"sale\"],stock:1},{tags:[\"blue\"],stock:0}]\n  COLLECT AGGREGATE counts = FACET_IF(p.tags,p.stock>0)\n  RETURN counts",
+   "bind": [],
+   "result": "[{\"sale\":1}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FACET",
+   "href": "/docs/sdbql/functions/facet",
+   "summary": "Counts the rows that contain each distinct label.",
+   "summary_html": "Counts the rows that contain each distinct label."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "FACET",
+  "href": "/docs/sdbql/functions/facet"
+ },
+ "next": {
+  "name": "FIRST_NON_NULL",
+  "href": "/docs/sdbql/functions/first_non_null"
+ }
+}

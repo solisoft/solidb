@@ -1,6 +1,6 @@
 {
- "functions": 560,
- "names": 636,
+ "functions": 561,
+ "names": 637,
  "categories": [
   {
    "slug": "string",
@@ -6069,7 +6069,7 @@
    "summary_html": "Functions that fold the rows of a group in COLLECT … AGGREGATE.",
    "icon": "fa-layer-group",
    "href": "/docs/sdbql/functions/aggregate",
-   "count": 34,
+   "count": 35,
    "functions": [
     {
      "name": "AGGREGATE_BY",
@@ -6281,6 +6281,17 @@
      "signature": "FACET(value)",
      "summary": "Counts the rows that contain each distinct label.",
      "summary_html": "Counts the rows that contain each distinct label.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "FACET_IF",
+     "href": "/docs/sdbql/functions/facet_if",
+     "signature": "FACET_IF(value, condition)",
+     "summary": "Counts the eligible rows that contain each distinct label.",
+     "summary_html": "Counts the eligible rows that contain each distinct label.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -6818,6 +6829,7 @@
   "exp2": "exp2",
   "extract": "extract",
   "facet": "facet",
+  "facet_if": "facet_if",
   "fill": "fill",
   "filter": "filter",
   "filter_keys": "filter_keys",

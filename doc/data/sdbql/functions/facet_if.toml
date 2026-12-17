@@ -1,0 +1,40 @@
+name = "FACET_IF"
+category = "aggregate"
+signature = "FACET_IF(value, condition)"
+forms = ["aggregate"]
+summary = "Counts the eligible rows that contain each distinct label."
+see_also = ["FACET", "COUNT_DISTINCT"]
+
+description = '''
+In [[collect|COLLECT AGGREGATE]], pass a scalar or a flat array. Repeated labels within one row count once. Missing values and `null` are skipped. Objects and nested arrays are errors. Only rows with a truthy condition evaluate the value. Several conditional facets can share a scan.
+'''
+
+notes = '''
+- Keys are strings. The number `1` and the string `"1"` share a counter.
+- Distinct labels count towards the intermediate row limit.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "A string, number, boolean or flat array of labels."
+
+[[params]]
+name = "condition"
+type = "any"
+desc = "Only truthy rows contribute to this distribution."
+
+[returns]
+type = "object"
+desc = "Row count per label, or an empty object when no label contributes."
+
+[[examples]]
+title = "Count tags on available products"
+query = '''
+FOR p IN [{tags:["sale","sale"],stock:1},{tags:["blue"],stock:0}]
+  COLLECT AGGREGATE counts = FACET_IF(p.tags,p.stock>0)
+  RETURN counts
+'''
+result = '''
+[{"sale":1}]
+'''

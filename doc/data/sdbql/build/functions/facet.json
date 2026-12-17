@@ -63,7 +63,7 @@
   "href": "/docs/sdbql/functions/dec_sum_if"
  },
  "next": {
-  "name": "FIRST_NON_NULL",
-  "href": "/docs/sdbql/functions/first_non_null"
+  "name": "FACET_IF",
+  "href": "/docs/sdbql/functions/facet_if"
  }
 }

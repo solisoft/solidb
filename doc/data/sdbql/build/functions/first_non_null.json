@@ -59,8 +59,8 @@
   }
  ],
  "prev": {
-  "name": "FACET",
-  "href": "/docs/sdbql/functions/facet"
+  "name": "FACET_IF",
+  "href": "/docs/sdbql/functions/facet_if"
  },
  "next": {
   "name": "GROUPING",

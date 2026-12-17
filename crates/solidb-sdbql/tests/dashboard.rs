@@ -631,3 +631,18 @@ fn direct_facet_page() {
     let q = parse("FOR i IN items PAGINATE 1,1 FACETS {v:i.sku} RETURN i.tag").unwrap();
     assert!(exec.with_max_intermediate_rows(5).execute(&q).is_err());
 }
+
+#[test]
+fn conditional_facet() {
+    let (_d, e) = setup();
+    let q="FOR i IN items COLLECT AGGREGATE a=FACET_IF(i.tag,i.sku<3),b=FACET_IF(i.tag,i.sku>=3) RETURN [a,b]";
+    assert_eq!(
+        measured(&e, q, Some(1024)),
+        [json!([{"a":2,"b":1},{"a":510,"b":511}])]
+    );
+    let exec = QueryExecutor::with_database(&e, "shop".into());
+    let run = |s: &str| exec.execute(&parse(s).unwrap());
+    assert_eq!(run("FOR v IN [['x','x',null],null,[]] COLLECT AGGREGATE f=FACET_IF(v,true),g=FACET_IF([[1]],false) RETURN [f,g]").unwrap(),[json!([{"x":1},{}])]);
+    assert!(run("FOR v IN [1] COLLECT AGGREGATE f=FACET_IF([[v]],true) RETURN f").is_err());
+    assert!(parse("FOR v IN [1] COLLECT AGGREGATE f=FACET_IF(v) RETURN f").is_err());
+}
