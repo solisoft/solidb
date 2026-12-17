@@ -171,3 +171,13 @@ The extra facet took 76 ms at the median on this fixture. A shared
 scan saves document visits but still evaluates each grouping and updates
 its state per row. These figures exclude network traffic, user-specific
 visibility rules and projection refresh. They do not compare storage engines.
+
+### Typed group metrics
+
+With the same benchmark command and fixture the two AGGREGATE_BY calls
+above went from 383.04 / 391.49 ms to 34.68 / 41.43 ms (median / p95).
+Eligible full scans reuse decoded field slots across metrics, borrowing
+keys until first insertion. Global aggregates can merge partitions in scan
+order. Ambiguous numeric keys force serial evaluation. Expressions outside
+the typed reader, such as arbitrary function calls, use the general fold.
+These separate local runs measure the synthetic query only.

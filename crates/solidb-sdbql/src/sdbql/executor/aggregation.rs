@@ -445,19 +445,19 @@ fn pair_of(value: Datum<'_>) -> Option<(Value, Value)> {
 /// accumulators are admitted. Each new group consumes one retained row.
 #[derive(Default)]
 pub(super) struct GroupMetrics {
+    pub(super) needs_serial: bool,
     index: Positions,
     keys: Vec<Value>,
     metrics: Vec<(String, AggregateAccumulator)>,
     rows: Vec<Vec<AggregateAccumulator>>,
 }
 impl GroupMetrics {
-    fn slot(&mut self, key: Value) -> (&mut Vec<AggregateAccumulator>, bool) {
-        let i = self
-            .index
-            .distinct_position(&self.keys, &Datum::of(Cow::Borrowed(&key)));
+    pub(super) fn slot(&mut self, key: Datum<'_>) -> (&mut Vec<AggregateAccumulator>, bool) {
+        self.needs_serial |= key.ambiguous_key();
+        let i = self.index.distinct_position(&self.keys, &key);
         let new = i == self.keys.len();
         if new {
-            self.keys.push(key);
+            self.keys.push(key.into_value());
             self.rows
                 .push(self.metrics.iter().map(|(_, a)| a.duplicate()).collect());
         }
@@ -465,6 +465,7 @@ impl GroupMetrics {
     }
     fn duplicate(&self) -> Self {
         Self {
+            needs_serial: self.needs_serial,
             index: self.index.clone(),
             keys: self.keys.clone(),
             metrics: self
@@ -1277,7 +1278,7 @@ impl AggregateAccumulator {
                 let Some((key, Value::Array(inputs))) = value.and_then(pair_of) else {
                     return false;
                 };
-                let (row, new) = groups.slot(key);
+                let (row, new) = groups.slot(Datum::of(Cow::Owned(key)));
                 for (acc, input) in row.iter_mut().zip(inputs) {
                     acc.push(Some(Datum::of(Cow::Owned(input))), ordinal);
                 }
@@ -2181,7 +2182,7 @@ impl AggregateAccumulator {
             (Self::ByGroup(a), Self::ByGroup(b)) => {
                 let mut dropped = 0;
                 for (key, row) in b.keys.into_iter().zip(b.rows) {
-                    let (target, new) = a.slot(key);
+                    let (target, new) = a.slot(Datum::of(Cow::Owned(key)));
                     dropped += usize::from(!new);
                     for (acc, part) in target.iter_mut().zip(row) {
                         acc.merge(part);

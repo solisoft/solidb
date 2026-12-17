@@ -168,11 +168,35 @@ enum Argument<'e> {
     Single(Option<usize>),
     Test(Pred<'e>),
     When(Pred<'e>, usize),
+    Group(usize, Vec<Metric<'e>>),
     ByKey {
         key: usize,
         amount: Amount<'e>,
         condition: Option<Pred<'e>>,
     },
+}
+
+/// The metric plan borrows the same decoded slots as FILTER and the
+/// other groups. There is no per-row allocation for its input vector.
+#[derive(Debug)]
+enum Metric<'e> {
+    Slot(usize),
+    Constant(&'e Value),
+    Test(Pred<'e>),
+}
+
+pub(super) struct GroupInput<'a> {
+    metrics: &'a [Metric<'a>],
+    slots: &'a [Datum<'a>],
+}
+impl GroupInput<'_> {
+    pub(super) fn values(&self) -> impl Iterator<Item = Datum<'_>> {
+        self.metrics.iter().map(|m| match m {
+            Metric::Slot(i) => self.slots[*i].reborrow(),
+            Metric::Constant(v) => Datum::of(Cow::Borrowed(v)),
+            Metric::Test(p) => Datum::Bool(p.eval(self.slots)),
+        })
+    }
 }
 
 #[derive(Debug)]
@@ -447,6 +471,32 @@ impl<'e> TypedPlan<'e> {
         }
         let mut args = Vec::with_capacity(collect.aggregates.len());
         for agg in &collect.aggregates {
+            if agg.function == "AGGREGATE_BY" {
+                let Expression::Array(pair) = agg.argument.as_ref()? else {
+                    return None;
+                };
+                let [key, inputs] = pair.as_slice() else {
+                    return None;
+                };
+                let key = c.slot(key)?;
+                let metrics=match inputs{
+                    Expression::Array(exprs)=>exprs.iter().zip(&agg.options).map(|(e,option)|{
+                        if let Some(v)=c.constant(e){return Some(Metric::Constant(v))}
+                        if let Some(i)=c.slot(e){return Some(Metric::Slot(i))}
+                        if matches!(option,Expression::Literal(v) if v.get(1)?.as_str()==Some("COUNT_IF")){
+                            return Some(Metric::Test(c.pred(e)?))
+                        }
+                        None
+                    }).collect::<Option<Vec<_>>>()?,
+                    Expression::Literal(Value::Array(v))=>v.iter().map(Metric::Constant).collect(),
+                    _=>return None,
+                };
+                if metrics.len() != agg.options.len() {
+                    return None;
+                }
+                args.push(Argument::Group(key, metrics));
+                continue;
+            }
             if !matches!(agg.function.as_str(), "HISTOGRAM" | "FACET") {
                 super::super::aggregation::AggKind::resolve(&agg.function, agg.argument.is_some())?;
             }
@@ -709,6 +759,13 @@ impl<'p> TypedReader<'p> {
             passes[i].1 += 1;
         }
         let mut args = plan.args.iter().map(|a| match a {
+            Argument::Group(key, metrics) => FoldInput::Group(
+                slots[*key].reborrow(),
+                GroupInput {
+                    metrics,
+                    slots: &slots,
+                },
+            ),
             Argument::Single(arg) => FoldInput::Single(arg.map(|s| slots[s].reborrow())),
             Argument::Test(p) => FoldInput::Single(Some(Datum::Bool(p.eval(&slots)))),
             Argument::When(p, s) => FoldInput::Single(Some(if p.eval(&slots) {

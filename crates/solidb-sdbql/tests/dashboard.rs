@@ -538,3 +538,37 @@ fn operator_profiles() {
     assert_eq!(p["steps"][0]["operator"], "SHARED COLLECT");
     assert_eq!(p["documents_scanned"], 1024);
 }
+
+#[test]
+fn aggregate_by_partition_order() {
+    let (_d, e) = setup();
+    let coll = e
+        .get_database("shop")
+        .unwrap()
+        .get_or_create_collection("items")
+        .unwrap();
+    let keys = [
+        json!(1.0),
+        json!(1),
+        json!(null),
+        json!("a"),
+        json!(9007199254740992u64),
+        json!(9007199254740993u64),
+        json!(9007199254740992.0),
+    ];
+    coll.insert_batch(
+        (0..700)
+            .map(|i| json!({"_key":format!("x{i}"),"tag":keys[i%7],"amount":i}))
+            .collect(),
+    )
+    .unwrap();
+    let q=parse("FOR i IN items COLLECT AGGREGATE a=AGGREGATE_BY(i.tag,{n:COUNT(),s:SUM(i.amount),avg:AVG(i.amount),yes:COUNT_IF(i.amount>2)}),b=AGGREGATE_BY(i.amount,{n:COUNT()}) RETURN [a,b]").unwrap();
+    let run = |on| {
+        QueryExecutor::with_database(&e, "shop".into())
+            .with_typed_collect(on)
+            .with_scan_threads(3, 10)
+            .execute(&q)
+            .unwrap()
+    };
+    assert_eq!(run(true), run(false));
+}

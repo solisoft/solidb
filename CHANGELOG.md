@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- AGGREGATE_BY shares decoded fields across metrics and can merge ordered scan partitions for compatible keys.
 - EXPLAIN ANALYZE reports measured operator steps, shared aggregate scans and estimates for row bindings.
 - PAGINATE FACETS counts values before pagination and an optional final filter.
 - AGGREGATE_BY computes several metrics per key and supports independent groupings over the same input.

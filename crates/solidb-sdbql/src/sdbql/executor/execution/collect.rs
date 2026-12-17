@@ -46,6 +46,7 @@ pub(in crate::sdbql::executor) const GROUP_VARS: &str = "\u{0}group_vars";
 /// an intermediate JSON array or copying the key on every row.
 pub(super) enum FoldInput<'r> {
     Single(Option<Datum<'r>>),
+    Group(Datum<'r>, super::typed_scan::GroupInput<'r>),
     ByKey(Datum<'r>, Datum<'r>),
 }
 
@@ -402,6 +403,16 @@ impl<'c> CollectFold<'c> {
                     }
                     acc.push(value, ordinal)
                 }
+                FoldInput::Group(key, input) => {
+                    let AggregateAccumulator::ByGroup(groups) = acc else {
+                        unreachable!("group input requires AGGREGATE_BY")
+                    };
+                    let (row, new) = groups.slot(key);
+                    for (metric, value) in row.iter_mut().zip(input.values()) {
+                        metric.push(Some(value), ordinal);
+                    }
+                    new
+                }
                 FoldInput::ByKey(key, amount) => {
                     let AggregateAccumulator::ByKey(sums) = acc else {
                         unreachable!("keyed argument for a different aggregate")
@@ -497,8 +508,10 @@ impl<'c> CollectFold<'c> {
         collect.into_var.is_none()
             && collect.group_vars.is_empty()
             && collect.aggregates.iter().all(|a| {
-                AggKind::resolve(&a.function, a.argument.is_some())
-                    .is_some_and(|k| k == AggKind::SumByKey || AggregateAccumulator::mergeable(k))
+                a.function == "AGGREGATE_BY"
+                    || AggKind::resolve(&a.function, a.argument.is_some()).is_some_and(|k| {
+                        k == AggKind::SumByKey || AggregateAccumulator::mergeable(k)
+                    })
             })
     }
 
@@ -506,9 +519,10 @@ impl<'c> CollectFold<'c> {
         self.ambiguous_key
             || (self.collect.group_vars.is_empty()
                 && self.groups.first().is_some_and(|group| {
-                    group.aggregates.iter().any(
-                        |a| matches!(a, AggregateAccumulator::ByKey(sums) if sums.needs_serial),
-                    )
+                    group.aggregates.iter().any(|a| {
+                        matches!(a, AggregateAccumulator::ByKey(sums) if sums.needs_serial)
+                            || matches!(a,AggregateAccumulator::ByGroup(g) if g.needs_serial)
+                    })
                 }))
     }
 
