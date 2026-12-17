@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- [SDBQL dashboard queries](docs/dashboard-queries.md) can share a scan across different final filters, specialize conditional projections and select a slice of a sorted array without copying every row.
+
 - SQL translation now rejects expressions that expand beyond the SDBQL nesting limit, including in dry runs.
 
 ## [3.9.1](https://github.com/solisoft/solidb/compare/v3.9.0...v3.9.1) (2026-12-17)

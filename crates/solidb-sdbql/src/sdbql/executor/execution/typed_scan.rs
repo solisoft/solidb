@@ -166,6 +166,8 @@ impl Pred<'_> {
 #[derive(Debug)]
 enum Argument<'e> {
     Single(Option<usize>),
+    Test(Pred<'e>),
+    When(Pred<'e>, usize),
     ByKey {
         key: usize,
         amount: Amount<'e>,
@@ -478,6 +480,19 @@ impl<'e> TypedPlan<'e> {
                         condition,
                     }
                 }
+                Some(expr) if agg.function == "COUNT_IF" => Argument::Test(c.pred(expr)?),
+                Some(Expression::Ternary {
+                    condition,
+                    true_expr,
+                    false_expr,
+                }) if matches!(**false_expr, Expression::Literal(Value::Null))
+                    && matches!(
+                        agg.function.as_str(),
+                        "SUM" | "AVG" | "MIN" | "MAX" | "COUNT"
+                    ) =>
+                {
+                    Argument::When(c.pred(condition)?, c.slot(true_expr)?)
+                }
                 Some(expr) => Argument::Single(Some(c.slot(expr)?)),
                 None => Argument::Single(None),
             });
@@ -695,6 +710,12 @@ impl<'p> TypedReader<'p> {
         }
         let mut args = plan.args.iter().map(|a| match a {
             Argument::Single(arg) => FoldInput::Single(arg.map(|s| slots[s].reborrow())),
+            Argument::Test(p) => FoldInput::Single(Some(Datum::Bool(p.eval(&slots)))),
+            Argument::When(p, s) => FoldInput::Single(Some(if p.eval(&slots) {
+                slots[*s].reborrow()
+            } else {
+                NULL
+            })),
             Argument::ByKey {
                 key,
                 amount,

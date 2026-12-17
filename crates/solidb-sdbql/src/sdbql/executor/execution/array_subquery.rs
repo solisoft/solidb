@@ -132,6 +132,9 @@ impl QueryExecutor<'_> {
         if !self.array_subqueries {
             return Ok(None);
         }
+        if query.sort_clause.is_some() {
+            return self.sorted_array(query, parent, None);
+        }
         let Some(plan) = plan(query) else {
             return Ok(None);
         };
@@ -252,4 +255,122 @@ fn thread_slot() -> usize {
         static SLOT: usize = NEXT.fetch_add(1, Ordering::Relaxed);
     }
     SLOT.with(|slot| *slot)
+}
+
+impl QueryExecutor<'_> {
+    /// Sort references to array entries, projecting only the requested
+    /// range. The original ordinal breaks ties even after partitioning.
+    pub(in crate::sdbql::executor) fn sorted_array(
+        &self,
+        query: &Query,
+        parent: &Context,
+        slice: Option<super::super::builtins::array::ArraySlice>,
+    ) -> DbResult<Option<Vec<Value>>> {
+        use super::super::{compare_values, get_field_ref};
+        use super::guards::{query_allows_fast_path, QueryAllow};
+        let [BodyClause::For(source)] = query.body_clauses.as_slice() else {
+            return Ok(None);
+        };
+        let (Some(sort), Some(ret)) = (&query.sort_clause, &query.return_clause) else {
+            return Ok(None);
+        };
+        if !self.array_subqueries
+            || ret.distinct
+            || !query_allows_fast_path(
+                query,
+                QueryAllow {
+                    sort: true,
+                    ..QueryAllow::BARE
+                },
+            )
+            || source.system_time.is_some()
+            || source.valid_time.is_some()
+            || source.options.is_some()
+        {
+            return Ok(None);
+        }
+        let direct = |e: &Expression| match e {
+            Expression::Variable(v) => v == &source.variable,
+            Expression::FieldAccess(base, _) => {
+                matches!(&**base,Expression::Variable(v) if *v==source.variable)
+            }
+            _ => false,
+        };
+        if !direct(&ret.expression) || !sort.fields.iter().all(|(e, _)| direct(e)) {
+            return Ok(None);
+        }
+        let value = match &source.source_expression {
+            Some(expr) => self.resolve_ref(expr, parent),
+            None => {
+                let name = source
+                    .source_variable
+                    .as_ref()
+                    .unwrap_or(&source.collection);
+                if !parent.contains_key(name)
+                    || name == &source.collection && self.names_a_collection(name)
+                {
+                    return Ok(None);
+                }
+                parent.get(name)
+            }
+        };
+        let Some(Value::Array(items)) = value else {
+            return Ok(None);
+        };
+        self.check_budget(items.len())?;
+        let read = |i: usize, expr: &Expression| match expr {
+            Expression::FieldAccess(_, key) => {
+                get_field_ref(&items[i], key).unwrap_or(&Value::Null)
+            }
+            _ => &items[i],
+        };
+        let range = slice.map_or(0..items.len(), |s| s.bounds(items.len()));
+        if slice.is_some() {
+            self.hold_subquery_rows(items.len())?;
+        }
+        if range.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        let mut order: Vec<_> = (0..items.len()).collect();
+        let cmp = |&i: &usize, &j: &usize| {
+            for (expr, asc) in &sort.fields {
+                let c = compare_values(read(i, expr), read(j, expr));
+                if !c.is_eq() {
+                    return if *asc { c } else { c.reverse() };
+                }
+            }
+            i.cmp(&j)
+        };
+        // At the float precision boundary mixed numbers can form
+        // ambiguous ties. Keep the original stable sort in that case.
+        let partition = range.len() < items.len() / 2
+            && items.iter().enumerate().all(|(i, _)| {
+                sort.fields.iter().all(|(e, _)| match read(i, e) {
+                    Value::Number(n) => n
+                        .as_f64()
+                        .is_some_and(|x| x.abs() < 9_007_199_254_740_992.0),
+                    Value::Array(_) | Value::Object(_) => false,
+                    _ => true,
+                })
+            });
+        if partition {
+            if range.start > 0 {
+                order.select_nth_unstable_by(range.start, cmp);
+            }
+            let rest = &mut order[range.start..];
+            if range.len() < rest.len() {
+                rest.select_nth_unstable_by(range.len(), cmp);
+            }
+            order[range.clone()].sort_unstable_by(cmp);
+        } else {
+            order.sort_by(cmp);
+        }
+        self.check_budget(0)?;
+        Ok(Some(
+            order[range]
+                .iter()
+                .map(|&i| read(i, &ret.expression).clone())
+                .collect(),
+        ))
+    }
 }

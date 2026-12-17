@@ -395,6 +395,23 @@ impl QueryExecutor<'_> {
         {
             return None;
         }
+        // Only a top-level consumption: keep memoization for correlated
+        // loops, and never reorder evaluation of computed slice bounds.
+        if ctx.is_empty() && matches!(name, "SLICE" | "TAKE" | "DROP" | "SKIP") {
+            if let Expression::Subquery(q) = source {
+                let start = self.resolve_ref(&args[0], ctx)?;
+                let length = if args.len() == 2 {
+                    Some(self.resolve_ref(&args[1], ctx)?)
+                } else {
+                    None
+                };
+                let slice = ArraySlice::new(name, start, length);
+                if let Some(result) = self.sorted_array(q, ctx, Some(slice)).transpose() {
+                    self.caches.count_subquery_run();
+                    return Some(result.map(Value::Array));
+                }
+            }
+        }
         let (input, resolved) = Pipeline::from_source(self, source, ctx)?;
         // Computed arguments may fail. Evaluate them once, in source order,
         // even on empty input. Only infallible upstream steps were deferred.

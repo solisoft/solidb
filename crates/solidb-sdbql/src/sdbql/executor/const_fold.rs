@@ -243,6 +243,7 @@ fn plan_depends_on_binds(exec: &QueryExecutor<'_>, query: &Query) -> bool {
     }
     queries_any(query, &has_bound_sort)
         || query_any_expression(query, &mut |e| match e {
+            Expression::Ternary { condition, .. } => is_row_free(condition),
             Expression::BinaryOp {
                 left,
                 op: BinaryOperator::And | BinaryOperator::Or,
@@ -691,6 +692,29 @@ impl Folder<'_, '_> {
                 false_expr,
             } => {
                 let c = self.expr(condition);
+                // Resolve the selector once, even when the chosen field is
+                // row-dependent. Keep eager window extraction and mutation
+                // classification intact, including in the unchosen branch.
+                if c {
+                    if let Some(v) = exec.resolve_ref(condition, &self.empty) {
+                        let (selected, unused) = if to_bool(v) {
+                            (true_expr.as_mut(), false_expr.as_ref())
+                        } else {
+                            (false_expr.as_mut(), true_expr.as_ref())
+                        };
+                        if !expression_mutates(unused)
+                            && !super::contains_window_functions(unused)
+                            && !expression_any(unused, &mut |e| {
+                                matches!(e, Expression::Subquery(_))
+                            })
+                        {
+                            let constant = self.expr(selected);
+                            *e = std::mem::replace(selected, Expression::Literal(Value::Null));
+                            self.folded += 1;
+                            return constant;
+                        }
+                    }
+                }
                 let t = self.expr(true_expr);
                 let f = self.expr(false_expr);
                 c && t && f
@@ -941,8 +965,8 @@ mod tests {
             ("FOR d IN c RETURN d.x |> CONCAT(UPPER(\"a\"))", 1),
             ("FOR d IN c RETURN \"a\" |> CONCAT(d.x)", 0),
             ("FOR d IN c RETURN d.x ? 1 + 1 : 2", 1),
-            ("FOR d IN c RETURN 1 == 1 ? d.x : 2", 1),
-            ("FOR d IN c RETURN 1 == 1 ? 2 : d.x", 1),
+            ("FOR d IN c RETURN 1 == 1 ? d.x : 2", 2),
+            ("FOR d IN c RETURN 1 == 1 ? 2 : d.x", 2),
             ("FOR d IN c RETURN CASE WHEN d.x THEN 1 + 1 ELSE 2 END", 1),
             ("FOR d IN c RETURN CASE WHEN 1 == 1 THEN d.x ELSE 2 END", 1),
             ("FOR d IN c RETURN CASE WHEN 1 == 1 THEN 2 ELSE d.x END", 1),

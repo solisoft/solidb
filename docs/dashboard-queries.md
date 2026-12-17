@@ -37,7 +37,7 @@ LET sales = (FOR i IN items FILTER i.sku >= @first
 RETURN [revenue, sales]
 ```
 
-Adjacent pre-loop LET subqueries with the same collection, loop variable and simple filters can share a streaming fold. Each must return its single global aggregate directly. Supported aggregates are SUM, COUNT, COUNT_IF, MIN, MAX and AVG. The rewrite excludes outer variable references, function calls in input expressions, row policies, transactions, sharded and columnar sources, and filtered collections with secondary indexes. Different filters run independently. Shared aggregates see the same input rows. The optimization does not establish a transaction across independent reads. Use [query counters](query-counters.md) to verify actual document visits.
+Adjacent pre-loop LET subqueries with the same collection, loop variable and simple filters can share a streaming fold. Each must return its single global aggregate directly. Supported aggregates are SUM, COUNT, COUNT_IF, MIN, MAX and AVG. The rewrite excludes outer variable references, function calls in input expressions, row policies, transactions, sharded and columnar sources, and filtered collections with secondary indexes. The extension below also handles different final filters. Shared aggregates see the same input rows. The optimization does not establish a transaction across independent reads. Use [query counters](query-counters.md) to verify actual document visits.
 
 ## Read dependencies and fields
 
@@ -75,3 +75,43 @@ For a regression check, two local servers used the 400,000-row fixture from `ben
 | SUM grouped by bucket | 11.08 / 12.47 | 11.34 / 12.73 |
 
 This sample cannot establish a production latency bound. The grouped median rose by 0.26 ms. No write path changed. Replicated workloads and application end-to-end times were not measured.
+
+## Further optimizations after 3.9.1
+
+Two adjacent global aggregates can also share the scan when they have
+identical leading filters and differ only in one final FILTER clause.
+This extension covers COUNT(), COUNT(field), AVG(field) and SUM(field).
+It uses conditional aggregation and keeps the original filters separate
+when they have no shared prefix. It does not split a single AND expression.
+
+```sdbql
+LET a = (FOR i IN items FILTER i.bucket >= 4 FILTER i.bucket == 7
+         COLLECT AGGREGATE n = SUM(i.amount) RETURN n)
+LET b = (FOR i IN items FILTER i.bucket >= 4 FILTER i.bucket == 8
+         COLLECT AGGREGATE n = COUNT() RETURN n)
+RETURN [a, b]
+```
+
+A ternary with a constant or bound selector can reduce to a field read
+before the scan. A sorted array subquery over a bound array or LET can
+sort positions and defer copying the selected fields. For a direct
+SLICE, TAKE, DROP or SKIP with simple bounds and no outer bindings, it
+can partition the positions and sort just the requested range. This
+requires a single loop, simple sort fields and a direct return. Stable
+ties use the input order. The position vector still grows with input size.
+
+Run `cargo test --locked --profile ci -p solidb-sdbql --test reuse -- --ignored --nocapture`.
+Direct executor on 42,260 synthetic rows, three scan threads configured,
+one warm-up, 21 runs with no result cache. Times are median / p95 in ms
+on a Ryzen 7 255. Separate runs can vary with machine load.
+
+| Query | Before | After |
+| --- | ---: | ---: |
+| Slice 20 rows of a two-key sort | 50.93 / 57.45 | 34.70 / 39.84 |
+| Two aggregates with different final filters | 3.94 / 4.21 | 2.38 / 2.65 |
+| SUM with a bound field choice | 15.02 / 15.11 | 2.04 / 2.62 |
+| DOCUMENT with 4,000 keys, unchanged control | 4.55 / 5.05 | 6.18 / 6.51 |
+
+The DOCUMENT control varied substantially. An experimental multi-get
+also failed to show an improvement and was discarded. These timings do
+not establish a production latency bound.

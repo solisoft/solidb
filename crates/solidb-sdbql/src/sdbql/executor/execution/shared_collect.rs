@@ -81,13 +81,27 @@ impl QueryExecutor<'_> {
             return Ok(0);
         };
         let end = q.body_clauses.len() - 1;
-        let prefix = &q.body_clauses[..end];
-        let count = lets
-            .iter()
-            .take_while(|l| {
-                candidate(l).is_some_and(|q| q.body_clauses.split_last().unwrap().1 == prefix)
-            })
-            .count();
+        let mut prefix = &q.body_clauses[..end];
+        // Keep at least one common FILTER when the final predicates
+        // differ. A single residual predicate can be evaluated inside
+        // each aggregate without materializing another set of rows.
+        let mut count = 1;
+        for l in &lets[1..] {
+            let Some(other) = candidate(l) else { break };
+            let Some((_, input)) = other.body_clauses.split_last() else {
+                break;
+            };
+            if input.len() != end {
+                break;
+            }
+            if input != prefix {
+                if end < 3 || input[..end - 1] != prefix[..end - 1] {
+                    break;
+                }
+                prefix = &prefix[..end - 1];
+            }
+            count += 1;
+        }
         if count < 2 {
             return Ok(0);
         }
@@ -104,7 +118,11 @@ impl QueryExecutor<'_> {
             return Ok(0);
         }
         let mut clauses = q.body_clauses.clone();
-        let BodyClause::Collect(merged) = &mut clauses[end] else {
+        let residual = prefix.len() != end;
+        if residual {
+            clauses.remove(end - 1);
+        }
+        let BodyClause::Collect(merged) = &mut clauses[prefix.len()] else {
             unreachable!()
         };
         merged.aggregates.clear();
@@ -116,6 +134,33 @@ impl QueryExecutor<'_> {
                 unreachable!()
             };
             let mut a = c.aggregates[0].clone();
+            if residual {
+                let BodyClause::Filter(f) = &query.body_clauses[end - 1] else {
+                    unreachable!()
+                };
+                // Missing parameters must fail in the same order as in
+                // separate queries, even if a filter would drop every row.
+                if query_any_expression(
+                    query,
+                    &mut |e| matches!(e,Expression::BindVariable(k) if !self.bind_vars.contains_key(k)),
+                ) {
+                    return Ok(0);
+                }
+                a.argument = Some(match (a.function.as_str(), a.argument.take()) {
+                    ("COUNT", None) => {
+                        a.function = "COUNT_IF".into();
+                        f.expression.clone()
+                    }
+                    ("SUM" | "COUNT" | "AVG", Some(arg @ Expression::FieldAccess(..))) => {
+                        Expression::Ternary {
+                            condition: Box::new(f.expression.clone()),
+                            true_expr: Box::new(arg),
+                            false_expr: Box::new(Expression::Literal(Value::Null)),
+                        }
+                    }
+                    _ => return Ok(0),
+                });
+            }
             a.variable = format!("\0aggregate{i}");
             merged.aggregates.push(a);
         }
@@ -123,7 +168,7 @@ impl QueryExecutor<'_> {
             return Ok(0);
         };
         self.hold_subquery_rows(run.rows.len() * count)?;
-        let BodyClause::Collect(merged) = &clauses[end] else {
+        let BodyClause::Collect(merged) = &clauses[prefix.len()] else {
             unreachable!()
         };
         for (l, a) in lets.iter().zip(&merged.aggregates) {
