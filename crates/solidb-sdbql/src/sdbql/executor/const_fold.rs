@@ -376,6 +376,12 @@ impl Folder<'_, '_> {
             self.resolve_sort_directions(s);
         }
         if let Some(l) = &mut q.limit_clause {
+            for (_, e) in &mut l.facets {
+                self.expr(e);
+            }
+            if let Some(e) = &mut l.page_filter {
+                self.expr(e);
+            }
             self.expr(&mut l.offset);
             if let Some(c) = &mut l.count {
                 self.expr(c);

@@ -284,10 +284,11 @@ impl Query {
             .sort_clause
             .iter()
             .flat_map(|s| s.fields.iter().map(|(e, _)| e));
-        let limit_exprs = self
-            .limit_clause
-            .iter()
-            .flat_map(|l| std::iter::once(&l.offset).chain(l.count.iter()));
+        let limit_exprs = self.limit_clause.iter().flat_map(|l| {
+            std::iter::once(&l.offset)
+                .chain(l.count.iter())
+                .chain(l.facet_inputs())
+        });
         let return_expr = self.return_clause.iter().map(|r| &r.expression);
         let join_exprs = self.join_clauses.iter().flat_map(join_expressions);
         let body_exprs = self.body_clauses.iter().flat_map(body_clause_expressions);
@@ -1181,6 +1182,18 @@ pub struct LimitClause {
     /// PAGINATE uses a one-based page number and returns a single envelope.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paginate: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facets: Vec<(String, Expression)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_filter: Option<Box<Expression>>,
+}
+impl LimitClause {
+    pub fn facet_inputs(&self) -> impl Iterator<Item = &Expression> {
+        self.facets
+            .iter()
+            .map(|(_, e)| e)
+            .chain(self.page_filter.as_deref())
+    }
 }
 
 /// RETURN [DISTINCT] expression
@@ -1684,6 +1697,8 @@ mod tests {
     fn test_limit_clause() {
         let clause = LimitClause {
             paginate: false,
+            facets: Vec::new(),
+            page_filter: None,
             offset: Expression::Literal(json!(0)),
             count: Some(Expression::Literal(json!(10))),
         };
@@ -1694,6 +1709,8 @@ mod tests {
         // A standalone OFFSET has no count at all
         let unbounded = LimitClause {
             paginate: false,
+            facets: Vec::new(),
+            page_filter: None,
             offset: Expression::Literal(json!(5)),
             count: None,
         };

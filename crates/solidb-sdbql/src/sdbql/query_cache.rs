@@ -251,6 +251,9 @@ impl CollectionWalk {
             }
         }
         if let Some(limit) = &q.limit_clause {
+            for e in limit.facet_inputs() {
+                self.expr(e);
+            }
             self.expr(&limit.offset);
             if let Some(c) = &limit.count {
                 self.expr(c);

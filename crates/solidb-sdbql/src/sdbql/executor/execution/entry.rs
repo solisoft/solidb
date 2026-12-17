@@ -983,10 +983,11 @@ impl<'a> QueryExecutor<'a> {
             }
             _ => None,
         };
+        let mut facets = super::pagination::Facets::new(query);
         let mut page_total = None;
         let page_rows =
             if let Some((start, size)) = page.filter(|_| !has_windows && query.qualify.is_none()) {
-                self.stream_page(query, &initial_bindings, start, size)?
+                self.stream_page(query, &initial_bindings, start, size, &mut facets)?
             } else {
                 None
             };
@@ -1035,6 +1036,16 @@ impl<'a> QueryExecutor<'a> {
                 self.apply_qualify(rows, qualify, query.return_clause.as_ref(), &late)?;
         }
 
+        if let Some(f) = facets.as_mut().filter(|_| page_total.is_none()) {
+            let mut kept = 0;
+            for i in 0..rows.len() {
+                if f.accept(self, &rows[i])? {
+                    rows.swap(kept, i);
+                    kept += 1;
+                }
+            }
+            rows.truncate(kept);
+        }
         let total = page_total.unwrap_or(rows.len());
         // Apply SORT
         if let Some(sort) = &query.sort_clause {
@@ -1150,7 +1161,11 @@ impl<'a> QueryExecutor<'a> {
         };
 
         let results = if let Some((start, size)) = page {
-            page_result(results, start, size, total)
+            let mut envelope = page_result(results, start, size, total);
+            if let Some(f) = facets {
+                envelope[0]["facets"] = f.finish();
+            }
+            envelope
         } else {
             results
         };
@@ -1441,6 +1456,9 @@ impl QueryExecutor<'_> {
         };
         let ret = query.return_clause.as_ref()?;
         let limit = query.limit_clause.as_ref()?;
+        if !limit.facets.is_empty() {
+            return None;
+        }
         if !matches!(base.as_ref(),Expression::Variable(v) if v==&source.variable)
             || field.contains('.')
             || ret.distinct

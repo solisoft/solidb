@@ -76,6 +76,9 @@ pub fn scan_projection(query: &Query) -> Option<(&ForClause, Vec<String>)> {
         }
     }
     if let Some(limit) = &query.limit_clause {
+        for e in limit.facet_inputs() {
+            collect(e, var, &mut fields)?;
+        }
         collect(&limit.offset, var, &mut fields)?;
         if let Some(count) = &limit.count {
             collect(count, var, &mut fields)?;
@@ -190,6 +193,9 @@ fn traversal_fields(
         }
     }
     if let Some(limit) = &query.limit_clause {
+        for e in limit.facet_inputs() {
+            collect(e, var, &mut fields)?;
+        }
         collect(&limit.offset, var, &mut fields)?;
         if let Some(count) = &limit.count {
             collect(count, var, &mut fields)?;
@@ -669,6 +675,7 @@ pub(super) fn scan_paths(query: &Query) -> Option<(&ForClause, RowProjection)> {
         reads.extend(sort.fields.iter().map(|(e, _)| e));
     }
     if let Some(limit) = &query.limit_clause {
+        reads.extend(limit.facet_inputs());
         reads.push(&limit.offset);
         reads.extend(limit.count.as_ref());
     }

@@ -1782,12 +1782,16 @@ impl Parser {
 
             Ok(LimitClause {
                 paginate: false,
+                facets: Vec::new(),
+                page_filter: None,
                 offset: first,
                 count: Some(count),
             })
         } else {
             Ok(LimitClause {
                 paginate: false,
+                facets: Vec::new(),
+                page_filter: None,
                 offset: Expression::Literal(Value::Number(serde_json::Number::from(0))),
                 count: Some(first),
             })

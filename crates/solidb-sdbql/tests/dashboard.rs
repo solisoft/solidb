@@ -481,3 +481,31 @@ fn aggregate_by() {
         .is_err());
     }
 }
+
+#[test]
+fn page_facets() {
+    let (_d, e) = setup();
+    let out=measured(&e,"FOR i IN items FILTER i.sku >= 4 SORT i.sku DESC PAGINATE 1,2 FACETS {tags:i.tag,amounts:i.amount} FILTER i.tag == 'a' RETURN i.sku",Some(1024));
+    assert_eq!(
+        out,
+        [
+            json!({"page":1,"pages":255,"total":510,"items":[1022,1020],"has_more":true,"facets":{"tags":{"a":510,"b":510},"amounts":{"1":1020}}})
+        ]
+    );
+    let exec = QueryExecutor::with_database_and_bind_vars(
+        &e,
+        "shop".into(),
+        [("t".into(), json!("b"))].into(),
+    );
+    let run = |s| exec.execute(&parse(s).unwrap());
+    let v = run("FOR i IN items PAGINATE 5,1 FACETS {tags:i.tag} FILTER i.tag == @t RETURN i.tag")
+        .unwrap();
+    assert_eq!(v[0]["total"], 512);
+    assert_eq!(v[0]["facets"]["tags"]["a"], 512);
+    let v = run("FOR i IN [['x','x'],['y'],null] PAGINATE 9,1 FACETS {tags:i} RETURN i").unwrap();
+    assert_eq!(v[0]["items"], json!([]));
+    assert_eq!(v[0]["facets"], json!({"tags":{"x":1,"y":1}}));
+    let v = run("FOR i IN [] PAGINATE 1,1 FACETS {tags:i} RETURN i").unwrap();
+    assert_eq!(v[0]["facets"], json!({"tags":{}}));
+    assert!(parse("FOR v IN [1] PAGINATE 1,1 FACETS {a:v,a:v} RETURN v").is_err());
+}

@@ -365,6 +365,8 @@ impl Parser {
         if let Some(offset) = offset_expr {
             limit_clause = Some(LimitClause {
                 paginate: false,
+                facets: Vec::new(),
+                page_filter: None,
                 offset,
                 count: limit_clause.and_then(|limit| limit.count),
             });
@@ -388,8 +390,51 @@ impl Parser {
                     "PAGINATE takes literal or bound page and size".into(),
                 ));
             }
+            let mut facets = Vec::new();
+            let mut page_filter = None;
+            if self.ident_eq("FACETS") {
+                self.advance();
+                // Keep this clause row-local. A LET before PAGINATE can supply
+                // computed values without introducing another query scope.
+                fn simple(e: &Expression) -> bool {
+                    match e {
+                        Expression::FieldAccess(base, _)
+                        | Expression::UnaryOp { operand: base, .. } => simple(base),
+                        Expression::BinaryOp { left, right, .. } => simple(left) && simple(right),
+                        Expression::Array(a) => a.iter().all(simple),
+                        Expression::Variable(_)
+                        | Expression::Literal(_)
+                        | Expression::BindVariable(_) => true,
+                        _ => false,
+                    }
+                }
+                let invalid = || {
+                    DbError::ParseError("FACETS needs a nonempty object of unique named row expressions and an optional row FILTER".into())
+                };
+                let Expression::Object(fields) = self.parse_expression()? else {
+                    return Err(invalid());
+                };
+                let mut seen = std::collections::HashSet::new();
+                if fields.is_empty()
+                    || fields
+                        .iter()
+                        .any(|(name, e)| !seen.insert(name) || !simple(e))
+                {
+                    return Err(invalid());
+                }
+                facets = fields;
+                if matches!(self.current_token(), Token::Filter) {
+                    let expr = self.parse_filter_clause()?.expression;
+                    if !simple(&expr) {
+                        return Err(invalid());
+                    }
+                    page_filter = Some(Box::new(expr));
+                }
+            }
             limit_clause = Some(LimitClause {
                 paginate: true,
+                facets,
+                page_filter,
                 offset,
                 count: Some(count),
             });

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- PAGINATE FACETS counts values before pagination and an optional final filter.
 - AGGREGATE_BY computes several metrics per key and supports independent groupings over the same input.
 - DOCUMENT_FIELDS reads multiple nested fields while preserving key order and missing positions.
 - [SDBQL dashboard queries](docs/dashboard-queries.md) can share a scan across different final filters, specialize conditional projections and select a slice of a sorted array without copying every row.

@@ -886,7 +886,7 @@ impl<'a> QueryExecutor<'a> {
 
 /// `expr`'s value in `ctx`, borrowed when it is a plain read of a binding:
 /// the same value, and the same error, as evaluating it.
-fn eval_cow<'v>(
+pub(super) fn eval_cow<'v>(
     ex: &'v QueryExecutor<'_>,
     expr: &'v Expression,
     ctx: &'v Context,

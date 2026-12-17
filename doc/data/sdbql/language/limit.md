@@ -427,3 +427,27 @@ scalar literal or bind value and the query sorts by the second field in
 ascending order. Numbers of magnitude 2^53 or more use the general plan.
 Other plans can require a full scan. Separate requests can observe
 different writes.
+
+## Counting facets before pagination
+
+Add FACETS after the page size to count values across all matching rows.
+A trailing FILTER selects the page population after those counts. Put
+access checks and any filters shared by the counts and items in the
+main query, before PAGINATE. A trailing filter cannot hide facet counts.
+
+```sdbql
+FOR v IN ["open", "closed", "open"]
+  PAGINATE 1, 1 FACETS {states: v} FILTER v == "open"
+  RETURN v
+```
+
+```result
+[{"facets":{"states":{"closed":1,"open":2}},"has_more":true,"items":["open"],"page":1,"pages":2,"total":2}]
+```
+
+Each named expression follows [[FACET]] rules. Arrays count each distinct
+value once per row. Nulls are skipped. Use field reads, variables, literals,
+arrays, unary or binary expressions. Bind more complex expressions with LET
+before PAGINATE. The engine visits the matches even for an empty page and
+cannot use the shortcut that fetches only the requested index entries.
+Distinct buckets across all facets count towards the intermediate row limit.
