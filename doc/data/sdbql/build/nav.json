@@ -1,5 +1,5 @@
 {
- "functions": 557,
+ "functions": 558,
  "categories": [
   {
    "slug": "string",
@@ -68,7 +68,7 @@
    "slug": "object",
    "title": "Objects and documents",
    "icon": "fa-cube",
-   "count": 30,
+   "count": 31,
    "href": "/docs/sdbql/functions/object"
   },
   {

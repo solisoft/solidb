@@ -572,6 +572,7 @@ pub const CONTEXT: &[&str] = &[
     "SAMPLE",
     "DOCUMENT",
     "DOCUMENT_FIELD",
+    "DOCUMENT_FIELDS",
     "LEVENSHTEIN",
     "LEVENSHTEIN_DISTANCE",
     "LEVENSHTEIN_MATCH",

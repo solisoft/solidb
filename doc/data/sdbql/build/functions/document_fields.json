@@ -1,0 +1,85 @@
+{
+ "name": "DOCUMENT_FIELDS",
+ "slug": "document_fields",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reads selected fields by document key or by an ordered array of keys.",
+ "summary_html": "Reads selected fields by document key or by an ordered array of keys.",
+ "signatures": [
+  {
+   "text": "DOCUMENT_FIELDS(collection, key, paths)",
+   "html": "<span class=\"sg-fn\">DOCUMENT_FIELDS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"collection\">collection</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"paths\">paths</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "collection",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "A document collection."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A key or an array of string keys."
+  },
+  {
+   "name": "paths",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "A nonempty array of field paths."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "One value or an array aligned with the supplied keys."
+ },
+ "description_html": "<p>Use a dotted path such as <code>address.city</code> for nested object fields. Missing fields are omitted. A missing document or a document hidden by a row policy contributes <code>null</code>. Array inputs preserve order, duplicate keys and missing positions.</p>",
+ "notes_html": "<ul><li>Transactions and row policies use full document reads.</li><li>A dot separates path components. Empty components are invalid. Paths have at most 64 components. Selecting a parent includes all its children.</li></ul>",
+ "examples": [
+  {
+   "title": "Keep the position of a missing customer",
+   "text_html": "",
+   "query": "RETURN DOCUMENT_FIELDS(\"customers\", [\"ada\", \"nobody\", \"ada\"], [\"name\"])",
+   "bind": [],
+   "result": "[{\"name\":\"Ada Morel\"}, null, {\"name\":\"Ada Morel\"}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": [
+    "customers"
+   ]
+  }
+ ],
+ "see_also": [
+  {
+   "name": "DOCUMENT",
+   "href": "/docs/sdbql/functions/document",
+   "summary": "Fetches a document by its id, or by its collection and key, without scanning the collection.",
+   "summary_html": "Fetches a document by its id, or by its collection and key, without scanning the collection."
+  },
+  {
+   "name": "KEEP",
+   "href": "/docs/sdbql/functions/keep",
+   "summary": "Returns a copy of an object with only the keys you name.",
+   "summary_html": "Returns a copy of an object with only the keys you name."
+  }
+ ],
+ "prev": {
+  "name": "DOCUMENT_FIELD",
+  "href": "/docs/sdbql/functions/document_field"
+ },
+ "next": {
+  "name": "ENTRIES",
+  "href": "/docs/sdbql/functions/entries"
+ }
+}

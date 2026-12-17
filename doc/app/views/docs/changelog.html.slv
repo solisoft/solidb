@@ -23,6 +23,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p>DOCUMENT_FIELDS reads multiple nested fields while preserving key order and missing positions.</p>
     <p><a href="/docs/sdbql/functions/collection_changes">COLLECTION_CHANGES</a> reports net changes since a local revision. Enable bounded history with <code>--change-history N</code>. It is off by default.</p>
     <p>SDBQL can share a scan across different final filters, simplify conditional projections and select a slice of a sorted array without copying every row.</p>
     <p>SQL translation now rejects expressions that expand beyond the SDBQL nesting limit, including in dry runs.</p>

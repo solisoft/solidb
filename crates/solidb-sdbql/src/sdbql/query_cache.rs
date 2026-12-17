@@ -173,6 +173,7 @@ const UNCACHEABLE_FUNCTIONS: &[&str] = &[
 /// must be a literal for the query to be cacheable.
 const COLLECTION_ARG_FUNCTIONS: &[&str] = &[
     "DOCUMENT_FIELD",
+    "DOCUMENT_FIELDS",
     "FULLTEXT",
     "NEAR",
     "SAMPLE",

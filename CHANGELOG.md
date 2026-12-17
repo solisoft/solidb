@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- DOCUMENT_FIELDS reads multiple nested fields while preserving key order and missing positions.
 - [SDBQL dashboard queries](docs/dashboard-queries.md) can share a scan across different final filters, specialize conditional projections and select a slice of a sorted array without copying every row.
 
 - [COLLECTION_CHANGES](docs/collection-changes.md) reports net document key changes since a local revision. Enable bounded history with `--change-history N`. It is off by default.

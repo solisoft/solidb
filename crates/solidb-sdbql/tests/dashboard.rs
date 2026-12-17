@@ -163,6 +163,13 @@ fn permissions() {
             .unwrap(),
         [json!([null, 2])]
     );
+    assert_eq!(
+        exec.execute(
+            &parse("RETURN DOCUMENT_FIELDS('items',['d1','d2'],['meta.v','tag'])").unwrap()
+        )
+        .unwrap(),
+        [json!([null,{"meta":{"v":2},"tag":"a"}])]
+    );
     let page = exec
         .execute(&parse("FOR i IN items PAGINATE 1,3 RETURN i._key").unwrap())
         .unwrap();
@@ -272,6 +279,11 @@ fn staged_fields() {
         .with_transaction(TxWriter::new(manager.get(id).unwrap(), &manager));
     exec.execute(&parse("INSERT {_key:'staged',meta:{v:42}} INTO items").unwrap())
         .unwrap();
+    assert_eq!(
+        exec.execute(&parse("RETURN DOCUMENT_FIELDS('items','staged',['meta.v'])").unwrap())
+            .unwrap(),
+        [json!({"meta":{"v":42}})]
+    );
     let read = parse("RETURN DOCUMENT_FIELD('items',['staged','d2'],'meta.v')").unwrap();
     assert_eq!(exec.execute(&read).unwrap(), [json!([42, 2])]);
     assert!(exec
@@ -409,4 +421,25 @@ fn composite_ordered_pages() {
     let restricted = viewer.execute(&q).unwrap();
     assert_eq!(restricted[0]["items"], json!(["d3"]));
     assert_eq!(restricted[0]["total"], 1);
+}
+
+#[test]
+fn multi_projection() {
+    let (_d, e) = setup();
+    let exec = QueryExecutor::with_database_and_bind_vars(
+        &e,
+        "shop".into(),
+        [("keys".into(), json!(vec!["d1"; 513]))].into(),
+    );
+    let run = |q| exec.execute(&parse(q).unwrap());
+    assert_eq!(
+        run("RETURN DOCUMENT_FIELDS('items',['d1','absent','d1'],['sku','meta.v','missing'])")
+            .unwrap(),
+        [json!([{"sku":1,"meta":{"v":1}},null,{"sku":1,"meta":{"v":1}}])]
+    );
+    assert_eq!(
+        run("RETURN DOCUMENT_FIELDS('items',@keys,['meta','meta.v'])").unwrap()[0],
+        json!(vec![json!({"meta":{"v":1}}); 513])
+    );
+    assert!(run("RETURN DOCUMENT_FIELDS('items','d1',['meta..v'])").is_err());
 }

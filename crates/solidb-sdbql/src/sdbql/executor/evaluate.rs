@@ -99,6 +99,26 @@ pub(super) fn set_test<'e>(
     })
 }
 
+#[derive(Default)]
+struct Projection {
+    full: bool,
+    children: std::collections::BTreeMap<String, Projection>,
+}
+impl Projection {
+    fn select(&self, mut value: Value) -> Option<Value> {
+        if self.full {
+            return Some(value);
+        }
+        let obj = value.as_object_mut()?;
+        let selected: serde_json::Map<_, _> = self
+            .children
+            .iter()
+            .filter_map(|(name, node)| Some((name.clone(), node.select(obj.remove(name)?)?)))
+            .collect();
+        Some(Value::Object(selected))
+    }
+}
+
 impl<'a> QueryExecutor<'a> {
     fn document_field(&self, args: &[Value], ctx: &Context) -> DbResult<Value> {
         let [Value::String(name), keys, Value::String(path)] = args else {
@@ -111,13 +131,6 @@ impl<'a> QueryExecutor<'a> {
                 "Expected a nonempty field path".into(),
             ));
         }
-        let coll = if name.contains(':') {
-            self.qualified_collection(name)?
-        } else {
-            self.get_collection(name)?
-        };
-        // Policies need the whole row. Staged rows are absent from stored projections.
-        let project = self.tx_writer.is_none() && self.row_policy_gate_for(&coll, name).is_none();
         let fields = [path.split('.').next().unwrap().to_string()];
         let extract = |doc: Option<Value>| {
             let mut v = doc.unwrap_or(Value::Null);
@@ -126,9 +139,57 @@ impl<'a> QueryExecutor<'a> {
             }
             v
         };
+        self.read_projection(name, keys, &fields, ctx, extract)
+    }
+
+    fn document_fields(&self, args: &[Value], ctx: &Context) -> DbResult<Value> {
+        let invalid = || {
+            DbError::ExecutionError(
+                "DOCUMENT_FIELDS expects a collection, keys and a nonempty array of dotted paths"
+                    .into(),
+            )
+        };
+        let [Value::String(name), keys, Value::Array(paths)] = args else {
+            return Err(invalid());
+        };
+        if paths.is_empty() {
+            return Err(invalid());
+        }
+        let mut tree = Projection::default();
+        for path in paths {
+            let mut node = &mut tree;
+            for (depth, part) in path.as_str().ok_or_else(invalid)?.split('.').enumerate() {
+                if part.is_empty() || depth >= 64 {
+                    return Err(invalid());
+                }
+                node = node.children.entry(part.into()).or_default();
+            }
+            node.full = true;
+        }
+        let fields: Vec<_> = tree.children.keys().cloned().collect();
+        self.read_projection(name, keys, &fields, ctx, |doc| {
+            doc.and_then(|v| tree.select(v)).unwrap_or_default()
+        })
+    }
+
+    fn read_projection(
+        &self,
+        name: &str,
+        keys: &Value,
+        fields: &[String],
+        ctx: &Context,
+        extract: impl Fn(Option<Value>) -> Value,
+    ) -> DbResult<Value> {
+        let coll = if name.contains(':') {
+            self.qualified_collection(name)?
+        } else {
+            self.get_collection(name)?
+        };
+        // Policies need the whole row. Staged rows are absent from stored projections.
+        let project = self.tx_writer.is_none() && self.row_policy_gate_for(&coll, name).is_none();
         let one = |key: &str| {
             extract(if project {
-                coll.get_value_projected(key, &fields).ok()
+                coll.get_value_projected(key, fields).ok()
             } else {
                 self.get_visible(&coll, name, key, ctx)
             })
@@ -153,9 +214,9 @@ impl<'a> QueryExecutor<'a> {
                         .collect::<DbResult<Vec<_>>>()?;
                     if project {
                         out.extend(
-                            coll.get_values_projected(&batch, &fields)?
+                            coll.get_values_projected(&batch, fields)?
                                 .into_iter()
-                                .map(extract),
+                                .map(&extract),
                         );
                     } else {
                         out.extend(batch.into_iter().map(one));
@@ -905,6 +966,7 @@ impl<'a> QueryExecutor<'a> {
 
             // DOCUMENT(id) or DOCUMENT(collection, key) or DOCUMENT(collection, [keys])
             // Direct document lookup by _id or collection/key
+            "DOCUMENT_FIELDS" => self.document_fields(&evaluated_args, ctx),
             "DOCUMENT_FIELD" => self.document_field(&evaluated_args, ctx),
             "DOCUMENT" => {
                 match evaluated_args.len() {

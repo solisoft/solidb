@@ -1,6 +1,6 @@
 {
- "functions": 557,
- "names": 633,
+ "functions": 558,
+ "names": 634,
  "categories": [
   {
    "slug": "string",
@@ -3868,7 +3868,7 @@
    "summary_html": "Read, merge, reshape and compare objects; fetch documents and take their identifiers apart.",
    "icon": "fa-cube",
    "href": "/docs/sdbql/functions/object",
-   "count": 30,
+   "count": 31,
    "functions": [
     {
      "name": "DEEP_MERGE",
@@ -3911,6 +3911,17 @@
      "signature": "DOCUMENT_FIELD(collection, key, path)",
      "summary": "Reads a field by document key or by an ordered array of keys.",
      "summary_html": "Reads a field by document key or by an ordered array of keys.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "DOCUMENT_FIELDS",
+     "href": "/docs/sdbql/functions/document_fields",
+     "signature": "DOCUMENT_FIELDS(collection, key, paths)",
+     "summary": "Reads selected fields by document key or by an ordered array of keys.",
+     "summary_html": "Reads selected fields by document key or by an ordered array of keys.",
      "aliases": [],
      "forms": [
       "function"
@@ -6760,6 +6771,7 @@
   "distinct_by": "distinct_by",
   "document": "document",
   "document_field": "document_field",
+  "document_fields": "document_fields",
   "doc_as_of": "doc_as_of",
   "doc_history": "doc_history",
   "double_metaphone": "double_metaphone",
