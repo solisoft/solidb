@@ -114,6 +114,7 @@ pub(super) struct CollectFold<'c> {
     /// they hold nothing borrowed).
     key_buf: Vec<Datum<'static>>,
     arg_buf: Vec<Option<Datum<'static>>>,
+    each: Vec<usize>,
 }
 
 /// How many numbers kept for a median or a percentile count as one row
@@ -163,6 +164,12 @@ impl<'c> CollectFold<'c> {
             keep_validated: collect.into_var.is_none() || collect.keep_vars.is_empty(),
             key_buf: Vec::new(),
             arg_buf: Vec::new(),
+            each: collect
+                .aggregates
+                .iter()
+                .enumerate()
+                .filter_map(|(i, a)| (a.function == "AGGREGATE_EACH").then_some(i))
+                .collect(),
         }
     }
 
@@ -327,6 +334,7 @@ impl<'c> CollectFold<'c> {
         let mut args: Vec<Option<Datum<'_>>> = relifetime(std::mem::take(&mut self.arg_buf));
         for agg in &collect.aggregates {
             args.push(match &agg.argument {
+                Some(_) if agg.function == "AGGREGATE_EACH" => None,
                 Some(expr) => Some(Datum::of(eval_cow(ex, expr, ctx)?)),
                 None => None,
             });
@@ -348,6 +356,69 @@ impl<'c> CollectFold<'c> {
 
         let ordinal = self.next_ordinal();
         let gi = self.fold_datums(ex, &key, args.drain(..), ordinal)?;
+        // Each nested distribution consumes its own array independently.
+        // Never expand the parent pipeline or build a cross product.
+        for &i in &self.each {
+            let AggregateAccumulator::ByGroup(groups) = &mut self.groups[gi].aggregates[i] else {
+                unreachable!()
+            };
+            let bad = || DbError::ExecutionError("Invalid AGGREGATE_EACH arguments".into());
+            let Some(Expression::Array(parts)) = &collect.aggregates[i].argument else {
+                return Err(bad());
+            };
+            let [source, Expression::Lambda {
+                params: kp,
+                body: key,
+            }, Expression::Lambda {
+                params: vp,
+                body: values,
+            }] = parts.as_slice()
+            else {
+                return Err(bad());
+            };
+            let ([k], [v]) = (kp.as_slice(), vp.as_slice()) else {
+                return Err(bad());
+            };
+            let array = eval_cow(ex, source, ctx)?;
+            if array.is_null() {
+                continue;
+            }
+            let items = array.as_array().ok_or_else(|| {
+                DbError::ExecutionError("AGGREGATE_EACH expects an array or null".into())
+            })?;
+            let mut keys = ctx.clone();
+            let mut inputs = ctx.clone();
+            for (at, item) in items.iter().enumerate() {
+                if at.is_multiple_of(256) {
+                    ex.check_budget(self.retained)?
+                }
+                keys.insert(k.clone(), item.clone());
+                let (row, new) = groups.slot(Datum::of(eval_cow(ex, key, &keys)?));
+                if new {
+                    self.retained += 1;
+                    ex.check_budget(self.retained)?;
+                }
+                let env = if k == v {
+                    &keys
+                } else {
+                    inputs.insert(v.clone(), keys.remove(k).unwrap());
+                    &inputs
+                };
+                match values.as_ref() {
+                    Expression::Array(exprs) => {
+                        for (acc, e) in row.iter_mut().zip(exprs) {
+                            acc.push(Some(Datum::of(eval_cow(ex, e, env)?)), ordinal);
+                        }
+                    }
+                    Expression::Literal(Value::Array(constants)) => {
+                        for (acc, value) in row.iter_mut().zip(constants) {
+                            acc.push(Some(Datum::of(Cow::Borrowed(value))), ordinal);
+                        }
+                    }
+                    _ => return Err(bad()),
+                }
+            }
+        }
         self.key_buf = relifetime(key);
         self.arg_buf = relifetime(args);
         Ok(gi)

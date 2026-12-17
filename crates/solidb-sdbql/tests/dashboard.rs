@@ -572,3 +572,22 @@ fn aggregate_by_partition_order() {
     };
     assert_eq!(run(true), run(false));
 }
+
+#[test]
+fn aggregate_each() {
+    let (_d, e) = setup();
+    let exec = QueryExecutor::with_database(&e, "shop".into());
+    let run = |q: &str| exec.execute(&parse(q).unwrap());
+    let q="FOR o IN [{v:2,a:[{k:'x',n:1},{k:'x',n:2}]},{v:5,a:[{k:'y',n:3}]},{a:null},{a:[]}] COLLECT AGGREGATE g=AGGREGATE_EACH(o.a,t -> t.k,u -> {n:COUNT(), cost:SUM(u.n*o.v)}),p=COUNT() RETURN [g,p]";
+    let r = run(q).unwrap();
+    assert_eq!(r[0][0][0]["n"], 2);
+    assert_eq!(r[0][0][0]["cost"].as_f64(), Some(6.));
+    assert_eq!(r[0][0][1]["cost"].as_f64(), Some(15.));
+    assert_eq!(r[0][1], 4);
+    assert_eq!(run("FOR a IN [[],null,[1,1]] COLLECT AGGREGATE g=AGGREGATE_EACH(COALESCE_EMPTY(a,[0]),t -> t,t -> {n:COUNT()}) RETURN g").unwrap(),[json!([{"key":0,"n":2},{"key":1,"n":2}])]);
+    assert!(run(
+        "FOR a IN [1] COLLECT AGGREGATE g=AGGREGATE_EACH(a,t -> t,t -> {n:COUNT()}) RETURN g"
+    )
+    .is_err());
+    assert_eq!(measured(&e,"FOR i IN items COLLECT AGGREGATE g=AGGREGATE_EACH([i.amount,i.amount],t -> t,t -> {n:COUNT()}) RETURN g",Some(1024)),[json!([{"key":1,"n":2048}])]);
+}

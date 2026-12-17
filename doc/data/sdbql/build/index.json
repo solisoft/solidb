@@ -1,6 +1,6 @@
 {
- "functions": 559,
- "names": 635,
+ "functions": 560,
+ "names": 636,
  "categories": [
   {
    "slug": "string",
@@ -6069,7 +6069,7 @@
    "summary_html": "Functions that fold the rows of a group in COLLECT … AGGREGATE.",
    "icon": "fa-layer-group",
    "href": "/docs/sdbql/functions/aggregate",
-   "count": 33,
+   "count": 34,
    "functions": [
     {
      "name": "AGGREGATE_BY",
@@ -6077,6 +6077,17 @@
      "signature": "AGGREGATE_BY(key, metrics)",
      "summary": "Computes several running aggregates per distinct key.",
      "summary_html": "Computes several running aggregates per distinct key.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "AGGREGATE_EACH",
+     "href": "/docs/sdbql/functions/aggregate_each",
+     "signature": "AGGREGATE_EACH(items, key, metrics)",
+     "summary": "Groups nested array members without multiplying the parent rows.",
+     "summary_html": "Groups nested array members without multiplying the parent rows.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -6603,6 +6614,7 @@
   "abs": "abs",
   "acos": "acos",
   "aggregate_by": "aggregate_by",
+  "aggregate_each": "aggregate_each",
   "all": "all",
   "anomaly_score": "anomaly_score",
   "any": "any",

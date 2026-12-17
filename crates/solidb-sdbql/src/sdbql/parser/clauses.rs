@@ -912,15 +912,40 @@ impl Parser {
 
                 // Keep metric arguments in the expression tree so projection,
                 // bind substitution and dependency checks see every input.
-                if func == "AGGREGATE_BY" {
+                if matches!(func.as_str(), "AGGREGATE_BY" | "AGGREGATE_EACH") {
                     let invalid = || {
                         DbError::ParseError("AGGREGATE_BY expects a key and named COUNT, COUNT_IF, SUM, AVG, MIN or MAX metrics".into())
                     };
-                    let key = arg.ok_or_else(invalid)?;
+                    let first = arg.ok_or_else(invalid)?;
                     self.expect(Token::Comma)?;
-                    let Expression::Object(spec) =
-                        self.with_in_allowed(|p| p.parse_expression())?
-                    else {
+                    let second = self.with_in_allowed(|p| p.parse_expression())?;
+                    let (key, spec, each) = if func == "AGGREGATE_EACH" {
+                        let bad = || {
+                            DbError::ParseError(
+                                "AGGREGATE_EACH expects an array and two single-parameter lambdas"
+                                    .into(),
+                            )
+                        };
+                        self.expect(Token::Comma)?;
+                        let third = self.with_in_allowed(|p| p.parse_expression())?;
+                        let (
+                            Expression::Lambda {
+                                params: key_params,
+                                body: key,
+                            },
+                            Expression::Lambda { params, body: spec },
+                        ) = (second, third)
+                        else {
+                            return Err(bad());
+                        };
+                        if params.len() != 1 || key_params.len() != 1 {
+                            return Err(bad());
+                        }
+                        (*key, *spec, Some((first, key_params, params)))
+                    } else {
+                        (first, second, None)
+                    };
+                    let Expression::Object(spec) = spec else {
                         return Err(invalid());
                     };
                     self.expect(Token::RightParen)?;
@@ -954,10 +979,26 @@ impl Parser {
                                 .unwrap_or(Expression::Literal(serde_json::Value::Null)),
                         );
                     }
+                    let values = Expression::Array(inputs);
+                    let argument = if let Some((source, key_params, params)) = each {
+                        Expression::Array(vec![
+                            source,
+                            Expression::Lambda {
+                                params: key_params,
+                                body: Box::new(key),
+                            },
+                            Expression::Lambda {
+                                params,
+                                body: Box::new(values),
+                            },
+                        ])
+                    } else {
+                        Expression::Array(vec![key, values])
+                    };
                     aggregates.push(AggregateExpr {
                         variable: var,
                         function: func,
-                        argument: Some(Expression::Array(vec![key, Expression::Array(inputs)])),
+                        argument: Some(argument),
                         options,
                         order: Vec::new(),
                         limit: None,

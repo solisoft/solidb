@@ -73,7 +73,7 @@
  ],
  "prev": null,
  "next": {
-  "name": "ANY_VALUE",
-  "href": "/docs/sdbql/functions/any_value"
+  "name": "AGGREGATE_EACH",
+  "href": "/docs/sdbql/functions/aggregate_each"
  }
 }

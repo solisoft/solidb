@@ -98,8 +98,8 @@
   }
  ],
  "prev": {
-  "name": "AGGREGATE_BY",
-  "href": "/docs/sdbql/functions/aggregate_by"
+  "name": "AGGREGATE_EACH",
+  "href": "/docs/sdbql/functions/aggregate_each"
  },
  "next": {
   "name": "APPROX_COUNT_DISTINCT_IF",

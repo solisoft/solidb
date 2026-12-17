@@ -1,0 +1,83 @@
+{
+ "name": "AGGREGATE_EACH",
+ "slug": "aggregate_each",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Groups nested array members without multiplying the parent rows.",
+ "summary_html": "Groups nested array members without multiplying the parent rows.",
+ "signatures": [
+  {
+   "text": "AGGREGATE_EACH(items, key, metrics)",
+   "html": "<span class=\"sg-fn\">AGGREGATE_EACH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"items\">items</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"metrics\">metrics</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "items",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "An array in the parent row."
+  },
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A lambda producing a grouping key."
+  },
+  {
+   "name": "metrics",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A lambda producing named aggregate calls."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "One object per key, in encounter order."
+ },
+ "description_html": "<p>The two single-argument lambdas receive each element in order. Both can read the parent row. The second returns an object literal of named metrics following <a class=\"ref\" href=\"/docs/sdbql/functions/aggregate_by\"><code>AGGREGATE_BY</code></a> rules. An element contributes once per occurrence. Each group counts towards the intermediate row limit.</p>",
+ "notes_html": "<ul><li>Empty and null arrays contribute nothing. Other non-array inputs fail.</li><li>Use COALESCE_EMPTY(items, [fallback]) to contribute one item when the array is empty.</li><li>Multiple calls process their arrays independently. COUNT() alongside a call counts parents.</li></ul>",
+ "examples": [
+  {
+   "title": "Sum units across order lines",
+   "text_html": "",
+   "query": "FOR o IN [{lines:[{sku:\"x\",qty:2},{sku:\"x\",qty:3}]},{lines:[]}]\n  COLLECT AGGREGATE units = AGGREGATE_EACH(o.lines, t -> t.sku, t -> {qty:SUM(t.qty)}), orders=COUNT()\n  RETURN {units,orders}",
+   "bind": [],
+   "result": "[{\"units\":[{\"key\":\"x\",\"qty\":5}],\"orders\":2}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "AGGREGATE_BY",
+   "href": "/docs/sdbql/functions/aggregate_by",
+   "summary": "Computes several running aggregates per distinct key.",
+   "summary_html": "Computes several running aggregates per distinct key."
+  },
+  {
+   "name": "COALESCE_EMPTY",
+   "href": "/docs/sdbql/functions/coalesce_empty",
+   "summary": "Returns the first argument that holds something: not null, not blank text, not an empty array or object.",
+   "summary_html": "Returns the first argument that holds something: not null, not blank text, not an empty array or object."
+  }
+ ],
+ "prev": {
+  "name": "AGGREGATE_BY",
+  "href": "/docs/sdbql/functions/aggregate_by"
+ },
+ "next": {
+  "name": "ANY_VALUE",
+  "href": "/docs/sdbql/functions/any_value"
+ }
+}

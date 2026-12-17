@@ -1,0 +1,46 @@
+name = "AGGREGATE_EACH"
+category = "aggregate"
+signature = "AGGREGATE_EACH(items, key, metrics)"
+summary = "Groups nested array members without multiplying the parent rows."
+forms = ["aggregate"]
+see_also = ["AGGREGATE_BY", "COALESCE_EMPTY"]
+
+description = '''
+The two single-argument lambdas receive each element in order. Both can read the parent row. The second returns an object literal of named metrics following [[AGGREGATE_BY]] rules. An element contributes once per occurrence. Each group counts towards the intermediate row limit.
+'''
+
+notes = '''
+- Empty and null arrays contribute nothing. Other non-array inputs fail.
+- Use COALESCE_EMPTY(items, [fallback]) to contribute one item when the array is empty.
+- Multiple calls process their arrays independently. COUNT() alongside a call counts parents.
+'''
+
+[[params]]
+name = "items"
+type = "array"
+desc = "An array in the parent row."
+
+[[params]]
+name = "key"
+type = "any"
+desc = "A lambda producing a grouping key."
+
+[[params]]
+name = "metrics"
+type = "any"
+desc = "A lambda producing named aggregate calls."
+
+[returns]
+type = "array"
+desc = "One object per key, in encounter order."
+
+[[examples]]
+title = "Sum units across order lines"
+query = '''
+FOR o IN [{lines:[{sku:"x",qty:2},{sku:"x",qty:3}]},{lines:[]}]
+  COLLECT AGGREGATE units = AGGREGATE_EACH(o.lines, t -> t.sku, t -> {qty:SUM(t.qty)}), orders=COUNT()
+  RETURN {units,orders}
+'''
+result = '''
+[{"units":[{"key":"x","qty":5}],"orders":2}]
+'''

@@ -1011,7 +1011,7 @@ impl AggregateAccumulator {
         agg: &crate::sdbql::ast::AggregateExpr,
         ex: &super::QueryExecutor<'_>,
     ) -> DbResult<Self> {
-        if agg.function == "AGGREGATE_BY" {
+        if matches!(agg.function.as_str(), "AGGREGATE_BY" | "AGGREGATE_EACH") {
             let invalid = || DbError::ExecutionError("Invalid AGGREGATE_BY metric".into());
             let mut groups = GroupMetrics::default();
             for option in &agg.options {
