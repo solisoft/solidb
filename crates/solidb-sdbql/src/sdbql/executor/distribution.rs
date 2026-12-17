@@ -45,7 +45,45 @@ impl Period {
 #[derive(Clone)]
 pub(super) enum Distribution {
     Facet(HashMap<String, u64>),
-    Spread(Period, HashMap<NaiveDate, ExactSum>),
+    Spread(Spread, HashMap<(NaiveDate, usize), ExactSum>),
+}
+
+#[derive(Clone)]
+pub(super) struct Spread {
+    unit: Period,
+    from: Option<NaiveDate>,
+    to: Option<NaiveDate>,
+    swap: bool,
+    fields: Vec<String>,
+}
+
+impl Spread {
+    pub fn new(options: &[Value], fields: Vec<String>) -> DbResult<Self> {
+        let unit = Period::parse(options.first().unwrap_or(&Value::Null))?;
+        let from = options.get(1).map(date).transpose()?.flatten();
+        let to = options.get(2).map(date).transpose()?.flatten();
+        if from.zip(to).is_some_and(|(a, b)| a > b) {
+            return Err(DbError::ExecutionError(
+                "SPREAD_SUM window ends before it starts".into(),
+            ));
+        }
+        let swap = match options.get(3) {
+            None => false,
+            Some(v) if v.as_str() == Some("swap") => true,
+            _ => {
+                return Err(DbError::ExecutionError(
+                    "SPREAD_SUM expects 'swap' for reversed dates".into(),
+                ))
+            }
+        };
+        Ok(Self {
+            unit,
+            from,
+            to,
+            swap,
+            fields,
+        })
+    }
 }
 
 fn date(v: &Value) -> DbResult<Option<NaiveDate>> {
@@ -116,38 +154,56 @@ impl Distribution {
                 }
                 Ok(counts.len() - before)
             }
-            Self::Spread(unit, sums) => {
+            Self::Spread(spec, sums) => {
                 let Value::Array(args) = value.into_value() else {
                     return Ok(0);
                 };
                 let [a, b, amount] = args.as_slice() else {
                     return Ok(0);
                 };
-                let Some(amount) = amount.as_f64() else {
+                let scalar = amount.as_f64();
+                if scalar.is_none() && !spec.fields.iter().any(|name| amount[name].is_number()) {
                     return Ok(0);
-                };
+                }
                 let (a, b) = (date(a)?, date(b)?);
                 let Some(mut day) = a.or(b) else { return Ok(0) };
-                let last = b.unwrap_or(day);
+                let mut last = b.unwrap_or(day);
                 if day > last {
-                    return Err(DbError::ExecutionError(
-                        "SPREAD_SUM end precedes start".into(),
-                    ));
-                }
-                let end = last + Duration::days(1);
-                let days = (end - day).num_days() as f64;
-                let before = sums.len();
-                while day < end {
-                    let (key, next) = unit.bounds(day);
-                    let stop = next.min(end);
-                    if sums.len() >= limit && !sums.contains_key(&key) {
+                    if !spec.swap {
                         return Err(DbError::ExecutionError(
-                            "SPREAD_SUM exceeded the intermediate row limit".into(),
+                            "SPREAD_SUM end precedes start".into(),
                         ));
                     }
-                    sums.entry(key)
-                        .or_default()
-                        .add(amount * ((stop - day).num_days() as f64 / days));
+                    std::mem::swap(&mut day, &mut last);
+                }
+                // Clip only the visited range. Prorate against the original
+                // inclusive interval even when the window covers a single day.
+                let days = (last - day).num_days() as f64 + 1.;
+                day = day.max(spec.from.unwrap_or(day));
+                let end = last.min(spec.to.unwrap_or(last)) + Duration::days(1);
+                let before = sums.len();
+                while day < end {
+                    let (key, next) = spec.unit.bounds(day);
+                    let stop = next.min(end);
+                    let fraction = (stop - day).num_days() as f64 / days;
+                    let mut add = |i: usize, n: f64| -> DbResult<()> {
+                        if sums.len() >= limit && !sums.contains_key(&(key, i)) {
+                            return Err(DbError::ExecutionError(
+                                "SPREAD_SUM exceeded the intermediate row limit".into(),
+                            ));
+                        }
+                        sums.entry((key, i)).or_default().add(n * fraction);
+                        Ok(())
+                    };
+                    if let Some(n) = scalar {
+                        add(0, n)?
+                    } else {
+                        for (i, name) in spec.fields.iter().enumerate() {
+                            if let Some(n) = amount[name].as_f64() {
+                                add(i, n)?
+                            }
+                        }
+                    }
                     day = stop;
                 }
                 Ok(sums.len() - before)
@@ -176,10 +232,19 @@ impl Distribution {
     pub fn finish(self) -> Value {
         Value::Object(match self {
             Self::Facet(m) => m.into_iter().map(|(k, n)| (k, n.into())).collect(),
-            Self::Spread(_, m) => m
-                .into_iter()
-                .map(|(k, n)| (k.to_string(), Value::from(n.value())))
-                .collect(),
+            Self::Spread(spec, m) => {
+                let mut output = serde_json::Map::new();
+                for ((date, i), sum) in m {
+                    let value = Value::from(sum.value());
+                    if spec.fields.is_empty() {
+                        output.insert(date.to_string(), value);
+                    } else {
+                        output.entry(date.to_string()).or_insert(Value::Null)[&spec.fields[i]] =
+                            value;
+                    }
+                }
+                output
+            }
         })
     }
 }

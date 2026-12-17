@@ -11,8 +11,8 @@
  "summary_html": "Splits each amount evenly across calendar days and sums the shares by period.",
  "signatures": [
   {
-   "text": "SPREAD_SUM(start, end, amount, period)",
-   "html": "<span class=\"sg-fn\">SPREAD_SUM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end\">end</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"period\">period</span><span class=\"sg-pt\">)</span>"
+   "text": "SPREAD_SUM(start, end, amount, period [, from, to [, mode]])",
+   "html": "<span class=\"sg-fn\">SPREAD_SUM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"start\">start</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"end\">end</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"period\">period</span> <span class=\"sg-pt\">[</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"from\">from</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"to\">to</span> <span class=\"sg-pt\">[</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"mode\">mode</span><span class=\"sg-pt\">]</span><span class=\"sg-pt\">]</span><span class=\"sg-pt\">)</span>"
   }
  ],
  "aliases": [],
@@ -33,10 +33,10 @@
   },
   {
    "name": "amount",
-   "type": "number",
+   "type": "any",
    "optional": false,
    "default": null,
-   "desc_html": "Total to allocate, including negative adjustments."
+   "desc_html": "A number or object literal of named amounts. Nonnumeric contributions are skipped."
   },
   {
    "name": "period",
@@ -44,14 +44,35 @@
    "optional": false,
    "default": null,
    "desc_html": "A constant or bind variable specifying week, month, quarter, semester or year."
+  },
+  {
+   "name": "from",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Inclusive first day of the window. Use null for no lower bound."
+  },
+  {
+   "name": "to",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Inclusive last day. Supply both bounds or neither. Use null for no upper bound."
+  },
+  {
+   "name": "mode",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Pass 'swap' to normalize reversed input dates."
   }
  ],
  "returns": {
   "type": "object",
   "desc_html": "Amounts keyed by the first day of each contributing period."
  },
- "description_html": "<p>In <a href=\"/docs/sdbql/collect\">COLLECT AGGREGATE</a>, both dates are inclusive. With one date, the full amount goes to its period. With neither date, the row contributes nothing. Missing values, <code>null</code> and empty strings mean no date. A reversed range or invalid date raises an error for a numeric amount. Nonnumeric amounts are skipped.</p>",
- "notes_html": "<ul><li>Weeks begin on Monday. Semesters begin in January and July.</li><li>The engine visits each overlapping period once per row. Shares use floating point arithmetic.</li></ul>",
+ "description_html": "<p>In <a href=\"/docs/sdbql/collect\">COLLECT AGGREGATE</a>, both dates are inclusive. With one date, the full amount goes to its period. With neither date, the row contributes nothing. Missing values, <code>null</code> and empty strings mean no date. A reversed range raises an error unless mode is 'swap'. Invalid dates raise errors for numeric amounts. Nonnumeric amounts are skipped.</p>",
+ "notes_html": "<ul><li>A window clips contributions without changing the original daily rate. Each period and metric pair counts towards the intermediate row limit.</li><li>Weeks begin on Monday. Semesters begin in January and July.</li><li>The engine visits each overlapping period once per row. Shares use floating point arithmetic.</li></ul>",
  "examples": [
   {
    "title": "Allocate six hours over three days",
@@ -59,6 +80,17 @@
    "query": "FOR hours IN [6]\n  COLLECT AGGREGATE work = SPREAD_SUM(\"2024-02-28\", \"2024-03-01\", hours, \"month\")\n  RETURN work",
    "bind": [],
    "result": "[\n  {\"2024-02-01\": 4.0, \"2024-03-01\": 2.0}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Keep one day of a three-day interval",
+   "text_html": "",
+   "query": "FOR hours IN [6]\n  COLLECT AGGREGATE work = SPREAD_SUM(\"2024-03-01\", \"2024-02-28\", {hours:hours,cost:30}, \"month\", \"2024-02-29\", \"2024-02-29\", \"swap\")\n  RETURN work",
+   "bind": [],
+   "result": "[{\"2024-02-01\":{\"hours\":2.0,\"cost\":10.0}}]",
    "error": "",
    "volatile": false,
    "not_run": "",

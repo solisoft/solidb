@@ -1125,7 +1125,8 @@ impl Parser {
                     let most = match func.as_str() {
                         "PERCENTILE" | "QUANTILE" | "PERCENTILES" | "PERCENTILE_IF"
                         | "PERCENTILES_IF" => 2,
-                        "HISTOGRAM" | "SPREAD_SUM" => 1,
+                        "HISTOGRAM" => 1,
+                        "SPREAD_SUM" => 4,
                         "APPROX_PERCENTILES_IF" => 1,
                         "STRING_AGG" | "GROUP_CONCAT" => 2,
                         "DEC_AVG" => 2,
@@ -1177,7 +1178,7 @@ impl Parser {
                     options.push(option);
                 }
 
-                if (func == "SPREAD_SUM" && options.len() != 1)
+                if (func == "SPREAD_SUM" && !matches!(options.len(), 1 | 3 | 4))
                     || (func == "FACET" && arg.is_none())
                 {
                     return Err(DbError::ParseError(format!("Invalid arguments for {func}")));

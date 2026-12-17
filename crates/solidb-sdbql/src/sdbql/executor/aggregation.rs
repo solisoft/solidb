@@ -15,7 +15,7 @@ use super::builtins::math::{median_of, percentile_of, Moments};
 use super::builtins::stats::{float_or_null, Bivariate, Comoments, Shape};
 use super::builtins::vector::Centroid;
 use super::datum::Datum;
-use super::distribution::{Distribution, Period};
+use super::distribution::{Distribution, Spread};
 use super::exact_sum::ExactSum;
 use super::helpers::{hash_f64, hash_str};
 use super::membership::Positions;
@@ -1041,14 +1041,28 @@ impl AggregateAccumulator {
             ))));
         }
         if agg.function == "SPREAD_SUM" {
-            let [unit] = agg.options.as_slice() else {
-                return Err(DbError::ExecutionError(
-                    "SPREAD_SUM requires a period".into(),
-                ));
+            let options = agg
+                .options
+                .iter()
+                .map(|e| ex.evaluate_expr_with_context(e, &Context::default()))
+                .collect::<DbResult<Vec<_>>>()?;
+            // Only explicit object specifications opt into multi-metric
+            // output. A scalar field containing a non-number still skips.
+            let fields = match &agg.argument {
+                Some(Expression::Array(parts)) => match parts.get(2) {
+                    Some(Expression::Object(obj)) => obj.iter().map(|(k, _)| k.clone()).collect(),
+                    Some(Expression::Literal(Value::Object(obj))) => obj.keys().cloned().collect(),
+                    _ => Vec::new(),
+                },
+                Some(Expression::Literal(Value::Array(parts))) => parts
+                    .get(2)
+                    .and_then(Value::as_object)
+                    .map(|obj| obj.keys().cloned().collect())
+                    .unwrap_or_default(),
+                _ => Vec::new(),
             };
-            let unit = ex.evaluate_expr_with_context(unit, &Context::default())?;
             return Ok(Self::Distribution(Box::new(Distribution::Spread(
-                Period::parse(&unit)?,
+                Spread::new(&options, fields)?,
                 HashMap::new(),
             ))));
         }
@@ -1663,7 +1677,7 @@ impl AggregateAccumulator {
     pub(super) fn check_options(function: &str, options: &[Value]) -> DbResult<()> {
         match function.to_ascii_uppercase().as_str() {
             "SPREAD_SUM" => {
-                Period::parse(options.first().unwrap_or(&Value::Null))?;
+                Spread::new(options, Vec::new())?;
             }
             "HISTOGRAM" => {
                 histogram_edges(options.first().unwrap_or(&Value::Null))?;

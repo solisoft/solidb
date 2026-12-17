@@ -591,3 +591,24 @@ fn aggregate_each() {
     .is_err());
     assert_eq!(measured(&e,"FOR i IN items COLLECT AGGREGATE g=AGGREGATE_EACH([i.amount,i.amount],t -> t,t -> {n:COUNT()}) RETURN g",Some(1024)),[json!([{"key":1,"n":2048}])]);
 }
+
+#[test]
+fn spread_window() {
+    let (_d, e) = setup();
+    let exec = QueryExecutor::with_database_and_bind_vars(
+        &e,
+        "shop".into(),
+        [("from".into(), json!("2024-02-29"))].into(),
+    );
+    let run = |q: &str| exec.execute(&parse(q).unwrap());
+    let q="FOR i IN items COLLECT AGGREGATE s=SPREAD_SUM('2024-03-02','2024-02-28',{qty:i.amount,cost:-4,empty:null},'month',@from,'2024-03-01','swap') RETURN s";
+    assert_eq!(
+        run(q).unwrap(),
+        [
+            json!({"2024-02-01":{"qty":256.0,"cost":-1024.0},"2024-03-01":{"qty":256.0,"cost":-1024.0}})
+        ]
+    );
+    assert_eq!(run("FOR i IN [1] COLLECT AGGREGATE s=SPREAD_SUM('2024-01-01',null,{qty:4},'week',null,null) RETURN s").unwrap(),[json!({"2024-01-01":{"qty":4.0}})]);
+    assert_eq!(run("FOR i IN [1] COLLECT AGGREGATE s=SPREAD_SUM('2024-01-01',null,4,'week',@from,null) RETURN s").unwrap(),[json!({})]);
+    assert!(run("FOR i IN [1] COLLECT AGGREGATE s=SPREAD_SUM(null,null,4,'week',@from,'2024-01-01') RETURN s").is_err());
+}

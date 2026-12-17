@@ -6388,7 +6388,7 @@
     {
      "name": "SPREAD_SUM",
      "href": "/docs/sdbql/functions/spread_sum",
-     "signature": "SPREAD_SUM(start, end, amount, period)",
+     "signature": "SPREAD_SUM(start, end, amount, period [, from, to [, mode]])",
      "summary": "Splits each amount evenly across calendar days and sums the shares by period.",
      "summary_html": "Splits each amount evenly across calendar days and sums the shares by period.",
      "aliases": [],

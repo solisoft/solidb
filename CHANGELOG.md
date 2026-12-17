@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- SPREAD_SUM supports named amounts, inclusive reporting windows and optional normalization of reversed dates.
 - AGGREGATE_EACH groups nested array members independently within COLLECT.
 - AGGREGATE_BY shares decoded fields across metrics and can merge ordered scan partitions for compatible keys.
 - EXPLAIN ANALYZE reports measured operator steps, shared aggregate scans and estimates for row bindings.
