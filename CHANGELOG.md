@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [3.9.1](https://github.com/solisoft/solidb/compare/v3.9.0...v3.9.1) (2026-12-17)
+
+- [PAGINATE](docs/dashboard-queries.md) now counts matching entries in a two-field index and fetches only the requested documents when a single equality fixes the first field and the query sorts by the second in ascending order.
+
 ## [3.9.0](https://github.com/solisoft/solidb/compare/v3.8.4...v3.9.0) (2026-12-17)
 
 - [SDBQL dashboard queries](docs/dashboard-queries.md) can return a page with its total, count labels with `FACET`, and allocate amounts across calendar periods with `SPREAD_SUM`. Eligible adjacent aggregate subqueries share one scan.

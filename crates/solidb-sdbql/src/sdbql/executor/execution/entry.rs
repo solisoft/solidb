@@ -26,6 +26,7 @@ fn page_result(results: Vec<Value>, start: usize, size: usize, total: usize) -> 
 struct OrderedPage {
     collection: crate::storage::Collection,
     index: String,
+    prefix: Option<Value>,
     total_key: Option<String>,
 }
 
@@ -1422,12 +1423,16 @@ impl QueryExecutor<'_> {
             .is_some_and(|c| c.num_shards > 0)
     }
 
-    /// A complete, single-field index has exactly one entry per row.
+    /// Each entry in the chosen index range must represent one matching row.
     /// The same walk selects the page and counts rows before LIMIT.
     fn ordered_page_plan(&self, query: &Query, bindings: &Context) -> Option<OrderedPage> {
         use super::guards::*;
-        let [BodyClause::For(source)] = query.body_clauses.as_slice() else {
-            return None;
+        let (source, filter) = match query.body_clauses.as_slice() {
+            [BodyClause::For(source)] => (source, None),
+            [BodyClause::For(source), BodyClause::Filter(filter)] if query.paginated() => {
+                (source, Some(&filter.expression))
+            }
+            _ => return None,
         };
         let [(Expression::FieldAccess(base, field), true)] =
             query.sort_clause.as_ref()?.fields.as_slice()
@@ -1479,18 +1484,55 @@ impl QueryExecutor<'_> {
             return None;
         }
         let collection = self.scan_collect_source(source, std::slice::from_ref(bindings))?;
-        let index = collection.get_single_field_index_for_field(field)?;
+        let (index, prefix) = if let Some(filter) = filter {
+            // The whole filter must fix the leading field. A partial match
+            // would count rows rejected by a residual predicate. Never
+            // evaluate a volatile expression while planning the range.
+            let Expression::BinaryOp {
+                left,
+                op: BinaryOperator::Equal,
+                right,
+            } = filter
+            else {
+                return None;
+            };
+            let constant =
+                |e: &Expression| matches!(e, Expression::Literal(_) | Expression::BindVariable(_));
+            if !constant(left) && !constant(right) {
+                return None;
+            }
+            let cond = self.extract_indexable_condition(filter, &source.variable, bindings)?;
+            if matches!(cond.field.as_str(), "_key" | "_id") || cond.field.contains('.') {
+                return None;
+            }
+            // Outside the exact integer range a float can compare equal to
+            // more than one integer key. One encoded prefix would miss rows.
+            match &cond.value {
+                Value::String(_) | Value::Bool(_) => {}
+                Value::Number(n) if n.as_f64()?.abs() < (1u64 << 53) as f64 => {}
+                _ => return None,
+            }
+            let index = collection.get_all_indexes().into_iter().find(|idx| {
+                matches!(idx.fields.as_slice(), [first, last] if first == &cond.field && last == field)
+            })?;
+            (index, Some(cond.value))
+        } else {
+            (collection.get_single_field_index_for_field(field)?, None)
+        };
         if !matches!(
             index.index_type,
             crate::storage::index::IndexType::Persistent | crate::storage::index::IndexType::Hash
         ) || index.codec != crate::storage::codec::CODEC_VERSION
-            || !collection.index_holds_every_document(&index)
+            // Sparse indexes omit only all-null tuples. A non-null
+            // equality prefix proves coverage without a full index count.
+            || (prefix.is_none() && !collection.index_holds_every_document(&index))
         {
             return None;
         }
         Some(OrderedPage {
             collection,
             index: index.name,
+            prefix,
             total_key,
         })
     }
@@ -1504,12 +1546,13 @@ impl QueryExecutor<'_> {
         let Some(OrderedPage {
             collection,
             index,
+            prefix,
             total_key,
         }) = self.ordered_page_plan(query, bindings)
         else {
             return Ok(None);
         };
-        let [BodyClause::For(source)] = query.body_clauses.as_slice() else {
+        let [BodyClause::For(source), ..] = query.body_clauses.as_slice() else {
             return Ok(None);
         };
         let (offset, Some(count)) =
@@ -1523,7 +1566,13 @@ impl QueryExecutor<'_> {
         let Some(cf) = collection.ks.handle(&collection.db) else {
             return Ok(None);
         };
-        let (_, lo, hi) = Collection::index_key_range(&index, 1, &[], None, None);
+        let (_, lo, hi) = Collection::index_key_range(
+            &index,
+            1 + prefix.as_slice().len(),
+            prefix.as_slice(),
+            None,
+            None,
+        );
         let mut keys = Vec::new();
         let mut seen: usize = 0;
         let mut budget = Ok(());

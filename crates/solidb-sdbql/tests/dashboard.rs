@@ -339,3 +339,74 @@ fn page_ties_and_empty_results() {
         [json!({"page":7,"pages":0,"total":0,"items":[],"has_more":false})]
     );
 }
+
+#[test]
+fn composite_ordered_pages() {
+    let (_d, e) = setup();
+    let items = e
+        .get_database("shop")
+        .unwrap()
+        .get_or_create_collection("items")
+        .unwrap();
+    for field in ["sku", "amount"] {
+        items
+            .create_index(
+                format!("by_tag_{field}"),
+                vec!["tag".into(), field.into()],
+                solidb_sdbql::storage::IndexType::Persistent,
+                false,
+            )
+            .unwrap();
+    }
+    for (page, values) in [
+        (1, vec![0, 2, 4, 6, 8]),
+        (101, vec![1000, 1002, 1004, 1006, 1008]),
+        (103, vec![1020, 1022]),
+        (104, vec![]),
+    ] {
+        let q =
+            format!("FOR i IN items FILTER i.tag == 'a' SORT i.sku PAGINATE {page},5 RETURN i.sku");
+        assert_eq!(
+            measured(&e, &q, Some(values.len() as u64)),
+            [json!({"page":page,"pages":103,"total":512,"items":values,"has_more":page<103})]
+        );
+    }
+    let exec = QueryExecutor::with_database_and_bind_vars(
+        &e,
+        "shop".into(),
+        [("tag".into(), json!("b"))].into(),
+    );
+    let run = |q: &str| exec.execute(&parse(q).unwrap()).unwrap();
+    for (filter, sort, total) in [
+        ("i.tag == @tag", "i.amount", 512),
+        ("@tag == i.tag", "i.sku", 512),
+        ("i.tag == @tag", "i.sku DESC", 512),
+        ("i.tag == @tag AND i.sku < 40", "i.sku", 20),
+        ("i.tag == 'missing'", "i.sku", 0),
+    ] {
+        let start = format!("FOR i IN items FILTER {filter} SORT {sort}");
+        let page = run(&format!("{start} PAGINATE 2,5 RETURN i._key"));
+        assert_eq!(page[0]["total"], total);
+        assert_eq!(
+            page[0]["items"],
+            Value::Array(run(&format!("{start} LIMIT 5,5 RETURN i._key")))
+        );
+    }
+
+    let reads = Arc::new(DocumentReads::default());
+    let bound = exec.with_document_reads(Some(reads.clone()));
+    let q =
+        parse("FOR i IN items FILTER i.tag == @tag SORT i.sku PAGINATE 1,3 RETURN i._key").unwrap();
+    let result = bound.execute(&q).unwrap();
+    assert_eq!(result[0]["items"], json!(["d1", "d3", "d5"]));
+    assert_eq!(reads.total(), Some(3));
+
+    items.set_row_policy(Some("doc.sku == 3")).unwrap();
+    let viewer = QueryExecutor::with_database(&e, "shop".into())
+        .with_principal(QueryPrincipal::from_roles("a", vec!["viewer".into()]));
+    let q =
+        parse("FOR i IN items FILTER i.tag == 'b' SORT i.sku PAGINATE 1,3 RETURN i._key").unwrap();
+    let restricted = viewer.execute(&q).unwrap();
+    assert_eq!(restricted[0]["items"], json!(["d3"]));
+    assert_eq!(restricted[0]["total"], 1);
+}

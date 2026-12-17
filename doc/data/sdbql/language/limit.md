@@ -421,5 +421,9 @@ has zero pages. Use a read query with a non-distinct RETURN.
 
 Computing the total requires counting all matches. On a complete
 ascending single-field index, an eligible query can count index entries
-and fetch only the documents on the page. Other plans can require a full
-scan. Separate requests can observe different writes.
+and fetch only the documents on the page. Since 3.9.1 a two-field index
+can do the same when one equality fixes the first field to a non-null
+scalar literal or bind value and the query sorts by the second field in
+ascending order. Numbers of magnitude 2^53 or more use the general plan.
+Other plans can require a full scan. Separate requests can observe
+different writes.
