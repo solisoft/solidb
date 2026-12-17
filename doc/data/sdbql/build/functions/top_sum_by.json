@@ -1,0 +1,95 @@
+{
+ "name": "TOP_SUM_BY",
+ "slug": "top_sum_by",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Returns the highest sums by key in descending order.",
+ "summary_html": "Returns the highest sums by key in descending order.",
+ "signatures": [
+  {
+   "text": "TOP_SUM_BY(key, amount, k)",
+   "html": "<span class=\"sg-fn\">TOP_SUM_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"amount\">amount</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"k\">k</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A grouping value, including arrays, objects and <code>null</code>."
+  },
+  {
+   "name": "amount",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A number to add. Other values make no contribution."
+  },
+  {
+   "name": "k",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Positive integer result limit."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Up to k entries with key and amount fields."
+ },
+ "description_html": "<p>Like <a class=\"ref\" href=\"/docs/sdbql/functions/sum_by_key\"><code>SUM_BY_KEY</code></a>, each key accumulates all numeric contributions before ranking. Negative amounts can change the winner. Ties follow first numeric contribution order. A bound limit is allowed.</p>",
+ "notes_html": "<ul><li>The engine retains every distinct contributing key until the sums are complete. Each one counts towards the intermediate row limit.</li><li>Null amounts are skipped. Null keys form a group. Empty input returns an empty array.</li></ul>",
+ "examples": [
+  {
+   "title": "Rank stores by sales",
+   "text_html": "",
+   "query": "FOR o IN [[\"a\",4],[\"b\",6],[\"a\",3]]\n  COLLECT AGGREGATE best = TOP_SUM_BY(o[0],o[1],1)\n  RETURN best",
+   "bind": [],
+   "result": "[[{\"key\":\"a\",\"amount\":7}]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM_BY_KEY",
+   "href": "/docs/sdbql/functions/sum_by_key",
+   "summary": "Returns one sum per distinct key within a group.",
+   "summary_html": "Returns one sum per distinct key within a group."
+  },
+  {
+   "name": "SUM_IF",
+   "href": "/docs/sdbql/functions/sum_if",
+   "summary": "Adds up value over the rows of a group where a condition is truthy.",
+   "summary_html": "Adds up <code>value</code> over the rows of a group where a condition is truthy."
+  },
+  {
+   "name": "OBJECT_AGG",
+   "href": "/docs/sdbql/functions/object_agg",
+   "summary": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another.",
+   "summary_html": "Builds one object from the rows of a group, one attribute per row: the key from one expression, the value from another."
+  },
+  {
+   "name": "COUNT_DISTINCT",
+   "href": "/docs/sdbql/functions/count_distinct",
+   "summary": "Counts the different values of an array or of the rows of a group.",
+   "summary_html": "Counts the different values of an array or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "TOP_K_BY",
+  "href": "/docs/sdbql/functions/top_k_by"
+ },
+ "next": {
+  "name": "WEIGHTED_AVG_IF",
+  "href": "/docs/sdbql/functions/weighted_avg_if"
+ }
+}

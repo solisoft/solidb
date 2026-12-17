@@ -1144,7 +1144,7 @@ impl Parser {
                     let most = match func.as_str() {
                         "PERCENTILE" | "QUANTILE" | "PERCENTILES" | "PERCENTILE_IF"
                         | "PERCENTILES_IF" => 2,
-                        "HISTOGRAM" => 1,
+                        "HISTOGRAM" | "TOP_SUM_BY" => 1,
                         "SPREAD_SUM" => 4,
                         "APPROX_PERCENTILES_IF" => 1,
                         "STRING_AGG" | "GROUP_CONCAT" => 2,
@@ -1158,6 +1158,9 @@ impl Parser {
                                 format!("The aggregate {} takes two arguments", func)
                             }
                             0 => format!("The aggregate {} takes one argument", func),
+                            _ if func == "TOP_SUM_BY" => {
+                                "TOP_SUM_BY takes a key, amount and positive limit".into()
+                            }
                             _ if func == "STRING_AGG" || func == "GROUP_CONCAT" => format!(
                                 "The aggregate {} takes an expression, optionally a \
                                  separator and whether to keep distinct values only",
@@ -1197,7 +1200,8 @@ impl Parser {
                     options.push(option);
                 }
 
-                if (func == "SPREAD_SUM" && !matches!(options.len(), 1 | 3 | 4))
+                if (func == "TOP_SUM_BY" && options.len() != 1)
+                    || (func == "SPREAD_SUM" && !matches!(options.len(), 1 | 3 | 4))
                     || (func == "FACET" && arg.is_none())
                 {
                     return Err(DbError::ParseError(format!("Invalid arguments for {func}")));

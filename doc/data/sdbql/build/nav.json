@@ -1,5 +1,5 @@
 {
- "functions": 561,
+ "functions": 562,
  "categories": [
   {
    "slug": "string",
@@ -152,7 +152,7 @@
    "slug": "aggregate",
    "title": "COLLECT aggregates",
    "icon": "fa-layer-group",
-   "count": 35,
+   "count": 36,
    "href": "/docs/sdbql/functions/aggregate"
   },
   {

@@ -1,6 +1,6 @@
 {
- "functions": 561,
- "names": 637,
+ "functions": 562,
+ "names": 638,
  "categories": [
   {
    "slug": "string",
@@ -6069,7 +6069,7 @@
    "summary_html": "Functions that fold the rows of a group in COLLECT … AGGREGATE.",
    "icon": "fa-layer-group",
    "href": "/docs/sdbql/functions/aggregate",
-   "count": 35,
+   "count": 36,
    "functions": [
     {
      "name": "AGGREGATE_BY",
@@ -6448,6 +6448,17 @@
      "signature": "TOP_K_BY(value, key, k)",
      "summary": "Returns up to k values per group in descending key order.",
      "summary_html": "Returns up to k values per group in descending key order.",
+     "aliases": [],
+     "forms": [
+      "aggregate"
+     ]
+    },
+    {
+     "name": "TOP_SUM_BY",
+     "href": "/docs/sdbql/functions/top_sum_by",
+     "signature": "TOP_SUM_BY(key, amount, k)",
+     "summary": "Returns the highest sums by key in descending order.",
+     "summary_html": "Returns the highest sums by key in descending order.",
      "aliases": [],
      "forms": [
       "aggregate"
@@ -7188,6 +7199,7 @@
   "tolower": "lower",
   "top_k": "top_k",
   "top_k_by": "top_k_by",
+  "top_sum_by": "top_sum_by",
   "toupper": "upper",
   "to_array": "to_array",
   "to_base64": "base64_encode",

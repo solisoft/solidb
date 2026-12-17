@@ -73,8 +73,8 @@
   }
  ],
  "prev": {
-  "name": "TOP_K_BY",
-  "href": "/docs/sdbql/functions/top_k_by"
+  "name": "TOP_SUM_BY",
+  "href": "/docs/sdbql/functions/top_sum_by"
  },
  "next": null
 }

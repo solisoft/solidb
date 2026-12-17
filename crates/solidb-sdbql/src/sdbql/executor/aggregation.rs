@@ -376,7 +376,7 @@ impl AggKind {
             "DEC_AVG" => Self::DecAvg,
             "PERCENTILES" => Self::Percentiles,
             "OBJECT_AGG" => Self::ObjectAgg,
-            "SUM_BY_KEY" => Self::SumByKey,
+            "SUM_BY_KEY" | "TOP_SUM_BY" => Self::SumByKey,
             "APPROX_PERCENTILE" => Self::ApproxPercentile { many: false },
             "APPROX_PERCENTILES" => Self::ApproxPercentile { many: true },
             "CORR" => Self::Bivariate(Bivariate::Corr),
@@ -530,21 +530,33 @@ impl KeyedSums {
         new
     }
 
-    fn finish(self) -> Value {
-        Value::Array(
-            self.keys
-                .into_iter()
-                .zip(self.sums)
-                .map(|(key, sum)| {
-                    let amount = sum.integer().unwrap_or_else(|| float_value(sum.value()));
-                    Value::Object(
-                        [("key".into(), key), ("amount".into(), amount)]
-                            .into_iter()
-                            .collect(),
-                    )
-                })
-                .collect(),
-        )
+    fn finish(self, options: &[Value]) -> Value {
+        let pairs = self.keys.into_iter().zip(self.sums).map(|(key, sum)| {
+            let amount = sum.integer().unwrap_or_else(|| float_value(sum.value()));
+            (key, amount)
+        });
+        fn entry((key, amount): (Value, Value)) -> Value {
+            Value::Object(
+                [("key".into(), key), ("amount".into(), amount)]
+                    .into_iter()
+                    .collect(),
+            )
+        }
+        let Some(k) = options.first().and_then(Value::as_u64) else {
+            return Value::Array(pairs.map(entry).collect());
+        };
+        // Rank final sums only. A later credit can change the leader.
+        let mut totals: Vec<_> = pairs.enumerate().collect();
+        let k = usize::try_from(k).unwrap_or(usize::MAX);
+        let cmp = |a: &(usize, (Value, Value)), b: &(usize, (Value, Value))| {
+            compare_values(&b.1 .1, &a.1 .1).then(a.0.cmp(&b.0))
+        };
+        if k < totals.len() {
+            totals.select_nth_unstable_by(k, cmp);
+            totals.truncate(k);
+        }
+        totals.sort_unstable_by(cmp);
+        Value::Array(totals.into_iter().map(|(_, pair)| entry(pair)).collect())
     }
 }
 
@@ -1676,6 +1688,11 @@ impl AggregateAccumulator {
     /// `DEC_AVG` scale out of range is an error, not a null average.
     pub(super) fn check_options(function: &str, options: &[Value]) -> DbResult<()> {
         match function.to_ascii_uppercase().as_str() {
+            "TOP_SUM_BY" if !matches!(options,[k] if k.as_u64().is_some_and(|n|n>0)) => {
+                return Err(DbError::ExecutionError(
+                    "TOP_SUM_BY requires a positive integer limit".into(),
+                ))
+            }
             "SPREAD_SUM" => {
                 Spread::new(options, Vec::new())?;
             }
@@ -2428,7 +2445,7 @@ impl AggregateAccumulator {
             Self::Sum(sum) => sum.integer().unwrap_or_else(|| float_value(sum.value())),
             Self::Distribution(d) => d.finish(),
             Self::ByGroup(g) => g.finish(),
-            Self::ByKey(sums) => sums.finish(),
+            Self::ByKey(sums) => sums.finish(options),
             Self::Avg { count: 0, .. } => Value::Null,
             Self::Avg { sum, count } => float_value(sum.value() / count as f64),
             Self::Min(v) | Self::Max(v) => v.map_or(Value::Null, |(v, _)| v),

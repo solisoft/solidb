@@ -1,0 +1,45 @@
+name = "TOP_SUM_BY"
+category = "aggregate"
+signature = "TOP_SUM_BY(key, amount, k)"
+summary = "Returns the highest sums by key in descending order."
+forms = ["aggregate"]
+see_also = ["SUM_BY_KEY", "SUM_IF", "OBJECT_AGG", "COUNT_DISTINCT"]
+
+description = '''
+Like [[SUM_BY_KEY]], each key accumulates all numeric contributions before ranking. Negative amounts can change the winner. Ties follow first numeric contribution order. A bound limit is allowed.
+'''
+
+notes = '''
+- The engine retains every distinct contributing key until the sums are complete. Each one counts towards the intermediate row limit.
+- Null amounts are skipped. Null keys form a group. Empty input returns an empty array.
+'''
+
+[[params]]
+name = "key"
+type = "any"
+desc = "A grouping value, including arrays, objects and `null`."
+
+[[params]]
+name = "amount"
+type = "any"
+desc = "A number to add. Other values make no contribution."
+
+[[params]]
+name = "k"
+type = "number"
+desc = "Positive integer result limit."
+
+[returns]
+type = "array"
+desc = "Up to k entries with key and amount fields."
+
+[[examples]]
+title = "Rank stores by sales"
+query = '''
+FOR o IN [["a",4],["b",6],["a",3]]
+  COLLECT AGGREGATE best = TOP_SUM_BY(o[0],o[1],1)
+  RETURN best
+'''
+result = '''
+[[{"key":"a","amount":7}]]
+'''

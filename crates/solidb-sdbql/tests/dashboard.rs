@@ -646,3 +646,24 @@ fn conditional_facet() {
     assert!(run("FOR v IN [1] COLLECT AGGREGATE f=FACET_IF([[v]],true) RETURN f").is_err());
     assert!(parse("FOR v IN [1] COLLECT AGGREGATE f=FACET_IF(v) RETURN f").is_err());
 }
+
+#[test]
+fn top_sum() {
+    let (_d, e) = setup();
+    let exec = QueryExecutor::with_database_and_bind_vars(
+        &e,
+        "shop".into(),
+        [("k".into(), json!(2))].into(),
+    );
+    let run = |q: &str| exec.execute(&parse(q).unwrap());
+    assert_eq!(run("FOR v IN [['x',8],['z',3],['a',3],['x',-9],['q',null],['b',5]] COLLECT AGGREGATE t=TOP_SUM_BY(v[0],v[1],@k) RETURN t").unwrap(),[json!([{"key":"b","amount":5},{"key":"z","amount":3}])]);
+    let v=measured(&e,"FOR i IN items COLLECT AGGREGATE t=TOP_SUM_BY(i.tag,i.amount,1),u=SUM_BY_KEY(i.tag,i.amount) RETURN [t,u]",Some(1024));
+    assert_eq!(v[0][0][0], v[0][1][0]);
+    assert_eq!(v[0][0].as_array().unwrap().len(), 1);
+    assert_eq!(v[0][1].as_array().unwrap().len(), 2);
+    assert!(run("FOR i IN [] COLLECT AGGREGATE t=TOP_SUM_BY(i,1,0) RETURN t").is_err());
+    assert_eq!(
+        run("FOR i IN [] COLLECT AGGREGATE t=TOP_SUM_BY(i,1,10) RETURN t").unwrap(),
+        [json!([])]
+    );
+}

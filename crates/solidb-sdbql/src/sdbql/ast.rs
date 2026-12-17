@@ -1145,6 +1145,7 @@ impl AggregateExpr {
                 | "APPROX_COUNT_DISTINCT_IF"
                 | "DEC_SUM_IF"
                 | "SUM_BY_KEY"
+                | "TOP_SUM_BY"
                 | "OBJECT_AGG"
                 | "CORR"
                 | "COVAR_POP"

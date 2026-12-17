@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- TOP_SUM_BY ranks keys by their final sum and keeps first contribution order for ties.
 - FACET_IF counts distinct labels per qualifying row in independent distributions.
 - Simple PAGINATE FACETS queries now compare projected document fields directly and bind only retained rows.
 - SPREAD_SUM supports named amounts, inclusive reporting windows and optional normalization of reversed dates.

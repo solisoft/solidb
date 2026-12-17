@@ -502,7 +502,7 @@ impl<'e> TypedPlan<'e> {
             }
             args.push(match &agg.argument {
                 Some(Expression::Array(pair))
-                    if agg.function.eq_ignore_ascii_case("SUM_BY_KEY") =>
+                    if matches!(agg.function.as_str(), "SUM_BY_KEY" | "TOP_SUM_BY") =>
                 {
                     let [key, amount] = pair.as_slice() else {
                         return None;
