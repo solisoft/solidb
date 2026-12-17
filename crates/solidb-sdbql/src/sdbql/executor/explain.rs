@@ -15,12 +15,33 @@ use serde_json::Value;
 use super::format_expression;
 use super::index_opt::{conjunction, leading_filters, IndexHint};
 use super::types::{
-    CollectionAccess, Context, ExecutionTiming, FilterInfo, LetBinding, LimitInfo, QueryExplain,
-    SortInfo,
+    CollectionAccess, Context, ExecutionTiming, FilterInfo, LetBinding, LimitInfo, OperatorProfile,
+    QueryExplain, SortInfo,
 };
 use super::QueryExecutor;
 use crate::error::DbResult;
 use crate::sdbql::ast::*;
+
+// A shallow estimate of binding slots. It intentionally excludes heap
+// payloads, shared values, spare capacity and storage. No JSON traversal.
+fn profile(op: &str, input: usize, rows: &[Context], time_us: u64) -> OperatorProfile {
+    let sample = rows.iter().take(32);
+    let bytes = sample
+        .map(|r| {
+            std::mem::size_of::<Context>()
+                + r.len() * std::mem::size_of::<(String, std::sync::Arc<Value>)>()
+        })
+        .sum::<usize>();
+    let estimate = bytes.saturating_mul(rows.len()) / rows.len().clamp(1, 32);
+    OperatorProfile {
+        operator: op.into(),
+        input_rows: input,
+        output_rows: rows.len(),
+        time_us,
+        estimated_binding_bytes: Some(estimate),
+        detail: None,
+    }
+}
 
 /// Subqueries nested deeper than this are not explained.
 const MAX_EXPLAIN_DEPTH: usize = 4;
@@ -104,6 +125,10 @@ impl<'a> QueryExecutor<'a> {
             .iter()
             .any(|c| matches!(c, BodyClause::For(f) if f.sample.is_some()));
         if (samples
+            || query
+                .limit_clause
+                .as_ref()
+                .is_some_and(|l| !l.facets.is_empty())
             || query.qualify.is_some()
             || (super::execution::has_window_functions(query)
                 && self.bare_sort_index(query, &Context::default()).is_some()))
@@ -124,6 +149,14 @@ impl<'a> QueryExecutor<'a> {
         plan.plan_only = false;
         plan.documents_returned = returned;
         plan.timing.total_us = total_us;
+        plan.steps.push(OperatorProfile {
+            operator: "QUERY".into(),
+            input_rows: 1,
+            output_rows: returned,
+            time_us: total_us,
+            estimated_binding_bytes: None,
+            detail: Some("Whole query only. Access paths are estimates.".into()),
+        });
         if let Some(first) = plan.warnings.first_mut() {
             *first = "ANALYZE ran this query: documents_returned and \
                       the total time are measured; each access is the planner's estimate and the \
@@ -204,6 +237,7 @@ impl<'a> QueryExecutor<'a> {
             .transpose()?;
         warnings.extend(clause_notes(query));
         Ok(QueryExplain {
+            steps: Vec::new(),
             collections,
             let_bindings: query
                 .let_clauses
@@ -541,21 +575,74 @@ impl<'a> QueryExecutor<'a> {
         // Bind variables stay in `self.bind_vars`; see `execute_with_stats`.
         let mut initial_bindings = outer.clone();
 
-        for let_clause in &query.let_clauses {
-            let clause_start = Instant::now();
-            let is_subquery = matches!(let_clause.expression, Expression::Subquery(_));
-            self.bind_let(let_clause, &mut initial_bindings)?;
-            let clause_time = clause_start.elapsed();
-
-            let_bindings_info.push(LetBinding {
-                variable: let_clause.variable.clone(),
-                is_subquery,
-                time_us: clause_time.as_micros() as u64,
-            });
+        let mut steps = Vec::new();
+        let mut total_docs_scanned = 0usize;
+        let mut fused = vec![false; query.let_clauses.len()];
+        let mut pos = 0;
+        while pos < query.let_clauses.len() {
+            let remaining = &query.let_clauses[pos..];
+            let start = Instant::now();
+            let mut scanned = 0;
+            let mut note = String::new();
+            let shared = self.share_collect(remaining, &mut initial_bindings, |n, why| {
+                scanned = n;
+                note = why.into()
+            })?;
+            let n = shared.max(1);
+            if shared == 0 {
+                self.bind_let(&remaining[0], &mut initial_bindings)?;
+            }
+            let elapsed = start.elapsed().as_micros() as u64;
+            let mut step = profile("LET", 1, std::slice::from_ref(&initial_bindings), elapsed);
+            if shared > 0 {
+                fused[pos..pos + n].fill(true);
+                total_docs_scanned += scanned;
+                step.operator = "SHARED COLLECT".into();
+                step.input_rows = scanned;
+                step.detail = Some(format!("{n} aggregates shared one scan of {note}"));
+                subquery_accesses.push(CollectionAccess {
+                    name: note,
+                    variable: String::new(),
+                    access_type: "shared_collect".into(),
+                    index_used: None,
+                    index_type: None,
+                    documents_count: scanned,
+                    auto_index_candidate: None,
+                    subquery: Some(format!("LET {}", remaining[0].variable)),
+                    estimated: None,
+                    estimated_rows: None,
+                });
+            } else if matches!(
+                remaining,
+                [
+                    LetClause {
+                        expression: Expression::Subquery(_),
+                        ..
+                    },
+                    LetClause {
+                        expression: Expression::Subquery(_),
+                        ..
+                    },
+                    ..
+                ]
+            ) {
+                step.detail = Some(format!("Separate scans: {note}"));
+            }
+            steps.push(step);
+            for (j, l) in remaining[..n].iter().enumerate() {
+                let_bindings_info.push(LetBinding {
+                    variable: l.variable.clone(),
+                    is_subquery: matches!(l.expression, Expression::Subquery(_)),
+                    time_us: if j == 0 { elapsed } else { 0 },
+                });
+            }
+            pos += n;
         }
-        let let_clauses_time = let_start.elapsed();
-        let mut let_clauses_us = let_clauses_time.as_micros() as u64;
-        for let_clause in &query.let_clauses {
+        let mut let_clauses_us = let_start.elapsed().as_micros() as u64;
+        for (i, let_clause) in query.let_clauses.iter().enumerate() {
+            if fused[i] {
+                continue;
+            }
             self.explain_subqueries(
                 &let_clause.expression,
                 Some(&initial_bindings),
@@ -609,7 +696,6 @@ impl<'a> QueryExecutor<'a> {
 
         // Execution Phase - Measure everything
 
-        let mut total_docs_scanned = 0usize;
         let mut rows: Vec<Context> = vec![initial_bindings.clone()];
 
         // Optimization: Check if we can push LIMIT down to storage scan
@@ -659,6 +745,11 @@ impl<'a> QueryExecutor<'a> {
 
         let mut i = 0;
         while i < clauses.len() {
+            let at = i;
+            let before = rows.len();
+            let scan_before = collection_scan_us;
+            let prior_scanned = total_docs_scanned;
+            let step_start = Instant::now();
             match &clauses[i] {
                 BodyClause::For(for_clause) => {
                     let scan_start = Instant::now();
@@ -1089,7 +1180,7 @@ impl<'a> QueryExecutor<'a> {
                         },
                         index_used: index_name,
                         index_type,
-                        documents_count: 0, // Simplified
+                        documents_count: total_docs_scanned - prior_scanned,
                         auto_index_candidate,
                         subquery: None,
                         estimated: None,
@@ -1159,6 +1250,39 @@ impl<'a> QueryExecutor<'a> {
                     i += 1;
                 }
             }
+            let elapsed = step_start.elapsed().as_micros() as u64;
+            match &clauses[at] {
+                BodyClause::For(_) => {
+                    let op = if matches!(clauses[i - 1], BodyClause::Collect(_)) {
+                        "FOR + COLLECT"
+                    } else if i > at + 1 {
+                        "FOR + FILTER"
+                    } else {
+                        "FOR"
+                    };
+                    let mut step = profile(op, before, &rows, collection_scan_us - scan_before);
+                    if let Some(a) = collections_info.last() {
+                        step.detail = Some(match &a.index_used {
+                            Some(idx) => format!("{} using {idx}", a.access_type),
+                            None if a.access_type == "full_scan"
+                                && leading_filters(clauses, at + 1).is_empty() =>
+                            {
+                                "full_scan: no leading FILTER for an index lookup".into()
+                            }
+                            None if a.access_type == "full_scan" => {
+                                "full_scan: no applicable index selected for the leading filters"
+                                    .into()
+                            }
+                            None => a.access_type.clone(),
+                        });
+                    }
+                    steps.push(step);
+                }
+                BodyClause::Collect(_) => steps.push(profile("COLLECT", before, &rows, elapsed)),
+                BodyClause::Filter(_) => steps.push(profile("FILTER", before, &rows, elapsed)),
+                BodyClause::Let(_) => steps.push(profile("LET", before, &rows, elapsed)),
+                _ => {}
+            }
         }
 
         // Apply SORT, unless the rows were read in its order.
@@ -1166,6 +1290,7 @@ impl<'a> QueryExecutor<'a> {
             let sort_start = Instant::now();
             rows = self.sort_rows(rows, &sort.fields)?;
             sort_us = sort_start.elapsed().as_micros() as u64;
+            steps.push(profile("SORT", rows.len(), &rows, sort_us));
         }
 
         // Apply LIMIT
@@ -1173,6 +1298,7 @@ impl<'a> QueryExecutor<'a> {
         let mut limit_offset_val: usize = 0;
         let mut limit_count_val: Option<usize> = None;
         if let Some(limit) = &query.limit_clause {
+            let before = rows.len();
             let limit_start = Instant::now();
             let (offset, count) = self.eval_limit(limit, &initial_bindings)?;
             limit_offset_val = offset;
@@ -1186,6 +1312,7 @@ impl<'a> QueryExecutor<'a> {
             rows = rows[start..end].to_vec();
             documents_returned = if limit.paginate { 1 } else { rows.len() };
             limit_us = limit_start.elapsed().as_micros() as u64;
+            steps.push(profile("LIMIT", before, &rows, limit_us));
         }
 
         // LETs after LIMIT, then RETURN: their subqueries see the first row
@@ -1226,6 +1353,14 @@ impl<'a> QueryExecutor<'a> {
                 let _ = self.evaluate_expr_with_context(&return_clause.expression, ctx);
             }
             return_projection_us = proj_start.elapsed().as_micros() as u64;
+            steps.push(OperatorProfile {
+                operator: "RETURN".into(),
+                input_rows: rows.len(),
+                output_rows: documents_returned,
+                time_us: return_projection_us,
+                estimated_binding_bytes: None,
+                detail: None,
+            });
         }
 
         let total_us = total_start.elapsed().as_micros() as u64;
@@ -1233,6 +1368,7 @@ impl<'a> QueryExecutor<'a> {
         collections_info.extend(subquery_accesses);
         warnings.extend(clause_notes(query));
         Ok(QueryExplain {
+            steps,
             collections: collections_info,
             let_bindings: let_bindings_info,
             filters: filters_info,

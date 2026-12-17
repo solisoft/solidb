@@ -205,7 +205,7 @@ FOR c IN customers
     "collections": [
       {
         "access_type": "full_scan",
-        "documents_count": 0,
+        "documents_count": 6,
         "index_type": null,
         "index_used": null,
         "name": "customers",
@@ -213,7 +213,7 @@ FOR c IN customers
       },
       {
         "access_type": "full_scan",
-        "documents_count": 0,
+        "documents_count": 10,
         "index_type": null,
         "index_used": null,
         "name": "orders",
@@ -230,20 +230,57 @@ FOR c IN customers
         "documents_before": 6,
         "expression": "orders >= 2",
         "index_candidate": null,
-        "time_us": 0
+        "time_us": 1
       }
     ],
     "let_bindings": [],
     "limit": null,
-    "sort": {"direction": "ASC", "field": "c.name", "time_us": 2},
+    "sort": {"direction": "ASC", "field": "c.name", "time_us": 11},
+    "steps": [
+      {
+        "detail": "full_scan: no leading FILTER for an index lookup",
+        "estimated_binding_bytes": 432,
+        "input_rows": 1,
+        "operator": "FOR",
+        "output_rows": 6,
+        "time_us": 82
+      },
+      {
+        "estimated_binding_bytes": 624,
+        "input_rows": 6,
+        "operator": "LET",
+        "output_rows": 6,
+        "time_us": 347
+      },
+      {
+        "estimated_binding_bytes": 416,
+        "input_rows": 6,
+        "operator": "FILTER",
+        "output_rows": 4,
+        "time_us": 3
+      },
+      {
+        "estimated_binding_bytes": 416,
+        "input_rows": 4,
+        "operator": "SORT",
+        "output_rows": 4,
+        "time_us": 11
+      },
+      {
+        "input_rows": 4,
+        "operator": "RETURN",
+        "output_rows": 4,
+        "time_us": 0
+      }
+    ],
     "timing": {
-      "collection_scan_us": 46,
-      "filter_us": 0,
-      "let_clauses_us": 79,
+      "collection_scan_us": 82,
+      "filter_us": 1,
+      "let_clauses_us": 197,
       "limit_us": 0,
       "return_projection_us": 0,
-      "sort_us": 2,
-      "total_us": 218
+      "sort_us": 11,
+      "total_us": 467
     },
     "warnings": []
   }
@@ -288,7 +325,7 @@ FOR s IN stores
     "collections": [
       {
         "access_type": "geo_index_sort",
-        "documents_count": 0,
+        "documents_count": 4,
         "index_type": "Geo",
         "index_used": "stores_location",
         "name": "stores",
@@ -303,16 +340,46 @@ FOR s IN stores
     "sort": {
       "direction": "ASC",
       "field": "DISTANCE(s.location.lat, s.location.lon, 48.85, 2.35)",
-      "time_us": 5
+      "time_us": 7
     },
+    "steps": [
+      {
+        "detail": "geo_index_sort using stores_location",
+        "estimated_binding_bytes": 288,
+        "input_rows": 1,
+        "operator": "FOR",
+        "output_rows": 4,
+        "time_us": 22
+      },
+      {
+        "estimated_binding_bytes": 288,
+        "input_rows": 4,
+        "operator": "SORT",
+        "output_rows": 4,
+        "time_us": 7
+      },
+      {
+        "estimated_binding_bytes": 144,
+        "input_rows": 4,
+        "operator": "LIMIT",
+        "output_rows": 2,
+        "time_us": 2
+      },
+      {
+        "input_rows": 2,
+        "operator": "RETURN",
+        "output_rows": 2,
+        "time_us": 0
+      }
+    ],
     "timing": {
-      "collection_scan_us": 33,
+      "collection_scan_us": 22,
       "filter_us": 0,
       "let_clauses_us": 0,
-      "limit_us": 1,
+      "limit_us": 2,
       "return_projection_us": 0,
-      "sort_us": 5,
-      "total_us": 98
+      "sort_us": 7,
+      "total_us": 87
     },
     "warnings": [
       "optimizer: SORT DISTANCE(...) LIMIT served by geo index 'stores_location'"
@@ -346,7 +413,7 @@ FOR hit IN FULLTEXT("books", "description", "empire")
     "collections": [
       {
         "access_type": "full_scan",
-        "documents_count": 0,
+        "documents_count": 2,
         "index_type": null,
         "index_used": null,
         "name": "",
@@ -359,14 +426,30 @@ FOR hit IN FULLTEXT("books", "description", "empire")
     "let_bindings": [],
     "limit": null,
     "sort": null,
+    "steps": [
+      {
+        "detail": "full_scan: no leading FILTER for an index lookup",
+        "estimated_binding_bytes": 144,
+        "input_rows": 1,
+        "operator": "FOR",
+        "output_rows": 2,
+        "time_us": 153
+      },
+      {
+        "input_rows": 2,
+        "operator": "RETURN",
+        "output_rows": 2,
+        "time_us": 0
+      }
+    ],
     "timing": {
-      "collection_scan_us": 117,
+      "collection_scan_us": 153,
       "filter_us": 0,
       "let_clauses_us": 0,
       "limit_us": 0,
       "return_projection_us": 0,
       "sort_us": 0,
-      "total_us": 122
+      "total_us": 179
     },
     "warnings": []
   }
@@ -553,3 +636,28 @@ stored, with `analyze` or without, and even when the text is
 `EXPLAIN ANALYZE INSERT …`. To run a write and see its plan, send
 `EXPLAIN ANALYZE` as a query, as on this page. [Queries](/docs/api-queries)
 describes the endpoint.
+
+## Reading operator profiles
+
+On profiled reads, `steps` lists the operators measured by ANALYZE. Each
+entry gives input and output row counts and elapsed microseconds. A FOR
+takes outer bindings as input. Use the collection's `documents_count`
+for documents scanned. A fused FOR and COLLECT has one duration. Its
+FILTER counts are available in `filters`. The detail names the chosen
+index or explains the scan when available.
+
+Adjacent scalar aggregate subqueries can appear as one SHARED COLLECT.
+Its input counts documents and its output is one context containing the
+aggregate bindings. The first LET carries the combined duration in
+`let_bindings`. Separate LET steps can explain why sharing was skipped.
+
+`estimated_binding_bytes` estimates shallow storage for the output
+contexts and binding slots, sampling at most 32 contexts. It excludes
+allocated strings, document contents, accumulator state and spare
+capacity. It cannot predict peak memory. A missing estimate is unknown.
+
+The profiler models the query pipeline. Its execution may differ from
+optimized execution, especially for subqueries. Some reads, including
+PAGINATE with FACETS, report a single QUERY step measuring the whole
+execution with estimated accesses. Plans without execution and writes
+omit steps.

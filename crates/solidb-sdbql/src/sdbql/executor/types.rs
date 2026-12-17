@@ -235,9 +235,24 @@ impl QueryPrincipal {
     }
 }
 
+/// A measured operator or fused set of operators in the profiling pipeline.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct OperatorProfile {
+    pub operator: String,
+    pub input_rows: usize,
+    pub output_rows: usize,
+    pub time_us: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estimated_binding_bytes: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
 /// Query execution plan with timing information
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QueryExplain {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<OperatorProfile>,
     /// Collections accessed by the query
     pub collections: Vec<CollectionAccess>,
     /// LET clause bindings

@@ -37,5 +37,7 @@ FOR o IN [{store:"a", amount:4},{store:"a", amount:8}]
   RETURN stores
 '''
 result = '''
-[[{"key":"a","orders":2,"revenue":12}]]
+[
+  [{"key": "a", "orders": 2, "revenue": 12}]
+]
 '''

@@ -73,11 +73,21 @@ fn candidate(binding: &LetClause) -> Option<&Query> {
 }
 
 impl QueryExecutor<'_> {
-    pub(super) fn share_collect(&self, lets: &[LetClause], ctx: &mut Context) -> DbResult<usize> {
+    pub(in crate::sdbql::executor) fn share_collect(
+        &self,
+        lets: &[LetClause],
+        ctx: &mut Context,
+        report: impl FnOnce(usize, &str),
+    ) -> DbResult<usize> {
         if lets.len() < 2 || !self.stream_collect || self.tx_writer.is_some() {
+            report(
+                0,
+                "requires adjacent LETs, streaming enabled and no transaction",
+            );
             return Ok(0);
         }
         let Some(q) = candidate(&lets[0]) else {
+            report(0, "first LET is not a supported scalar aggregate");
             return Ok(0);
         };
         let end = q.body_clauses.len() - 1;
@@ -103,6 +113,10 @@ impl QueryExecutor<'_> {
             count += 1;
         }
         if count < 2 {
+            report(
+                0,
+                "no adjacent aggregate with a compatible source and filters",
+            );
             return Ok(0);
         }
         let BodyClause::For(source) = &prefix[0] else {
@@ -115,6 +129,7 @@ impl QueryExecutor<'_> {
                     .scan_collect_source(source, rows)
                     .is_none_or(|c| !c.get_all_indexes().is_empty()))
         {
+            report(0, "row policy, unavailable source or indexed filter");
             return Ok(0);
         }
         let mut clauses = q.body_clauses.clone();
@@ -144,6 +159,7 @@ impl QueryExecutor<'_> {
                     query,
                     &mut |e| matches!(e,Expression::BindVariable(k) if !self.bind_vars.contains_key(k)),
                 ) {
+                    report(0, "missing bind variable");
                     return Ok(0);
                 }
                 a.argument = Some(match (a.function.as_str(), a.argument.take()) {
@@ -158,13 +174,17 @@ impl QueryExecutor<'_> {
                             false_expr: Box::new(Expression::Literal(Value::Null)),
                         }
                     }
-                    _ => return Ok(0),
+                    _ => {
+                        report(0, "aggregate cannot absorb its final filter");
+                        return Ok(0);
+                    }
                 });
             }
             a.variable = format!("\0aggregate{i}");
             merged.aggregates.push(a);
         }
         let Some(mut run) = self.try_scan_collect(&clauses, 0, rows)? else {
+            report(0, "streaming fold unavailable");
             return Ok(0);
         };
         self.hold_subquery_rows(run.rows.len() * count)?;
@@ -179,6 +199,7 @@ impl QueryExecutor<'_> {
                 .collect();
             ctx.insert(l.variable.clone(), Value::Array(values));
         }
+        report(run.scanned, &source.collection);
         Ok(count)
     }
 }

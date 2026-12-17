@@ -23,6 +23,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p>EXPLAIN ANALYZE reports measured operator steps, shared aggregate scans and estimates for row bindings.</p>
     <p>PAGINATE FACETS counts values before pagination and an optional final filter.</p>
     <p>AGGREGATE_BY computes several metrics per key and supports independent groupings over the same input.</p>
     <p>DOCUMENT_FIELDS reads multiple nested fields while preserving key order and missing positions.</p>

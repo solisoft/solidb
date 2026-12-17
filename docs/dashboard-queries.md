@@ -115,3 +115,59 @@ on a Ryzen 7 255. Separate runs can vary with machine load.
 The DOCUMENT control varied substantially. An experimental multi-get
 also failed to show an improvement and was discarded. These timings do
 not establish a production latency bound.
+
+## Combining counts and page results
+
+Use the main FILTER for access restrictions. A FILTER following FACETS
+limits the total and the displayed rows while keeping the counts for
+other tabs. A simple page scan retains the requested prefix for sorting
+and one counter per distinct facet label. Adding facets can require
+reading documents that an ordered index alone would have skipped.
+
+```sdbql
+FOR o IN orders
+  FILTER o.store IN @allowed
+  SORT o.created DESC
+  PAGINATE @page, @size FACETS {states:o.state, channels:o.channel}
+  FILTER o.state == @selected
+  RETURN o._key
+```
+
+For typed keys and several metrics, use independent grouping expressions.
+Each group holds its own accumulators. The two distributions below share
+input rows. They do not form a cross product.
+
+```sdbql
+FOR o IN orders
+  FILTER o.store IN @allowed
+  COLLECT AGGREGATE
+    stores = AGGREGATE_BY(o.store, {orders:COUNT(), revenue:SUM(o.amount)}),
+    channels = AGGREGATE_BY(o.channel, {orders:COUNT(), paid:COUNT_IF(o.paid)})
+  RETURN {stores, channels}
+```
+
+Read related records with
+`DOCUMENT_FIELDS("customers", @keys, ["name", "address.city"])`.
+The same visibility and batching rules apply as for DOCUMENT_FIELD.
+All of these operations are read-time computations. They add no persistent
+index or write-time maintenance. Prefix a read with EXPLAIN ANALYZE to
+see measured steps. Combined operators share a duration. Binding size
+estimates exclude document contents and aggregate state.
+
+### Local measurements for the new queries
+
+Same 401,024-document fixture, processor and direct executor command as
+above, with one warm-up and eleven uncached samples per query. The two
+groupings compute COUNT and SUM independently by tag and by SKU. The
+page requests return 20 keys with the same two-field sort and no index.
+
+| Query | Median ms | p95 ms |
+| --- | ---: | ---: |
+| Page with total | 265.05 | 267.80 |
+| Page with total and a tag facet | 341.09 | 345.93 |
+| Two AGGREGATE_BY expressions | 383.04 | 391.49 |
+
+The extra facet took 76 ms at the median on this fixture. A shared
+scan saves document visits but still evaluates each grouping and updates
+its state per row. These figures exclude network traffic, user-specific
+visibility rules and projection refresh. They do not compare storage engines.

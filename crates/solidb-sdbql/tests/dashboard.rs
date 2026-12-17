@@ -175,6 +175,10 @@ fn permissions() {
         .unwrap();
     assert_eq!(page[0]["items"], json!(["d2"]));
     assert_eq!(page[0]["total"], 1);
+    let p = exec
+        .execute(&parse("FOR i IN items PAGINATE 1,3 FACETS {tags:i.tag} RETURN i._key").unwrap())
+        .unwrap();
+    assert_eq!(p[0]["facets"], json!({"tags":{"a":1}}));
 }
 
 #[test]
@@ -209,6 +213,8 @@ fn timings() {
         ("shared", shared),
         ("facet", facet),
         ("page", page),
+        ("page with facets", "FOR i IN items SORT i.sku DESC, i._key ASC PAGINATE 1,20 FACETS {tags:i.tag} RETURN i._key"),
+        ("two groupings", "FOR i IN items COLLECT AGGREGATE a=AGGREGATE_BY(i.tag,{n:COUNT(),s:SUM(i.amount)}),b=AGGREGATE_BY(i.sku,{n:COUNT(),s:SUM(i.amount)}) RETURN [a,b]"),
     ] {
         let q = parse(sql).unwrap();
         let result = exec.execute(&q).unwrap();
@@ -253,6 +259,12 @@ fn indexed_and_deep_pages() {
         false,
     )
     .unwrap();
+    let faceted = measured(
+        &e,
+        "FOR i IN items SORT i.sku PAGINATE 205,5 FACETS {tags:i.tag} RETURN i.sku",
+        Some(1024),
+    );
+    assert_eq!(faceted[0]["facets"], json!({"tags":{"a":512,"b":512}}));
     let rows = measured(
         &e,
         "FOR i IN items SORT i.sku PAGINATE 205,5 RETURN i.sku",
@@ -508,4 +520,21 @@ fn page_facets() {
     let v = run("FOR i IN [] PAGINATE 1,1 FACETS {tags:i} RETURN i").unwrap();
     assert_eq!(v[0]["facets"], json!({"tags":{}}));
     assert!(parse("FOR v IN [1] PAGINATE 1,1 FACETS {a:v,a:v} RETURN v").is_err());
+}
+
+#[test]
+fn operator_profiles() {
+    let (_d, e) = setup();
+    let exec = QueryExecutor::with_database(&e, "shop".into());
+    let run = |s: &str| exec.execute(&parse(s).unwrap()).unwrap().remove(0);
+    let q = "FOR i IN items FILTER i.sku >= 4 COLLECT AGGREGATE n=SUM(i.amount) RETURN n";
+    assert!(run(&format!("EXPLAIN {q}")).get("steps").is_none());
+    let p = run(&format!("EXPLAIN ANALYZE {q}"));
+    assert_eq!(p["steps"][0]["operator"], "FOR + COLLECT");
+    assert_eq!(p["steps"][0]["output_rows"], 1);
+    assert!(p["steps"][0]["estimated_binding_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(p["documents_scanned"], 1024);
+    let p=run("EXPLAIN ANALYZE LET a=(FOR i IN items COLLECT AGGREGATE n=SUM(i.amount) RETURN n) LET b=(FOR i IN items COLLECT AGGREGATE n=COUNT() RETURN n) RETURN [a,b]");
+    assert_eq!(p["steps"][0]["operator"], "SHARED COLLECT");
+    assert_eq!(p["documents_scanned"], 1024);
 }

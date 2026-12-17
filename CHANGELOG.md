@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- EXPLAIN ANALYZE reports measured operator steps, shared aggregate scans and estimates for row bindings.
 - PAGINATE FACETS counts values before pagination and an optional final filter.
 - AGGREGATE_BY computes several metrics per key and supports independent groupings over the same input.
 - DOCUMENT_FIELDS reads multiple nested fields while preserving key order and missing positions.

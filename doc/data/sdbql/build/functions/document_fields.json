@@ -51,7 +51,7 @@
    "text_html": "",
    "query": "RETURN DOCUMENT_FIELDS(\"customers\", [\"ada\", \"nobody\", \"ada\"], [\"name\"])",
    "bind": [],
-   "result": "[{\"name\":\"Ada Morel\"}, null, {\"name\":\"Ada Morel\"}]",
+   "result": "[{\"name\": \"Ada Morel\"}, null, {\"name\": \"Ada Morel\"}]",
    "error": "",
    "volatile": false,
    "not_run": "",

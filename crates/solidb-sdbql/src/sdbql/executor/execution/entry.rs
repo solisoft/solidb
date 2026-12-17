@@ -386,7 +386,7 @@ impl<'a> QueryExecutor<'a> {
     fn bind_pre_for_lets(&self, query: &Query, bindings: &mut Context) -> DbResult<()> {
         let mut remaining = query.let_clauses.as_slice();
         while let Some((head, rest)) = remaining.split_first() {
-            let n = self.share_collect(remaining, bindings)?;
+            let n = self.share_collect(remaining, bindings, |_, _| {})?;
             if n == 0 {
                 self.bind_let(head, bindings)?;
                 remaining = rest;

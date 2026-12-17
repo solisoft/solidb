@@ -44,7 +44,7 @@
    "text_html": "",
    "query": "FOR o IN [{store:\"a\", amount:4},{store:\"a\", amount:8}]\n  COLLECT AGGREGATE stores = AGGREGATE_BY(o.store, {orders:COUNT(), revenue:SUM(o.amount)})\n  RETURN stores",
    "bind": [],
-   "result": "[[{\"key\":\"a\",\"orders\":2,\"revenue\":12}]]",
+   "result": "[\n  [{\"key\": \"a\", \"orders\": 2, \"revenue\": 12}]\n]",
    "error": "",
    "volatile": false,
    "not_run": "",
