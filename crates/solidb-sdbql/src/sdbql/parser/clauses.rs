@@ -910,6 +910,64 @@ impl Parser {
                     Some(self.with_in_allowed(|p| p.parse_expression())?)
                 };
 
+                // Keep metric arguments in the expression tree so projection,
+                // bind substitution and dependency checks see every input.
+                if func == "AGGREGATE_BY" {
+                    let invalid = || {
+                        DbError::ParseError("AGGREGATE_BY expects a key and named COUNT, COUNT_IF, SUM, AVG, MIN or MAX metrics".into())
+                    };
+                    let key = arg.ok_or_else(invalid)?;
+                    self.expect(Token::Comma)?;
+                    let Expression::Object(spec) =
+                        self.with_in_allowed(|p| p.parse_expression())?
+                    else {
+                        return Err(invalid());
+                    };
+                    self.expect(Token::RightParen)?;
+                    if spec.is_empty() {
+                        return Err(invalid());
+                    }
+                    let mut inputs = Vec::new();
+                    let mut options = Vec::new();
+                    let mut names = std::collections::HashSet::new();
+                    for (field, metric) in spec {
+                        let Expression::FunctionCall { name, mut args } = metric else {
+                            return Err(invalid());
+                        };
+                        let name = name.to_ascii_uppercase();
+                        if field == "key"
+                            || !names.insert(field.clone())
+                            || !matches!(
+                                (name.as_str(), args.len()),
+                                ("COUNT", 0 | 1) | ("COUNT_IF" | "SUM" | "AVG" | "MIN" | "MAX", 1)
+                            )
+                        {
+                            return Err(invalid());
+                        }
+                        options.push(Expression::Literal(serde_json::json!([
+                            field,
+                            name,
+                            !args.is_empty()
+                        ])));
+                        inputs.push(
+                            args.pop()
+                                .unwrap_or(Expression::Literal(serde_json::Value::Null)),
+                        );
+                    }
+                    aggregates.push(AggregateExpr {
+                        variable: var,
+                        function: func,
+                        argument: Some(Expression::Array(vec![key, Expression::Array(inputs)])),
+                        options,
+                        order: Vec::new(),
+                        limit: None,
+                    });
+                    if matches!(self.current_token(), Token::Comma) {
+                        self.advance();
+                        continue;
+                    }
+                    break;
+                }
                 // Lower TOP_K_BY(value, key, k) to the bounded ordered
                 // aggregate, retaining its input-order tie breaking.
                 if func == "TOP_K_BY" {

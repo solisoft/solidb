@@ -443,3 +443,41 @@ fn multi_projection() {
     );
     assert!(run("RETURN DOCUMENT_FIELDS('items','d1',['meta..v'])").is_err());
 }
+
+#[test]
+fn aggregate_by() {
+    let (_d, e) = setup();
+    let out=measured(&e,"FOR i IN items COLLECT AGGREGATE a=AGGREGATE_BY(i.tag,{n:COUNT(),s:SUM(i.amount),done:COUNT_IF(i.sku < 2)}), b=AGGREGATE_BY(i.amount,{lo:MIN(i.sku),hi:MAX(i.sku),avg:AVG(i.sku)}) RETURN [a,b]",Some(1024));
+    assert_eq!(out[0][0].as_array().unwrap().len(), 2);
+    for v in out[0][0].as_array().unwrap() {
+        assert_eq!(v["n"], 512);
+        assert_eq!(v["s"], 512);
+        assert_eq!(v["done"], 1);
+    }
+    assert_eq!(out[0][1], json!([{"key":1,"lo":0,"hi":1023,"avg":511.5}]));
+    let run = |s| {
+        QueryExecutor::with_database(&e, "shop".into())
+            .with_max_intermediate_rows(20)
+            .execute(&parse(s).unwrap())
+    };
+    assert_eq!(
+        run("FOR v IN [1,'1',1.0,null] COLLECT AGGREGATE g=AGGREGATE_BY(v,{n:COUNT(v)}) RETURN g")
+            .unwrap(),
+        [json!([{"key":1,"n":2},{"key":"1","n":1},{"key":null,"n":0}])]
+    );
+    assert!(
+        run("FOR v IN items COLLECT AGGREGATE g=AGGREGATE_BY(v.sku,{n:COUNT()}) RETURN g").is_err()
+    );
+    for spec in [
+        "{}",
+        "{key:COUNT()}",
+        "{s:SUM()}",
+        "{a:COUNT(),a:SUM(v)}",
+        "{x:PUSH(v)}",
+    ] {
+        assert!(parse(&format!(
+            "FOR v IN [1] COLLECT AGGREGATE g=AGGREGATE_BY(v,{spec}) RETURN g"
+        ))
+        .is_err());
+    }
+}

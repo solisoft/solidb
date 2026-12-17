@@ -97,7 +97,10 @@
    "summary_html": "Gathers the values of a group into an array, in row order or in the order of its own ORDER BY."
   }
  ],
- "prev": null,
+ "prev": {
+  "name": "AGGREGATE_BY",
+  "href": "/docs/sdbql/functions/aggregate_by"
+ },
  "next": {
   "name": "APPROX_COUNT_DISTINCT_IF",
   "href": "/docs/sdbql/functions/approx_count_distinct_if"

@@ -441,6 +441,62 @@ fn pair_of(value: Datum<'_>) -> Option<(Value, Value)> {
     }
 }
 
+/// Independent, ordered groups in a single COLLECT. Only fixed-size
+/// accumulators are admitted. Each new group consumes one retained row.
+#[derive(Default)]
+pub(super) struct GroupMetrics {
+    index: Positions,
+    keys: Vec<Value>,
+    metrics: Vec<(String, AggregateAccumulator)>,
+    rows: Vec<Vec<AggregateAccumulator>>,
+}
+impl GroupMetrics {
+    fn slot(&mut self, key: Value) -> (&mut Vec<AggregateAccumulator>, bool) {
+        let i = self
+            .index
+            .distinct_position(&self.keys, &Datum::of(Cow::Borrowed(&key)));
+        let new = i == self.keys.len();
+        if new {
+            self.keys.push(key);
+            self.rows
+                .push(self.metrics.iter().map(|(_, a)| a.duplicate()).collect());
+        }
+        (&mut self.rows[i], new)
+    }
+    fn duplicate(&self) -> Self {
+        Self {
+            index: self.index.clone(),
+            keys: self.keys.clone(),
+            metrics: self
+                .metrics
+                .iter()
+                .map(|(k, a)| (k.clone(), a.duplicate()))
+                .collect(),
+            rows: self
+                .rows
+                .iter()
+                .map(|row| row.iter().map(AggregateAccumulator::duplicate).collect())
+                .collect(),
+        }
+    }
+    fn finish(self) -> Value {
+        Value::Array(
+            self.keys
+                .into_iter()
+                .zip(self.rows)
+                .map(|(key, row)| {
+                    let mut obj = serde_json::Map::new();
+                    obj.insert("key".into(), key);
+                    for ((name, _), acc) in self.metrics.iter().zip(row) {
+                        obj.insert(name.clone(), acc.finish(&[]));
+                    }
+                    Value::Object(obj)
+                })
+                .collect(),
+        )
+    }
+}
+
 /// Retain a key only on its first numeric contribution. Keep input order
 /// (including the first representation of equal keys) like UNIQUE. Partial
 /// sums over arbitrary partitions cannot preserve that choice in general.
@@ -634,6 +690,7 @@ pub(super) enum AggregateAccumulator {
     CountRows(i64),
     CountNonNull(i64),
     Sum(ExactSum),
+    ByGroup(Box<GroupMetrics>),
     ByKey(Box<KeyedSums>),
     Distribution(Box<Distribution>),
     Avg {
@@ -953,6 +1010,30 @@ impl AggregateAccumulator {
         agg: &crate::sdbql::ast::AggregateExpr,
         ex: &super::QueryExecutor<'_>,
     ) -> DbResult<Self> {
+        if agg.function == "AGGREGATE_BY" {
+            let invalid = || DbError::ExecutionError("Invalid AGGREGATE_BY metric".into());
+            let mut groups = GroupMetrics::default();
+            for option in &agg.options {
+                let Expression::Literal(Value::Array(spec)) = option else {
+                    return Err(invalid());
+                };
+                let [Value::String(field), Value::String(name), Value::Bool(has_arg)] =
+                    spec.as_slice()
+                else {
+                    return Err(invalid());
+                };
+                if !matches!(
+                    name.as_str(),
+                    "COUNT" | "COUNT_IF" | "SUM" | "AVG" | "MIN" | "MAX"
+                ) {
+                    return Err(invalid());
+                }
+                groups
+                    .metrics
+                    .push((field.clone(), Self::new(name, *has_arg)?));
+            }
+            return Ok(Self::ByGroup(Box::new(groups)));
+        }
         if agg.function == "FACET" {
             return Ok(Self::Distribution(Box::new(Distribution::Facet(
                 HashMap::new(),
@@ -1192,6 +1273,16 @@ impl AggregateAccumulator {
                 false
             }
             Self::Distribution(_) => unreachable!("folded with a bucket budget"),
+            Self::ByGroup(groups) => {
+                let Some((key, Value::Array(inputs))) = value.and_then(pair_of) else {
+                    return false;
+                };
+                let (row, new) = groups.slot(key);
+                for (acc, input) in row.iter_mut().zip(inputs) {
+                    acc.push(Some(Datum::of(Cow::Owned(input))), ordinal);
+                }
+                new
+            }
             Self::ByKey(sums) => match value.and_then(pair_of) {
                 Some((key, Value::Number(n))) => sums.add(Datum::of(Cow::Owned(key)), &n),
                 _ => false,
@@ -1840,6 +1931,7 @@ impl AggregateAccumulator {
             Self::CountNonNull(n) => Self::CountNonNull(*n),
             Self::Sum(sum) => Self::Sum(sum.clone()),
             Self::Distribution(d) => Self::Distribution(d.clone()),
+            Self::ByGroup(g) => Self::ByGroup(Box::new(g.duplicate())),
             Self::ByKey(sums) => Self::ByKey(sums.clone()),
             Self::Avg { sum, count } => Self::Avg {
                 sum: sum.clone(),
@@ -2086,6 +2178,17 @@ impl AggregateAccumulator {
             }
             // ROLLUP/CUBE combine the detail distributions in group order.
             (Self::Distribution(a), Self::Distribution(b)) => a.merge(*b),
+            (Self::ByGroup(a), Self::ByGroup(b)) => {
+                let mut dropped = 0;
+                for (key, row) in b.keys.into_iter().zip(b.rows) {
+                    let (target, new) = a.slot(key);
+                    dropped += usize::from(!new);
+                    for (acc, part) in target.iter_mut().zip(row) {
+                        acc.merge(part);
+                    }
+                }
+                dropped
+            }
             (Self::ByKey(a), Self::ByKey(b)) => {
                 let mut dropped = 0;
                 for (key, sum) in b.keys.into_iter().zip(b.sums) {
@@ -2309,6 +2412,7 @@ impl AggregateAccumulator {
             Self::CountRows(n) | Self::CountNonNull(n) => Value::Number(n.into()),
             Self::Sum(sum) => sum.integer().unwrap_or_else(|| float_value(sum.value())),
             Self::Distribution(d) => d.finish(),
+            Self::ByGroup(g) => g.finish(),
             Self::ByKey(sums) => sums.finish(),
             Self::Avg { count: 0, .. } => Value::Null,
             Self::Avg { sum, count } => float_value(sum.value() / count as f64),

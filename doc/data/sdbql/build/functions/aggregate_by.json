@@ -1,0 +1,79 @@
+{
+ "name": "AGGREGATE_BY",
+ "slug": "aggregate_by",
+ "category": "aggregate",
+ "category_title": "COLLECT aggregates",
+ "forms": [
+  "aggregate"
+ ],
+ "since": null,
+ "summary": "Computes several running aggregates per distinct key.",
+ "summary_html": "Computes several running aggregates per distinct key.",
+ "signatures": [
+  {
+   "text": "AGGREGATE_BY(key, metrics)",
+   "html": "<span class=\"sg-fn\">AGGREGATE_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"key\">key</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"metrics\">metrics</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "key",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "A grouping expression."
+  },
+  {
+   "name": "metrics",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "An object literal with one or more named aggregate calls."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "One object per distinct key."
+ },
+ "description_html": "<p>Use several calls in one <a href=\"/docs/sdbql/collect\">COLLECT AGGREGATE</a> to group the same input independently by different dimensions. Each result contains the first representation of the key and its named metrics in first encounter order. Keys use grouping equality. Missing keys join the null group.</p>",
+ "notes_html": "<ul><li>Use COUNT(), COUNT(value), COUNT_IF(condition), SUM, AVG, MIN or MAX. Names must be unique and key is reserved.</li><li>Each distinct group counts towards the intermediate row limit. Empty input yields an empty array.</li><li>Subtotals merge detail groups in creation order.</li></ul>",
+ "examples": [
+  {
+   "title": "Count and total orders by store",
+   "text_html": "",
+   "query": "FOR o IN [{store:\"a\", amount:4},{store:\"a\", amount:8}]\n  COLLECT AGGREGATE stores = AGGREGATE_BY(o.store, {orders:COUNT(), revenue:SUM(o.amount)})\n  RETURN stores",
+   "bind": [],
+   "result": "[[{\"key\":\"a\",\"orders\":2,\"revenue\":12}]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SUM_BY_KEY",
+   "href": "/docs/sdbql/functions/sum_by_key",
+   "summary": "Returns one sum per distinct key within a group.",
+   "summary_html": "Returns one sum per distinct key within a group."
+  },
+  {
+   "name": "FACET",
+   "href": "/docs/sdbql/functions/facet",
+   "summary": "Counts the rows that contain each distinct label.",
+   "summary_html": "Counts the rows that contain each distinct label."
+  },
+  {
+   "name": "COUNT_IF",
+   "href": "/docs/sdbql/functions/count_if",
+   "summary": "Counts the rows of a group where a condition is truthy.",
+   "summary_html": "Counts the rows of a group where a condition is truthy."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "ANY_VALUE",
+  "href": "/docs/sdbql/functions/any_value"
+ }
+}
