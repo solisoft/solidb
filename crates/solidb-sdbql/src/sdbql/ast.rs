@@ -1590,6 +1590,11 @@ pub enum UnaryOperator {
     Not,
     Negate,
     BitwiseNot,
+    /// Sort-only modifier. Kept on the expression for visitors and to
+    /// prevent plans that assume the index's native null placement.
+    Nulls {
+        first: bool,
+    },
 }
 
 #[cfg(test)]

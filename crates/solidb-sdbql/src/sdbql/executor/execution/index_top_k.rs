@@ -220,7 +220,7 @@ impl QueryExecutor<'_> {
                 let keys = plan
                     .sort
                     .iter()
-                    .map(|(expr, _)| self.sort_key(expr, &ctx))
+                    .map(|(expr, asc)| self.sort_key(expr, *asc, &ctx))
                     .collect::<DbResult<Vec<_>>>()?;
                 let at = seq;
                 seq += 1;

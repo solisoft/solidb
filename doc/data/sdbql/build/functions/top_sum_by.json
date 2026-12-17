@@ -51,7 +51,7 @@
    "text_html": "",
    "query": "FOR o IN [[\"a\",4],[\"b\",6],[\"a\",3]]\n  COLLECT AGGREGATE best = TOP_SUM_BY(o[0],o[1],1)\n  RETURN best",
    "bind": [],
-   "result": "[[{\"key\":\"a\",\"amount\":7}]]",
+   "result": "[\n  [{\"amount\": 7, \"key\": \"a\"}]\n]",
    "error": "",
    "volatile": false,
    "not_run": "",

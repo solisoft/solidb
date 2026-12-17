@@ -667,3 +667,33 @@ fn top_sum() {
         [json!([])]
     );
 }
+
+#[test]
+fn sort_nulls() {
+    let (_d, e) = setup();
+    let q =
+        parse("FOR i IN [{v:2},{},{v:1},{v:null}] SORT i.v @dir NULLS LAST RETURN i.v").unwrap();
+    for (dir, expected) in [
+        ("ASC", json!([1, 2, null, null])),
+        ("DESC", json!([2, 1, null, null])),
+    ] {
+        let exec = QueryExecutor::with_database_and_bind_vars(
+            &e,
+            "shop".into(),
+            [("dir".into(), json!(dir))].into(),
+        );
+        assert_eq!(Value::Array(exec.execute(&q).unwrap()), expected);
+    }
+    let exec = QueryExecutor::with_database(&e, "shop".into());
+    let run = |s: &str| exec.execute(&parse(s).unwrap()).unwrap();
+    assert_eq!(
+        run("FOR v IN [2,1,null,3] SORT v DESC NULLS FIRST LIMIT 2 RETURN v"),
+        [json!(null), json!(3)]
+    );
+    assert_eq!(
+        run("FOR v IN [null,2,1] SORT v NULLS LAST PAGINATE 1,2 RETURN v")[0]["items"],
+        json!([1, 2])
+    );
+    assert_eq!(run("FOR v IN [{n:1,id:1},{id:2},{n:null,id:3}] SORT v.n ASC NULLS LAST,v.id DESC RETURN v.id"),[json!(1),json!(3),json!(2)]);
+    assert!(parse("FOR v IN [] SORT v NULLS OTHER RETURN v").is_err());
+}

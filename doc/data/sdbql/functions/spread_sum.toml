@@ -78,5 +78,7 @@ FOR hours IN [6]
   RETURN work
 '''
 result = '''
-[{"2024-02-01":{"hours":2.0,"cost":10.0}}]
+[
+  {"2024-02-01": {"cost": 10.0, "hours": 2.0}}
+]
 '''

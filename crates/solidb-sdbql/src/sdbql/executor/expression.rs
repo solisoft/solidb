@@ -220,8 +220,23 @@ impl<'a> QueryExecutor<'a> {
     pub(in crate::sdbql::executor) fn sort_key(
         &self,
         expr: &Expression,
+        ascending: bool,
         ctx: &Context,
     ) -> DbResult<Value> {
+        if let Expression::UnaryOp {
+            op: UnaryOperator::Nulls { first },
+            operand,
+        } = expr
+        {
+            // Evaluate once, even for volatile expressions. A pair makes
+            // null sort high without a sentinel that collides with user data.
+            let value = self.sort_key(operand, ascending, ctx)?;
+            return if *first == ascending {
+                Ok(value)
+            } else {
+                Ok(Value::Array(vec![Value::Bool(value.is_null()), value]))
+            };
+        }
         match self.evaluate_expr_with_context(expr, ctx) {
             Ok(v) => Ok(v),
             Err(DbError::ExecutionError(message)) if is_query_mistake(&message) => {
@@ -254,7 +269,7 @@ impl<'a> QueryExecutor<'a> {
                 }
                 let keys = fields
                     .iter()
-                    .map(|(expr, _)| self.sort_key(expr, &ctx))
+                    .map(|(expr, asc)| self.sort_key(expr, *asc, &ctx))
                     .collect::<DbResult<Vec<_>>>()?;
                 Ok((keys, ctx))
             })
@@ -287,7 +302,7 @@ impl<'a> QueryExecutor<'a> {
                 }
                 let keys = fields
                     .iter()
-                    .map(|(expr, _)| self.sort_key(expr, &ctx))
+                    .map(|(expr, asc)| self.sort_key(expr, *asc, &ctx))
                     .collect::<DbResult<Vec<_>>>()?;
                 Ok((keys, index, ctx))
             })

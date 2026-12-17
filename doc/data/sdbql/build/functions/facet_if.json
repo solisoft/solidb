@@ -44,7 +44,7 @@
    "text_html": "",
    "query": "FOR p IN [{tags:[\"sale\",\"sale\"],stock:1},{tags:[\"blue\"],stock:0}]\n  COLLECT AGGREGATE counts = FACET_IF(p.tags,p.stock>0)\n  RETURN counts",
    "bind": [],
-   "result": "[{\"sale\":1}]",
+   "result": "[\n  {\"sale\": 1}\n]",
    "error": "",
    "volatile": false,
    "not_run": "",

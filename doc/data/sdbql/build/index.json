@@ -7350,7 +7350,7 @@
    "summary_html": "Puts the rows in order, by one value or by several.",
    "group": "Reading",
    "order": 22,
-   "syntax": "SORT expression [ASC | DESC] [, expression [ASC | DESC] …]",
+   "syntax": "SORT expression [ASC | DESC] [NULLS FIRST | NULLS LAST] [, …]",
    "keyword": true
   },
   {

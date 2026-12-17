@@ -166,6 +166,9 @@ pub fn format_expression(expr: &Expression) -> String {
                 _ => format_expression(operand),
             };
             match op {
+                UnaryOperator::Nulls { first } => {
+                    format!("{} NULLS {}", inner, if *first { "FIRST" } else { "LAST" })
+                }
                 UnaryOperator::Not => format!("NOT {}", inner),
                 UnaryOperator::Negate => format!("-{}", inner),
                 UnaryOperator::BitwiseNot => format!("~{}", inner),

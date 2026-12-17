@@ -36,5 +36,7 @@ FOR p IN [{tags:["sale","sale"],stock:1},{tags:["blue"],stock:0}]
   RETURN counts
 '''
 result = '''
-[{"sale":1}]
+[
+  {"sale": 1}
+]
 '''

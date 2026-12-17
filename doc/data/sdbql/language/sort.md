@@ -2,7 +2,7 @@ title: SORT
 summary: Puts the rows in order, by one value or by several.
 group: Reading
 order: 22
-syntax: SORT expression [ASC | DESC] [, expression [ASC | DESC] …]
+syntax: SORT expression [ASC | DESC] [NULLS FIRST | NULLS LAST] [, …]
 
 `SORT` evaluates `expression` for each row and returns the rows in the order
 of the results, smallest first.
@@ -185,7 +185,7 @@ FOR x IN [3, "b", null, true, [1], { a: 1 }, 1.5, "a", false, []]
 Two arrays are compared element by element, and a shorter array comes before
 a longer one that starts the same way.
 
-## null and missing fields come first
+## Placement of null and missing fields
 
 A field that a document does not have sorts as `null`, and `null` comes
 before every other value. Farid has no email:
@@ -201,13 +201,15 @@ FOR c IN customers
 [null, "ada@example.com", "ben@example.org"]
 ```
 
-With `DESC` the same rows come last. To sort from A to Z and still keep the
-rows without a value at the end, sort first on whether the value is missing:
-`false` comes before `true`.
+With `DESC` the same rows come last by default. Write `NULLS FIRST` or
+`NULLS LAST` after each sort expression and its optional direction to
+choose placement explicitly. This also works with a bound direction.
+Non-default placement can require sorting instead of walking an index.
+The expression is evaluated once per row.
 
 ```sdbql
 FOR c IN customers
-  SORT c.email == null, c.email
+  SORT c.email ASC NULLS LAST
   RETURN c.email
 ```
 

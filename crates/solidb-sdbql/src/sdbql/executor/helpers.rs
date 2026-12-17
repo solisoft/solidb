@@ -455,6 +455,8 @@ pub fn evaluate_binary_op(left: &Value, op: &BinaryOperator, right: &Value) -> D
 #[inline]
 pub fn evaluate_unary_op(op: &UnaryOperator, operand: &Value) -> DbResult<Value> {
     match op {
+        // The sort key builder applies placement after direction binding.
+        UnaryOperator::Nulls { .. } => Ok(operand.clone()),
         UnaryOperator::Not => Ok(Value::Bool(!to_bool(operand))),
         // AQL: the operand is converted to a number first (`-null` is 0).
         UnaryOperator::Negate => Ok(match arith_operand(operand) {

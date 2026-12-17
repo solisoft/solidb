@@ -51,7 +51,7 @@
    "text_html": "",
    "query": "FOR o IN [{lines:[{sku:\"x\",qty:2},{sku:\"x\",qty:3}]},{lines:[]}]\n  COLLECT AGGREGATE units = AGGREGATE_EACH(o.lines, t -> t.sku, t -> {qty:SUM(t.qty)}), orders=COUNT()\n  RETURN {units,orders}",
    "bind": [],
-   "result": "[{\"units\":[{\"key\":\"x\",\"qty\":5}],\"orders\":2}]",
+   "result": "[\n  {\"orders\": 2, \"units\": [{\"key\": \"x\", \"qty\": 5}]}\n]",
    "error": "",
    "volatile": false,
    "not_run": "",

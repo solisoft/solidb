@@ -41,5 +41,7 @@ FOR o IN [["a",4],["b",6],["a",3]]
   RETURN best
 '''
 result = '''
-[[{"key":"a","amount":7}]]
+[
+  [{"amount": 7, "key": "a"}]
+]
 '''

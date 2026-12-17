@@ -23,6 +23,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <p>SORT accepts NULLS FIRST and NULLS LAST per sort key, including bound directions.</p>
     <p>TOP_SUM_BY ranks keys by their final sum and keeps first contribution order for ties.</p>
     <p>FACET_IF counts distinct labels per qualifying row in independent distributions.</p>
     <p>Simple PAGINATE FACETS queries now compare projected document fields directly and bind only retained rows.</p>

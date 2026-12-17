@@ -1819,6 +1819,29 @@ impl Parser {
                 _ => true, // Default to ascending
             };
 
+            let expression = if self.ident_eq("NULLS") {
+                self.advance();
+                let first = self.ident_eq("FIRST");
+                if !first && !self.ident_eq("LAST") {
+                    return Err(DbError::ParseError(
+                        "Expected FIRST or LAST after NULLS".into(),
+                    ));
+                }
+                self.advance();
+                let bound = bound_directions
+                    .last()
+                    .is_some_and(|(i, _)| *i == fields.len());
+                if !bound && first == ascending {
+                    expression
+                } else {
+                    Expression::UnaryOp {
+                        op: UnaryOperator::Nulls { first },
+                        operand: Box::new(expression),
+                    }
+                }
+            } else {
+                expression
+            };
             fields.push((expression, ascending));
 
             if matches!(self.current_token(), Token::Comma) {
