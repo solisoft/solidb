@@ -297,3 +297,18 @@ fn a_chain_that_doubles_at_every_level_is_refused() {
     // A shallow chain still translates.
     ok("SELECT ((a + b) + c) + d FROM t");
 }
+
+#[test]
+fn translated_nesting_is_bounded_even_for_flat_sql() {
+    // A left-associative chain costs little SQL parser recursion, but
+    // produces nested calls and parentheses in the target language.
+    let chain = |n| format!("SELECT 1{} AS result", " ~ 1".repeat(n));
+    fails(&chain(70), "nesting");
+    ok(&chain(5));
+    ok(&format!("SELECT '{}' AS text", "([{".repeat(90)));
+    let flat = (0..100)
+        .map(|i| format!("ABS({i}) AS x{i}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    ok(&format!("SELECT {flat}"));
+}

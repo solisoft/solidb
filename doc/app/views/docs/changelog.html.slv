@@ -23,7 +23,7 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
-    <p>No unreleased changes yet.</p>
+    <p>SQL translation now rejects expressions that expand beyond the SDBQL nesting limit, including in dry runs.</p>
   </section>
 
   <!-- 3.9.1 -->

@@ -48,16 +48,11 @@ pub(crate) enum Projection {
     Whole(String),
 }
 
-/// `(a AND b)` → `a AND b`, when the outer parentheses enclose it all.
-pub(crate) fn strip_parens(s: &str) -> &str {
-    let bytes = s.as_bytes();
-    if bytes.first() != Some(&b'(') || bytes.last() != Some(&b')') {
-        return s;
-    }
-    let mut depth = 0i32;
+/// Delimiters in generated strings and quoted identifiers are data.
+fn unquoted(s: &str) -> impl Iterator<Item = (usize, u8)> + '_ {
     let mut quote: Option<u8> = None;
     let mut escaped = false;
-    for (i, &c) in bytes.iter().enumerate() {
+    s.bytes().enumerate().filter(move |&(_, c)| {
         if let Some(q) = quote {
             if escaped {
                 escaped = false;
@@ -66,10 +61,45 @@ pub(crate) fn strip_parens(s: &str) -> &str {
             } else if c == q {
                 quote = None;
             }
-            continue;
+            return false;
         }
         match c {
             b'"' | b'\'' | b'`' => quote = Some(c),
+            _ => return true,
+        }
+        false
+    })
+}
+
+/// A flat SQL chain can expand to nested calls in SDBQL. The target parser
+/// spends two of its 64 levels on the query and its outer expression.
+pub(super) fn check_nesting(s: &str) -> DbResult<()> {
+    const MAX_DELIMITERS: usize = 64 - 2;
+    let mut depth = 0usize;
+    for (_, c) in unquoted(s) {
+        match c {
+            b'(' | b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_DELIMITERS {
+                    return Err(err("translated expression exceeds the SDBQL nesting limit"));
+                }
+            }
+            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// `(a AND b)` → `a AND b`, when the outer parentheses enclose it all.
+pub(crate) fn strip_parens(s: &str) -> &str {
+    let bytes = s.as_bytes();
+    if bytes.first() != Some(&b'(') || bytes.last() != Some(&b')') {
+        return s;
+    }
+    let mut depth = 0i32;
+    for (i, c) in unquoted(s) {
+        match c {
             b'(' => depth += 1,
             b')' => {
                 depth -= 1;

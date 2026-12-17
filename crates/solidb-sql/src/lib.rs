@@ -57,7 +57,9 @@ pub fn translate_sql_to_sdbql(sql: &str) -> DbResult<String> {
     };
     let mut translator = Translator::new(positional);
     translator.reserved.extend(tables);
-    translator.statement(statement)
+    let translated = translator.statement(statement)?;
+    query::check_nesting(&translated)?;
+    Ok(translated)
 }
 
 impl Translator {

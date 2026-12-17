@@ -382,3 +382,18 @@ async fn writes_and_returning() {
     ])
     .await;
 }
+
+#[tokio::test]
+async fn translation_and_dry_run_reject_excessive_generated_nesting() {
+    let app = App::new();
+    app.db("s", &[]).await;
+    let sql = format!("SELECT 1{} AS result", " ~ 1".repeat(70));
+    let message = "SQL parse error: translated expression exceeds the SDBQL nesting limit";
+    app.assert_rows(vec![
+        post("/_api/sql/translate", json!({"query":sql}), 400, message),
+        post(SQL, json!({"query":sql, "dry_run":true}), 400, message),
+        refused(&sql, message),
+        rows("SELECT 1 AS result", json!([{"result":1}])),
+    ])
+    .await;
+}

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- SQL translation now rejects expressions that expand beyond the SDBQL nesting limit, including in dry runs.
+
 ## [3.9.1](https://github.com/solisoft/solidb/compare/v3.9.0...v3.9.1) (2026-12-17)
 
 - [PAGINATE](docs/dashboard-queries.md) now counts matching entries in a two-field index and fetches only the requested documents when a single equality fixes the first field and the query sorts by the second in ascending order.
