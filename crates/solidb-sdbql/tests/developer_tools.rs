@@ -182,3 +182,35 @@ fn language_extensions() {
         assert!(parse(q).is_err(), "{q}")
     }
 }
+
+#[test]
+fn boundary_cases() {
+    let (_d, e) = setup();
+    for (q,v) in [
+        ("RETURN WEIGHTED_PERCENTILE([1,2],[7,93],7)",json!(1.0)),
+        ("RETURN WEIGHTED_PERCENTILE([1,2],[0,0],100)",Value::Null),
+        ("RETURN VECTOR_CENTROID([[1,2],[-1,-2]],true)",json!([0.0,0.0])),
+        ("RETURN JSON_PATCH([1],JSON_DIFF([1],{x:2}))",json!({"x":2})),
+        ("RETURN JSON_PATCH({'':1},JSON_DIFF({'':1},{'':2}))",json!({"":2})),
+        ("RETURN MERGE_INTERVALS([['2026-01-01','2026-01-02'],['2026-01-02','2026-01-04']],false)",json!([["2026-01-01","2026-01-02"],["2026-01-02","2026-01-04"]])),
+        ("RETURN GAP_FILL([{t:1,v:1},{t:3,v:3}],1)",json!([{"t":1,"v":1},{"t":2,"v":null},{"t":3,"v":3}])),
+        ("LET double=x -> x*2 RETURN MAP([1,2], x -> double(x))",json!([2,4])),
+        ("RETURN ZIP_WITH([],[],(x,y)->x+y)",json!([])),
+    ]{assert_eq!(run(&e,q),vec![v],"{q}")}
+    let many = (0..65).map(|_| "f(0)").collect::<Vec<_>>().join(",");
+    assert!(parse(&format!("LET f=x->x RETURN [{many}]")).is_err());
+    let plan = run(
+        &e,
+        "EXPLAIN ADVISOR FOR d IN items FILTER d.x==5 SORT d.x RETURN d",
+    );
+    for kind in ["full_scan", "sort"] {
+        assert!(
+            plan[0]["advice"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a["kind"] == kind),
+            "{plan:?}"
+        )
+    }
+}

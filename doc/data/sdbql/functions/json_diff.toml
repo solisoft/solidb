@@ -10,6 +10,7 @@ Apply the operations with [[JSON_PATCH]]. Objects are compared recursively using
 
 notes = '''
 - Changed arrays are replaced as a whole.
+- Changing a property with an empty name at the top level produces a root replacement so JSON_PATCH can apply it safely.
 '''
 
 [[params]]

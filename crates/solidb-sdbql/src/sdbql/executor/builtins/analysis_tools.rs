@@ -98,7 +98,14 @@ pub(super) fn evaluate(name: &str, args: &[Value]) -> DbResult<Value> {
                 return Err(error("Weight sum overflow"));
             }
             pairs.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
-            let threshold = total.value() * (p / 100.0);
+            // Multiply before dividing to keep exact frequency boundaries
+            // such as seven out of a hundred on the lower observation.
+            let product = total.value() * p;
+            let threshold = if product.is_finite() {
+                product / 100.0
+            } else {
+                total.value() * (p / 100.0)
+            };
             let mut running = ExactSum::default();
             for &(x, y) in &pairs {
                 running.add(y);

@@ -79,6 +79,12 @@ fn diff(a: &Value, b: &Value, path: &str, depth: usize, out: &mut Vec<Value>) ->
         return Err(bad("JSON_DIFF nesting limit exceeded"));
     }
     if let (Value::Object(a), Value::Object(b)) = (a, b) {
+        // The shared patch reader treats "/" as the root. Preserve the
+        // document when its top-level empty key changes, including deletion.
+        if path.is_empty() && a.get("") != b.get("") {
+            out.push(json!({"op":"replace","path":"","value":b}));
+            return Ok(());
+        }
         let child = |k: &str| format!("{path}/{}", k.replace('~', "~0").replace('/', "~1"));
         for (k, v) in a {
             if let Some(next) = b.get(k) {

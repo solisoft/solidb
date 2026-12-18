@@ -37,7 +37,7 @@
   "desc_html": "Builds patch operations that transform one JSON value into another."
  },
  "description_html": "<p>Apply the operations with <a class=\"ref\" href=\"/docs/sdbql/functions/json_patch\"><code>JSON_PATCH</code></a>. Objects are compared recursively using JSON Pointer escaping. A replacement at the root uses an empty path.</p>",
- "notes_html": "<ul><li>Changed arrays are replaced as a whole.</li></ul>",
+ "notes_html": "<ul><li>Changed arrays are replaced as a whole.</li><li>Changing a property with an empty name at the top level produces a root replacement so JSON_PATCH can apply it safely.</li></ul>",
  "examples": [
   {
    "title": "Update a price and drop a label",

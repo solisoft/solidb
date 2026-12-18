@@ -761,7 +761,9 @@ impl Parser {
                     if !matches!(self.current_token(), Token::RightParen) {
                         loop {
                             let Token::Identifier(name) = self.current_token() else {
-                                return Err(DbError::ParseError("Expected a group variable".into()));
+                                return Err(DbError::ParseError(
+                                    "Expected a group variable".into(),
+                                ));
                             };
                             let idx = group_vars.iter().position(|(v, _)| v == name).ok_or_else(
                                 || DbError::ParseError(format!("Unknown group variable {name}")),

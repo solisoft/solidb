@@ -15,13 +15,25 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             let mut center = vector_avg(&args[..1])?;
             if args.get(1) == Some(&Value::Bool(true)) {
                 if let Some(coords) = center.as_array_mut() {
-                    let norm = coords
+                    // Scale first so a finite vector can have a norm above f64::MAX.
+                    let scale = coords
                         .iter()
                         .filter_map(Value::as_f64)
-                        .fold(0.0_f64, f64::hypot);
-                    if norm > 0.0 {
+                        .map(f64::abs)
+                        .fold(0.0, f64::max);
+                    if scale > 0.0 {
+                        let norm = coords
+                            .iter()
+                            .filter_map(Value::as_f64)
+                            .map(|x| (x / scale).powi(2))
+                            .sum::<f64>()
+                            .sqrt();
                         for v in coords {
-                            *v = (v.as_f64().unwrap_or_default() / norm).into();
+                            *v = (v.as_f64().ok_or_else(|| {
+                                err("VECTOR_CENTROID: invalid coordinate".into())
+                            })? / scale
+                                / norm)
+                                .into();
                         }
                     }
                 }
