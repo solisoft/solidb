@@ -27,42 +27,54 @@ See the [dashboard queries and benchmarks](docs/dashboard-queries.md#combining-c
 
 ## [3.9.1](https://github.com/solisoft/solidb/compare/v3.9.0...v3.9.1) (2026-12-17)
 
-- [PAGINATE](docs/dashboard-queries.md) now counts matching entries in a two-field index and fetches only the requested documents when a single equality fixes the first field and the query sorts by the second in ascending order.
+- Use a two-field index on `[store, created]` to page through one store’s orders. With `FILTER o.store == @store SORT o.created ASC PAGINATE 2, 20`, [PAGINATE](https://solidb.solisoft.net/docs/sdbql/limit#paginate) can count matching index entries and fetch only the requested documents.
+
+See the [index requirements and page example](docs/dashboard-queries.md#read-the-page-and-its-total-together).
 
 ## [3.9.0](https://github.com/solisoft/solidb/compare/v3.8.4...v3.9.0) (2026-12-17)
 
-- [SDBQL dashboard queries](docs/dashboard-queries.md) can return a page with its total, count labels with `FACET`, and allocate amounts across calendar periods with `SPREAD_SUM`. Eligible adjacent aggregate subqueries share one scan.
-- `DOCUMENT_FIELD` reads a field for one or more keys. `COLLECTION_REVISIONS` checks several local collection revisions in one request.
-- Start the server with `solidb --metrics` to allow [per-query counters](docs/query-counters.md) on HTTP and native requests that specify `profile: "counters"`. The Rust client can also report the exact response frame size on older servers.
+- Get the first 20 orders and the total in one request with [PAGINATE](https://solidb.solisoft.net/docs/sdbql/limit#paginate). Try `FOR o IN orders SORT o._key PAGINATE 1, 20 RETURN o`.
+- Count orders per tag with [FACET](https://solidb.solisoft.net/docs/sdbql/functions/facet) or spread a budget across months with [SPREAD_SUM](https://solidb.solisoft.net/docs/sdbql/functions/spread_sum). Eligible adjacent aggregate subqueries can share a scan.
+- Use [DOCUMENT_FIELD](https://solidb.solisoft.net/docs/sdbql/functions/document_field) to fetch one field for several keys. `DOCUMENT_FIELD("customers", @keys, "address.city")` keeps duplicate keys and leaves missing results as `null`.
+- Check the inputs to a report with `COLLECTION_REVISIONS(["orders", "customers"])`. [COLLECTION_REVISIONS](https://solidb.solisoft.net/docs/sdbql/functions/collection_revisions) reads local tokens sequentially. Compare them on the same node.
+- Start the server with `solidb --metrics` and request [per-query counters](https://solidb.solisoft.net/docs/api-queries#query-counters) with `profile: "counters"` over HTTP or the native protocol. The Rust client can also report the exact response frame size on older servers.
+
+See [dashboard examples](docs/dashboard-queries.md) and [counter semantics](docs/query-counters.md).
 
 ## [3.8.4](https://github.com/solisoft/solidb/compare/v3.8.3...v3.8.4) (2026-12-16)
 
-- [`SUM_BY_KEY(key, amount)`](docs/collect-performance.md) computes several distributions in a single `COLLECT AGGREGATE` without retaining the input rows.
-- For large numbers of groups, eligible scans can use fewer parallel partitions. A final `SORT` on a sum or count with a small `LIMIT` can select winners before building result rows.
+- Use [SUM_BY_KEY](https://solidb.solisoft.net/docs/sdbql/functions/sum_by_key) twice in one [COLLECT AGGREGATE](https://solidb.solisoft.net/docs/sdbql/collect#aggregate) to total sales by store and by product independently. The query keeps running totals without retaining the input rows.
+- For large numbers of groups, eligible scans can use fewer parallel partitions. To return the ten highest totals, add `SORT total DESC LIMIT 10`. A small [LIMIT](https://solidb.solisoft.net/docs/sdbql/limit) on a sorted sum or count can avoid building rows for the other groups.
+
+See [grouping examples and benchmarks](docs/collect-performance.md).
 
 ## [3.8.3](https://github.com/solisoft/solidb/compare/v3.8.2...v3.8.3) (2026-12-16)
 
-- Simple filters and projections can feed [distinct operations](docs/array-distinct.md) such as `UNIQUE`, `SORTED_UNIQUE`, `DISTINCT_BY` and `COUNT_DISTINCT_BY`. `COUNT` and `LENGTH` can skip copying the selected rows and sorting the result.
-- [Array searches](docs/array-search.md) can reuse a large bound list across rows in `INDEX_OF`, `POSITION`, `CONTAINS` and `CONTAINS_ARRAY`. Positions still identify the first match. The planner can use `IN` for filters such as `INDEX_OF(@ids, d.scope) >= 0`.
-- [Array selection](docs/array-selection.md) copies only the requested rows for `NTH`, `SLICE`, `TAKE` and `DROP` on bound arrays. Simple filters can stop when a page is full. `LAST` and negative indexes can search from the end.
-- [Array pipelines](docs/array-pipelines.md) can pass matching rows from `FILTER` and `MAP` directly to `SUM`, `AVG`, `MIN`, `MAX`, `PRODUCT` and `COUNT_DISTINCT`. `FIND` and `FIND_INDEX` can stop a simple filter at the first match.
-- [Array lambdas](docs/array-lambdas.md) can read bound rows in place, including nested fields. `FIND` and `FIND_INDEX` can stop without copying later rows. `COUNT` and `LENGTH` can skip building the output of `FILTER`, `MAP`, `FILTER_MAP`, `FLAT_MAP`, `TAKE_WHILE` and `DROP_WHILE`.
-- [Field aggregates](docs/field-aggregates.md) such as `SUM_BY`, `COUNT_BY`, `KEY_BY`, `DISTINCT_BY` and `MAX_BY` can read bound documents directly. This also applies to simple lambdas such as `r -> r.status`.
-- `COLLECT` can count distinct strings without copying repeated values. `COUNT_DISTINCT` and `UNIQUE` share the same equality checks on arrays. `LENGTH` and `COUNT` can skip building and sorting distinct arrays.
-- ANY IN and NONE IN can reuse a large permission list on either side. SDBQL also reuses lists selected by a row key, such as `@policy[d.group]`, and checks consecutive string IDs faster in ALL IN, CONTAINS_ALL and MINUS emptiness tests.
-- LENGTH and COUNT can measure array set operations without building a result array. Empty-set checks stop at the first qualifying value. Eligible scans read stored arrays directly for checks such as `LENGTH(MINUS(d.scopes, @allowed)) == 0`.
-- MINUS, DIFFERENCE, INTERSECTION, INTERSECTION_COUNT and REMOVE_VALUES can reuse a large bound list across documents. Membership checks hash each lookup key once.
-- [Array membership](docs/quantified-in.md) preserves every numeric candidate in indexed lookups. A float that matches two distinct integers at or above 2⁵³ can no longer hide a match in scalar IN, CONTAINS_ANY or related set filters.
-- SDBQL reuses indexes for nested bind paths such as `@policy.allowed` and either array argument of CONTAINS_ANY. Eligible scans check quantified membership directly in stored arrays.
+- Count distinct customers with `COUNT_DISTINCT_BY(FILTER(@rows, r -> r.active), "customer")`. Simple filters and projections can feed [COUNT_DISTINCT_BY](https://solidb.solisoft.net/docs/sdbql/functions/count_distinct_by), [DISTINCT_BY](https://solidb.solisoft.net/docs/sdbql/functions/distinct_by), [UNIQUE](https://solidb.solisoft.net/docs/sdbql/functions/unique) and [SORTED_UNIQUE](https://solidb.solisoft.net/docs/sdbql/functions/sorted_unique) directly.
+- Find a position with [INDEX_OF](https://solidb.solisoft.net/docs/sdbql/functions/index_of) or test membership with [POSITION](https://solidb.solisoft.net/docs/sdbql/functions/position). Both can reuse a bound list, as can [CONTAINS](https://solidb.solisoft.net/docs/sdbql/functions/contains) and [CONTAINS_ARRAY](https://solidb.solisoft.net/docs/sdbql/functions/contains_array). The first matching position is preserved. The planner can rewrite `INDEX_OF(@ids, d.scope) >= 0` as [IN](https://solidb.solisoft.net/docs/sdbql/operators#in).
+- Page through matching rows with `SLICE(FILTER(@rows, r -> r.open), 20, 10)`. [SLICE](https://solidb.solisoft.net/docs/sdbql/functions/slice), [NTH](https://solidb.solisoft.net/docs/sdbql/functions/nth), [TAKE](https://solidb.solisoft.net/docs/sdbql/functions/take) and [DROP](https://solidb.solisoft.net/docs/sdbql/functions/drop) copy only the requested rows from bound arrays. Simple filters can stop when the page fills. [LAST](https://solidb.solisoft.net/docs/sdbql/functions/last) and negative indexes can search from the end.
+- Pass a [filtered array](https://solidb.solisoft.net/docs/sdbql/functions/filter) or a [MAP](https://solidb.solisoft.net/docs/sdbql/functions/map) projection directly to [SUM](https://solidb.solisoft.net/docs/sdbql/functions/sum), [AVG](https://solidb.solisoft.net/docs/sdbql/functions/avg), [MIN](https://solidb.solisoft.net/docs/sdbql/functions/min), [MAX](https://solidb.solisoft.net/docs/sdbql/functions/max), [PRODUCT](https://solidb.solisoft.net/docs/sdbql/functions/product) or [COUNT_DISTINCT](https://solidb.solisoft.net/docs/sdbql/functions/count_distinct). [FIND](https://solidb.solisoft.net/docs/sdbql/functions/find_first) and [FIND_INDEX](https://solidb.solisoft.net/docs/sdbql/functions/find_index) can stop at the first match without copying later rows.
+- Count results with [COUNT](https://solidb.solisoft.net/docs/sdbql/functions/count) or [LENGTH](https://solidb.solisoft.net/docs/sdbql/functions/length) without building intermediate arrays for eligible `FILTER`, `MAP`, [FILTER_MAP](https://solidb.solisoft.net/docs/sdbql/functions/filter_map), [FLAT_MAP](https://solidb.solisoft.net/docs/sdbql/functions/flat_map), [TAKE_WHILE](https://solidb.solisoft.net/docs/sdbql/functions/take_while) and [DROP_WHILE](https://solidb.solisoft.net/docs/sdbql/functions/drop_while) calls. Simple [lambdas](https://solidb.solisoft.net/docs/sdbql/lambdas) can read nested fields in place.
+- Group a bound array by status with `COUNT_BY(@rows, r -> r.status)`. [COUNT_BY](https://solidb.solisoft.net/docs/sdbql/functions/count_by), [SUM_BY](https://solidb.solisoft.net/docs/sdbql/functions/sum_by), [KEY_BY](https://solidb.solisoft.net/docs/sdbql/functions/key_by), [DISTINCT_BY](https://solidb.solisoft.net/docs/sdbql/functions/distinct_by) and [MAX_BY](https://solidb.solisoft.net/docs/sdbql/functions/max_by) can read fields directly.
+- [COLLECT](https://solidb.solisoft.net/docs/sdbql/collect#aggregate) can count distinct strings without copying repeats. On arrays, [COUNT_DISTINCT](https://solidb.solisoft.net/docs/sdbql/functions/count_distinct) and [UNIQUE](https://solidb.solisoft.net/docs/sdbql/functions/unique) use the same equality rules. `COUNT(SORTED_UNIQUE(@ids))` can skip building and sorting the result.
+- Use `d.scopes ANY IN @policy[d.group]` to test a different list per group. The [array comparisons](https://solidb.solisoft.net/docs/sdbql/operators#array-comparison) `ANY IN` and `NONE IN` can reuse large lists on either side. Consecutive string IDs are faster to check in `ALL IN`, [CONTAINS_ALL](https://solidb.solisoft.net/docs/sdbql/functions/contains_all) and empty [MINUS](https://solidb.solisoft.net/docs/sdbql/functions/minus) tests.
+- Check that every scope is allowed with `LENGTH(MINUS(d.scopes, @allowed)) == 0`. [LENGTH](https://solidb.solisoft.net/docs/sdbql/functions/length) and [COUNT](https://solidb.solisoft.net/docs/sdbql/functions/count) can measure set operations without building a result array. Empty-set checks can stop at the first qualifying value and eligible scans read stored arrays directly.
+- Reuse a large bound list across documents with [MINUS](https://solidb.solisoft.net/docs/sdbql/functions/minus), [DIFFERENCE](https://solidb.solisoft.net/docs/sdbql/functions/minus), [INTERSECTION](https://solidb.solisoft.net/docs/sdbql/functions/intersection), [INTERSECTION_COUNT](https://solidb.solisoft.net/docs/sdbql/functions/intersection_count) and [REMOVE_VALUES](https://solidb.solisoft.net/docs/sdbql/functions/remove_values). Each lookup key is hashed once.
+- Indexed [membership checks](https://solidb.solisoft.net/docs/sdbql/operators#in) now keep every candidate when a float compares equal to two different integers at or above 2⁵³. This also applies inside arrays and objects.
+- Use [CONTAINS_ANY](https://solidb.solisoft.net/docs/sdbql/functions/contains_any) with a nested bind path such as `@policy.allowed`. Either argument can reuse a lookup index. Eligible scans check array membership directly in stored documents.
+
+See the benchmarks for [distinct values](docs/array-distinct.md), [searches](docs/array-search.md), [selection](docs/array-selection.md), [pipelines](docs/array-pipelines.md), [lambdas](docs/array-lambdas.md), [field aggregates](docs/field-aggregates.md) and [membership](docs/quantified-in.md).
 
 ## [3.8.2](https://github.com/solisoft/solidb/compare/v3.8.1...v3.8.2) (2026-12-15)
 
-- ANY IN, ALL IN, NONE IN and AT LEAST now share a lookup index across documents when the right array is a large bind parameter, a shared LET binding or a flat list of literals. This also applies to NOT IN and short left arrays.
+- Bind a shared list once with `FOR o IN orders FILTER o.tags ANY IN @tags RETURN o._key`. The [array comparisons](https://solidb.solisoft.net/docs/sdbql/operators#array-comparison) `ANY IN`, `ALL IN`, `NONE IN` and `AT LEAST` can reuse a lookup index across documents for a large right-hand bind value, shared `LET` array or flat literal list. This includes `NOT IN` and short left arrays.
 
 ## [3.8.1](https://github.com/solisoft/solidb/compare/v3.8.0...v3.8.1) (2026-12-15)
 
-- [COLLECTION_REVISION](docs/collection-revision.md) returns an opaque local token for a shared, unsharded document or edge collection. It checks read access and bypasses the result cache. Compare tokens on the same node.
-- [Quantified membership](docs/quantified-in.md) builds a lookup index for repeated probes of large arrays. ALL IN, ANY IN and NONE IN retain SDBQL equality and early exits.
+- Read `RETURN COLLECTION_REVISION("orders")` before and after computing a report. Publish only if the tokens match and check again before serving it. [COLLECTION_REVISION](https://solidb.solisoft.net/docs/sdbql/functions/collection_revision) checks read access and bypasses the result cache. Compare opaque tokens on the same node for a shared, unsharded document or edge collection.
+- Require every scope with `d.scopes ALL IN @allowed`, any match with `ANY IN`, or no matches with `NONE IN`. These [array comparisons](https://solidb.solisoft.net/docs/sdbql/operators#array-comparison) can index large arrays for repeated lookups while preserving SDBQL equality and early exits.
+
+See [local visibility and invalidation](docs/collection-revision.md) and [membership benchmarks](docs/quantified-in.md).
 
 - Row scans can prepare fixed paths once for [GET](https://solidb.solisoft.net/docs/sdbql/functions/get), [HAS](https://solidb.solisoft.net/docs/sdbql/functions/has) and [KEEP](https://solidb.solisoft.net/docs/sdbql/functions/keep) and read the selected members of nested objects in one pass. This also applies to direct field access, primary-key ordering and streaming counts.
 
@@ -103,9 +115,9 @@ See the [dashboard queries and benchmarks](docs/dashboard-queries.md#combining-c
 - [Server build identity](https://solidb.solisoft.net/docs/getting-started#build-identity) includes the Git revision and source state when available.
 
 ### SDBQL 3.8.0
-- Rolling rank calculations compile on the supported minimum Rust version (1.94).
+- [Rolling rank calculations](https://solidb.solisoft.net/docs/sdbql/window-functions#ranking) compile on the supported minimum Rust version (1.94).
 - [Consistent index reads](https://solidb.solisoft.net/docs/sdbql/performance#index-snapshots) keep ordered pages, compound ranges, multikey matches and indexed LATEST BY on one storage snapshot while loading documents.
-- Regression tests now check indexed reads against materialized documents across random writes, restarts and index migrations. Page totals are checked under row policies and inside transactions.
+- Regression tests check [indexed reads](https://solidb.solisoft.net/docs/sdbql/performance#index-snapshots) against materialized documents across random writes, restarts and index migrations. Page totals are checked under row policies and inside transactions.
 - [Indexed pages](https://solidb.solisoft.net/docs/sdbql/limit#index-pages) can skip documents before an offset and compute [FULL_COUNT()](https://solidb.solisoft.net/docs/sdbql/functions/full_count) in the same ascending index walk.
 - [CONTAINS_ALL](https://solidb.solisoft.net/docs/sdbql/functions/contains_all) and [CONTAINS_ANY](https://solidb.solisoft.net/docs/sdbql/functions/contains_any) combine multikey entries before fetching documents.
 - [LATEST BY](https://solidb.solisoft.net/docs/sdbql/window-functions#latest) can select winning keys in a compound index. Ordered pages allow an ascending _key tie breaker. [COUNT()](https://solidb.solisoft.net/docs/sdbql/performance#count-and-filter) can use the index-only path. Identity subqueries can expose a collection filter to the planner. [Existence joins](https://solidb.solisoft.net/docs/sdbql/joins#existence) can hash multiple equalities together.
@@ -117,10 +129,10 @@ See the [dashboard queries and benchmarks](docs/dashboard-queries.md#combining-c
 - [Multikey and partial indexes](https://solidb.solisoft.net/docs/indexes#posting-indexes) serve scalar membership and LENGTH(field) > 0, optionally scoped by a leading equality. Upgrade all nodes before creation.
 - [QUALIFY](https://solidb.solisoft.net/docs/sdbql/window-functions#qualify) selects the first row per partition without sorting all its members for simple ROW_NUMBER() == 1 predicates.
 
-- [MAP](https://solidb.solisoft.net/docs/sdbql/functions/map), FILTER and related array functions compile common single-argument projections, comparisons and arithmetic once per call. Captures stay local to the call.
-- SUM and AVG on dense integer slices of time-series blocks combine up to 2,048 inputs at a time. The engine falls back to individual additions for large values to preserve exact results.
-- Large constant and bound lists use hashed membership on typed scans. Eligible boolean POSITION and CONTAINS_ARRAY calls use IN and expose the rewrite in EXPLAIN.
-- TOP_K copies only winners from borrowed arrays. Ordered ARRAY_AGG with LIMIT trims candidates by selection. PERCENTILES selects sparse ranks together.
+- Use [MAP](https://solidb.solisoft.net/docs/sdbql/functions/map), [FILTER](https://solidb.solisoft.net/docs/sdbql/functions/filter) or [FILTER_MAP](https://solidb.solisoft.net/docs/sdbql/functions/filter_map) for simple projections, comparisons and arithmetic. The engine compiles these expressions once per call and keeps captured values local to the call.
+- [SUM](https://solidb.solisoft.net/docs/sdbql/functions/sum) and [AVG](https://solidb.solisoft.net/docs/sdbql/functions/avg) combine up to 2,048 dense integer inputs at a time in time-series blocks. Large values use individual additions to preserve exact results.
+- Use [EXPLAIN](https://solidb.solisoft.net/docs/sdbql/explain) to see whether a boolean [POSITION](https://solidb.solisoft.net/docs/sdbql/functions/position) or [CONTAINS_ARRAY](https://solidb.solisoft.net/docs/sdbql/functions/contains_array) test becomes [IN](https://solidb.solisoft.net/docs/sdbql/operators#in). Typed scans hash large constant and bound lists for `IN` and `NOT IN`.
+- Use [TOP_K](https://solidb.solisoft.net/docs/sdbql/functions/top_k) to copy only the winners from a borrowed array. Ordered [ARRAY_AGG](https://solidb.solisoft.net/docs/sdbql/functions/array_agg) with `LIMIT` trims candidates by selection, and [PERCENTILES](https://solidb.solisoft.net/docs/sdbql/functions/percentiles) selects sparse ranks together.
 - New functions and aggregate forms include [FILTER_MAP](https://solidb.solisoft.net/docs/sdbql/functions/filter_map), [TOP_K_BY](https://solidb.solisoft.net/docs/sdbql/functions/top_k_by), [PERCENTILE_IF](https://solidb.solisoft.net/docs/sdbql/functions/percentile_if), [PERCENTILES_IF](https://solidb.solisoft.net/docs/sdbql/functions/percentiles_if), [APPROX_PERCENTILES_IF](https://solidb.solisoft.net/docs/sdbql/functions/approx_percentiles_if), [APPROX_COUNT_DISTINCT_IF](https://solidb.solisoft.net/docs/sdbql/functions/approx_count_distinct_if), [HISTOGRAM](https://solidb.solisoft.net/docs/sdbql/functions/histogram).
 
 ### Release security

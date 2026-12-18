@@ -99,6 +99,18 @@ describe("Docs pages") do
     end
   end
 
+  test("array release notes link aliases to their canonical pages") do
+    body = res_body(get("/docs/changelog"))
+    release = body.split("id=\"v3-8-3\"")[1].split("</section>")[0]
+    for name in ["find_first", "minus", "count_distinct_by", "index_of"]
+      path = "/docs/sdbql/functions/" + name
+      expect(release.include?("href=\"" + path + "\"")).to_equal(true)
+      expect(res_status(get(path))).to_equal(200)
+    end
+    expect(release.include?("href=\"/docs/sdbql/operators#array-comparison\"")).to_equal(true)
+    expect(res_body(get("/docs/sdbql/operators")).include?("id=\"array-comparison\"")).to_equal(true)
+  end
+
   test("the storage engine page documents choosing, migrating and rolling back") do
     response = get("/docs/storage-engine")
     expect(res_status(response)).to_equal(200)
