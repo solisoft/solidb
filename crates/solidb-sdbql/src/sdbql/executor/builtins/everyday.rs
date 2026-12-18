@@ -14,6 +14,29 @@ use std::net::{IpAddr, Ipv6Addr};
 
 /// The names this module answers.
 pub const NAMES: &[&str] = &[
+    "TRY_CAST",
+    "JSON_DIFF",
+    "JSON_PATH",
+    "ARRAY_CHANGES_BY",
+    "MERGE_INTERVALS",
+    "NORMALIZE_UNICODE",
+    "CASEFOLD",
+    "REGEX_CAPTURE",
+    "PARSE_CSV",
+    "TO_CSV",
+    "BUILD_URL",
+    "TEMPLATE",
+    "OBJECT_COMPACT",
+    "ARRAY_INSERT_AT",
+    "ARRAY_MOVE",
+    "NATURAL_SORT",
+    "TRUNCATE_WORDS",
+    "PIVOT",
+    "CROSS_TAB",
+    "UNPIVOT",
+    "MOVING_SUM",
+    "WEIGHTED_PERCENTILE",
+    "GAP_FILL",
     "SAFE_DIV",
     "COALESCE_EMPTY",
     "BLANK_TO_NULL",
@@ -48,6 +71,15 @@ fn too_deep(name: &str) -> DbError {
 
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     Ok(Some(match name {
+        "PIVOT" | "CROSS_TAB" | "UNPIVOT" | "MOVING_SUM" | "WEIGHTED_PERCENTILE" | "GAP_FILL" => {
+            super::analysis_tools::evaluate(name, args)?
+        }
+        "NORMALIZE_UNICODE" | "CASEFOLD" | "REGEX_CAPTURE" | "PARSE_CSV" | "TO_CSV"
+        | "BUILD_URL" | "TEMPLATE" | "OBJECT_COMPACT" | "ARRAY_INSERT_AT" | "ARRAY_MOVE"
+        | "NATURAL_SORT" | "TRUNCATE_WORDS" => super::text_tools::evaluate(name, args)?,
+        "TRY_CAST" | "JSON_DIFF" | "JSON_PATH" | "ARRAY_CHANGES_BY" | "MERGE_INTERVALS" => {
+            super::data_tools::evaluate(name, args)?
+        }
         // SAFE_DIV(a, b, [fallback]): a / b, or the fallback (null by
         // default) when b is 0 or either is not a number. Unlike `/`, a
         // null is not read as 0: `null / 5` is 0, SAFE_DIV(null, 5) is not.

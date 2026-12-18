@@ -20,10 +20,12 @@
 //! - vector: VECTOR_AVG, MMR
 
 pub mod abtest;
+mod analysis_tools;
 pub mod approx;
 pub mod array;
 pub mod calendar;
 pub mod crypto;
+mod data_tools;
 pub mod datetime;
 pub mod decimal;
 pub mod events;
@@ -37,6 +39,7 @@ pub mod semver;
 pub mod stats;
 pub mod string;
 pub mod text;
+mod text_tools;
 pub mod timeseries;
 pub mod type_check;
 pub mod useragent;
@@ -247,6 +250,8 @@ const GEO: &[&str] = &[
     "GEO_BEARING",
     "GEOHASH_ENCODE",
     "GEOHASH_DECODE",
+    "GEO_BUFFER",
+    "GEO_ROUTE_DISTANCE",
     "GEO_DESTINATION",
     "GEO_SIMPLIFY",
     "H3_CELL",
@@ -324,7 +329,7 @@ const VALIDATORS: &[&str] = &[
     "IS_POSTCODE",
 ];
 const CALENDAR: &[&str] = &["CRON_NEXT", "CRON_MATCHES", "HOLIDAYS"];
-const VECTOR: &[&str] = &["VECTOR_AVG", "MMR"];
+const VECTOR: &[&str] = &["VECTOR_AVG", "VECTOR_CENTROID", "MMR"];
 const STRING: &[&str] = &[
     "NGRAM_SIMILARITY",
     "TOKENS",

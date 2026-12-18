@@ -1134,6 +1134,40 @@ impl<'a> QueryExecutor<'a> {
                 }
                 Ok(Value::Array(out))
             }
+            "ZIP_WITH" => {
+                let invalid = || {
+                    DbError::ExecutionError(
+                        "ZIP_WITH expects two equal-length arrays and a two-parameter lambda"
+                            .into(),
+                    )
+                };
+                if params.len() != 2
+                    || params[0] == params[1]
+                    || lambdas.len() != 1
+                    || extra.len() != 1
+                    || !matches!(original_args.last(), Some(Expression::Lambda { .. }))
+                {
+                    return Err(invalid());
+                }
+                let Some(Value::Array(other)) = extra.into_iter().next() else {
+                    return Err(invalid());
+                };
+                if arr.len() != other.len() {
+                    return Err(invalid());
+                }
+                self.check_budget(arr.len())?;
+                let mut scope = LambdaScope::new(self, params, body, ctx);
+                let mut out = Vec::with_capacity(arr.len());
+                for (i, (a, b)) in arr.into_iter().zip(other).enumerate() {
+                    if i % ROWS_BETWEEN_CHECKS == 0 {
+                        self.check_budget(0)?
+                    }
+                    scope.bind(0, a);
+                    scope.bind(1, b);
+                    out.push(self.evaluate_expr_with_context(body, &scope.ctx)?);
+                }
+                Ok(out.into())
+            }
             "REDUCE" => {
                 // The initial value is the argument after the lambda (the
                 // first non-lambda argument was the array itself).

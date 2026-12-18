@@ -1,0 +1,126 @@
+use serde_json::{json, Value};
+use solidb_sdbql::{
+    sdbql::{parse, QueryExecutor},
+    storage::StorageEngine,
+};
+
+fn setup() -> (tempfile::TempDir, StorageEngine) {
+    let dir = tempfile::tempdir().unwrap();
+    let engine = StorageEngine::new(dir.path().to_str().unwrap()).unwrap();
+    engine.create_database("shop".into()).unwrap();
+    engine
+        .get_database("shop")
+        .unwrap()
+        .get_or_create_collection("items")
+        .unwrap();
+    (dir, engine)
+}
+fn run(engine: &StorageEngine, q: &str) -> Vec<Value> {
+    QueryExecutor::with_database(engine, "shop".into())
+        .execute(&parse(q).unwrap_or_else(|e| panic!("{q} {e}")))
+        .unwrap_or_else(|e| panic!("{q} {e}"))
+}
+
+#[test]
+fn transformations() {
+    let (_d, e) = setup();
+    for (expr, expected) in [
+        ("TRY_CAST('bad','int',7)", json!(7)),
+        ("TRY_CAST(' 12 ','int')", json!(12)),
+        (
+            "JSON_PATH({a:[{x:1},{},{x:null}]},'$.a[*].x')",
+            json!([1, null]),
+        ),
+        (
+            "JSON_PATCH({'a/b':1},JSON_DIFF({'a/b':1},{'~':2}))",
+            json!({"~":2}),
+        ),
+        (
+            "ARRAY_CHANGES_BY([{id:1},{id:2}],[{id:2,x:1},{id:3}],'id')",
+            json!({"added":[{"id":3}],"removed":[{"id":1}],"updated":[{"before":{"id":2},"after":{"id":2,"x":1}}]}),
+        ),
+        ("ZIP_WITH([1,2],[4,5],(x,y) -> x+y)", json!([5, 7])),
+        (
+            "MERGE_INTERVALS([[2,4],[1,2],[6,9]])",
+            json!([[1, 4], [6, 9]]),
+        ),
+        ("NORMALIZE_UNICODE('é')", json!("é")),
+        ("CASEFOLD('Straße')", json!("strasse")),
+        (
+            "REGEX_CAPTURE('ab','(?P<a>a)(?P<c>c)?')",
+            json!({"a":"a","c":null}),
+        ),
+        (
+            "PARSE_CSV(TO_CSV([['a,b',2],['c',null]]))",
+            json!([["a,b", "2"], ["c", ""]]),
+        ),
+        (
+            "BUILD_URL({host:'example.org',params:{q:'a b'}})",
+            json!("https://example.org/?q=a+b"),
+        ),
+        ("TEMPLATE('Hi {{p.name}}',{p:{name:'Jo'}})", json!("Hi Jo")),
+        (
+            "OBJECT_COMPACT({a:false,b:0,c:{d:null},e:[null]})",
+            json!({"a":false,"b":0,"e":[null]}),
+        ),
+        ("ARRAY_INSERT_AT([1,2],2,3)", json!([1, 2, 3])),
+        ("ARRAY_MOVE([1,2,3],0,2)", json!([2, 3, 1])),
+        (
+            "NATURAL_SORT(['x10','x2','x02'])",
+            json!(["x2", "x02", "x10"]),
+        ),
+        ("TRUNCATE_WORDS('a b c',2)", json!("a b…")),
+        (
+            "MOVING_SUM([null,2,4,null,null],2)",
+            json!([null, 2.0, 6.0, 4.0, null]),
+        ),
+        ("WEIGHTED_PERCENTILE([9,2,3],[1,3,0],50)", json!(2.0)),
+        (
+            "GAP_FILL([{t:2000,v:2},{t:0,v:1}],'1s',0)",
+            json!([{"t":0,"v":1},{"t":1000,"v":0},{"t":2000,"v":2}]),
+        ),
+        (
+            "UNPIVOT(PIVOT([{r:1,c:'x',v:2},{r:1,c:'x',v:3}],'r','c','v'))",
+            json!([{"key":1,"column":"x","value":5}]),
+        ),
+        (
+            "CROSS_TAB([{r:1,c:'x'},{r:'1',c:'x'}],'r','c')",
+            json!([{"key":1,"values":{"x":1}},{"key":"1","values":{"x":1}}]),
+        ),
+        ("VECTOR_CENTROID([[3,4],null],true)", json!([0.6, 0.8])),
+        ("LENGTH(GEO_BUFFER([0,0],100,8).coordinates[0])", json!(9)),
+        (
+            "GEO_ROUTE_DISTANCE([[0,0],[1,0],[0,0]]) > 222000",
+            json!(true),
+        ),
+    ] {
+        assert_eq!(run(&e, &format!("RETURN {expr}")), vec![expected], "{expr}")
+    }
+}
+
+#[test]
+fn invalid_inputs() {
+    let (_d, e) = setup();
+    for expr in [
+        "ZIP_WITH([1],[],(x,y)->x)",
+        "GAP_FILL([{t:0,v:0},{t:100000,v:1}],1)",
+        "MOVING_SUM([],0)",
+        "WEIGHTED_PERCENTILE([1],[-1],50)",
+        "ARRAY_MOVE([],0,1)",
+        "JSON_PATH({},'$..x')",
+        "ARRAY_CHANGES_BY([],[{id:1},{id:1}],'id')",
+        "BUILD_URL({host:'a@b'})",
+        "GEO_BUFFER([180,0],100)",
+        "TO_CSV([[1],[1,2]])",
+        "VECTOR_CENTROID([[1],[1,2]])",
+        "MERGE_INTERVALS([[2,1]])",
+    ] {
+        let query = parse(&format!("RETURN {expr}")).unwrap();
+        assert!(
+            QueryExecutor::with_database(&e, "shop".into())
+                .execute(&query)
+                .is_err(),
+            "{expr}"
+        );
+    }
+}

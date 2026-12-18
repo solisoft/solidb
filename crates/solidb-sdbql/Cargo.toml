@@ -20,6 +20,9 @@ bcrypt = { version = "0.15", default-features = false, features = ["std"] }
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
+csv = "1.4"
+caseless = "0.2.2"
+unicode-normalization = "0.1"
 deunicode = "1.6"
 foldhash = "0.2"
 hex = "0.4"

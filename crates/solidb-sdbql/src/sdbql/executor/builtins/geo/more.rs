@@ -64,6 +64,8 @@ pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
             Ok(Some(meters(length)))
         }
         "GEO_BEARING" => geo_bearing(args).map(Some),
+        "GEO_BUFFER" => buffer(args).map(Some),
+        "GEO_ROUTE_DISTANCE" => route(args).map(Some),
         "GEO_DESTINATION" => geo_destination(args).map(Some),
         "GEO_SIMPLIFY" => geo_simplify(args).map(Some),
         _ => super::h3::evaluate(name, args),
@@ -369,12 +371,12 @@ fn geo_destination(args: &[Value]) -> DbResult<Value> {
     if !valid_lat_lon(start.lat, start.lon) {
         return Ok(Value::Null);
     }
+    Ok(json!({"type":"Point","coordinates":destination(start.lat,start.lon,distance,bearing)}))
+}
+
+fn destination(lat: f64, lon: f64, distance: f64, bearing: f64) -> [f64; 2] {
     let angle = distance / 6_371_000.0;
-    let (lat1, lon1, theta) = (
-        start.lat.to_radians(),
-        start.lon.to_radians(),
-        bearing.to_radians(),
-    );
+    let (lat1, lon1, theta) = (lat.to_radians(), lon.to_radians(), bearing.to_radians());
     let lat2 = (lat1.sin() * angle.cos() + lat1.cos() * angle.sin() * theta.cos())
         .clamp(-1.0, 1.0)
         .asin();
@@ -382,9 +384,75 @@ fn geo_destination(args: &[Value]) -> DbResult<Value> {
         + (theta.sin() * angle.sin() * lat1.cos()).atan2(angle.cos() - lat1.sin() * lat2.sin());
     // Back into -180..180.
     let lon = (lon2.to_degrees() + 540.0).rem_euclid(360.0) - 180.0;
-    Ok(json!({ "type": "Point", "coordinates": [lon, lat2.to_degrees()] }))
+    [lon, lat2.to_degrees()]
 }
 
+fn route(args: &[Value]) -> DbResult<Value> {
+    const NAME: &str = "GEO_ROUTE_DISTANCE";
+    let [path] = args else {
+        return Err(err(format!("{NAME} requires one path")));
+    };
+    if path.is_null() {
+        return Ok(Value::Null);
+    }
+    let points = if path["type"] == "LineString" {
+        &path["coordinates"]
+    } else {
+        path
+    };
+    let mut total = 0.0;
+    let mut last = None;
+    for v in points
+        .as_array()
+        .ok_or_else(|| err(format!("{NAME} expects a point array or LineString")))?
+    {
+        let p = point_arg(NAME, "route point", v)?;
+        if !valid_lat_lon(p.lat, p.lon) {
+            return Ok(Value::Null);
+        }
+        if let Some((lat, lon)) = last {
+            total += distance_meters(lat, lon, p.lat, p.lon)
+        }
+        last = Some((p.lat, p.lon));
+    }
+    Ok(total.into())
+}
+
+fn buffer(args: &[Value]) -> DbResult<Value> {
+    const NAME: &str = "GEO_BUFFER";
+    if !(2..=3).contains(&args.len()) {
+        return Err(err(format!(
+            "{NAME} expects a point, metres and optional segments"
+        )));
+    }
+    if args.iter().any(Value::is_null) {
+        return Ok(Value::Null);
+    }
+    let p = point_arg(NAME, "center", &args[0])?;
+    if !valid_lat_lon(p.lat, p.lon) {
+        return Ok(Value::Null);
+    }
+    let radius = finite_number(NAME, "radius", &args[1])?;
+    let n = args
+        .get(2)
+        .map_or(Some(64), Value::as_u64)
+        .filter(|n| (8..=4096).contains(n))
+        .ok_or_else(|| err(format!("{NAME} expects 8..4096 segments")))?;
+    let angle = radius / 6371000.0;
+    if radius <= 0.0
+        || angle.to_degrees() >= 90.0 - p.lat.abs()
+        || (angle.sin() / p.lat.to_radians().cos()).asin().to_degrees() >= 180.0 - p.lon.abs()
+    {
+        return Err(err(format!(
+            "{NAME} requires a positive radius without crossing a pole or the antimeridian"
+        )));
+    }
+    let mut ring: Vec<_> = (0..n)
+        .map(|i| destination(p.lat, p.lon, radius, -360.0 * i as f64 / n as f64))
+        .collect();
+    ring.push(ring[0]);
+    Ok(json!({"type":"Polygon","coordinates":[ring]}))
+}
 // ---------------------------------------------------------------------------
 // Simplification
 // ---------------------------------------------------------------------------

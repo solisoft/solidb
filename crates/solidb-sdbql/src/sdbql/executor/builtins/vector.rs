@@ -11,6 +11,28 @@ use serde_json::Value;
 pub fn evaluate(name: &str, args: &[Value]) -> DbResult<Option<Value>> {
     Ok(Some(match name {
         "VECTOR_AVG" => vector_avg(args)?,
+        "VECTOR_CENTROID" if matches!(args, [_] | [_, Value::Bool(_)]) => {
+            let mut center = vector_avg(&args[..1])?;
+            if args.get(1) == Some(&Value::Bool(true)) {
+                if let Some(coords) = center.as_array_mut() {
+                    let norm = coords
+                        .iter()
+                        .filter_map(Value::as_f64)
+                        .fold(0.0_f64, f64::hypot);
+                    if norm > 0.0 {
+                        for v in coords {
+                            *v = (v.as_f64().unwrap_or_default() / norm).into();
+                        }
+                    }
+                }
+            }
+            center
+        }
+        "VECTOR_CENTROID" => {
+            return Err(DbError::ExecutionError(
+                "VECTOR_CENTROID expects vectors and an optional boolean".into(),
+            ))
+        }
         "MMR" => mmr(args)?,
         _ => return Ok(None),
     }))
