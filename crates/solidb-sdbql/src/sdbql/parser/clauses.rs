@@ -737,15 +737,63 @@ impl Parser {
 
         // ROLLUP / CUBE follow the group variables and precede INTO,
         // WITH COUNT, AGGREGATE and OPTIONS. The two are mutually exclusive.
-        let grouping = if self.ident_eq("ROLLUP") {
-            self.advance();
-            Grouping::Rollup
-        } else if self.ident_eq("CUBE") {
-            self.advance();
-            Grouping::Cube
-        } else {
-            Grouping::None
-        };
+        let grouping =
+            if self.ident_eq("ROLLUP") {
+                self.advance();
+                Grouping::Rollup
+            } else if self.ident_eq("CUBE") {
+                self.advance();
+                Grouping::Cube
+            } else if self.ident_eq("GROUPING") {
+                self.advance();
+                if !self.ident_eq("SETS") || !(1..=31).contains(&group_vars.len()) {
+                    return Err(DbError::ParseError(
+                        "Expected GROUPING SETS with 1..31 variables".into(),
+                    ));
+                }
+                self.advance();
+                self.expect(Token::LeftParen)?;
+                let mut sets = Vec::new();
+                let mut seen = std::collections::HashSet::new();
+                loop {
+                    self.expect(Token::LeftParen)?;
+                    let mut mask = (1u32 << group_vars.len()) - 1;
+                    if !matches!(self.current_token(), Token::RightParen) {
+                        loop {
+                            let Token::Identifier(name) = self.current_token() else {
+                                return Err(DbError::ParseError("Expected a group variable".into()));
+                            };
+                            let idx = group_vars.iter().position(|(v, _)| v == name).ok_or_else(
+                                || DbError::ParseError(format!("Unknown group variable {name}")),
+                            )?;
+                            if mask & (1 << idx) == 0 {
+                                return Err(DbError::ParseError(format!(
+                                    "Repeated group variable {name}"
+                                )));
+                            }
+                            mask &= !(1 << idx);
+                            self.advance();
+                            if !matches!(self.current_token(), Token::Comma) {
+                                break;
+                            }
+                            self.advance();
+                        }
+                    }
+                    self.expect(Token::RightParen)?;
+                    if !seen.insert(mask) {
+                        return Err(DbError::ParseError("Duplicate grouping set".into()));
+                    }
+                    sets.push(mask);
+                    if !matches!(self.current_token(), Token::Comma) {
+                        break;
+                    }
+                    self.advance();
+                }
+                self.expect(Token::RightParen)?;
+                Grouping::Sets(sets)
+            } else {
+                Grouping::None
+            };
         if self.ident_eq("ROLLUP") || self.ident_eq("CUBE") {
             return Err(DbError::ParseError(
                 "ROLLUP and CUBE each appear once, after the group variables, and not together"
@@ -1887,7 +1935,11 @@ impl Parser {
     }
 
     pub fn parse_return_clause(&mut self) -> DbResult<ReturnClause> {
-        self.expect(Token::Return)?;
+        if self.ident_eq("RETURNING") {
+            self.advance()
+        } else {
+            self.expect(Token::Return)?;
+        }
 
         // Optional DISTINCT: RETURN DISTINCT expr
         let distinct = if self.ident_eq("DISTINCT") {

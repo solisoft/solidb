@@ -137,6 +137,8 @@ pub enum ExplainMode {
     /// Build the plan and touch nothing.
     #[default]
     Plan,
+    /// A plan with suggestions, without executing the query.
+    Advisor,
     /// Run the query. The result is the plan, not the rows.
     Analyze,
 }
@@ -149,7 +151,7 @@ impl Query {
         // A plan-only EXPLAIN reads nothing and writes nothing, so a reader
         // may ask for the plan of a write. ANALYZE keeps the inner query's
         // classification: it really does run.
-        if self.explain == Some(ExplainMode::Plan) {
+        if matches!(self.explain, Some(ExplainMode::Plan | ExplainMode::Advisor)) {
             return false;
         }
         if self.body_clauses.iter().any(|clause| {
@@ -197,7 +199,7 @@ impl Query {
     /// write directly whatever executor runs them, so a rollback could not
     /// undo them.
     pub fn has_unstageable_writes(&self) -> bool {
-        if self.explain == Some(ExplainMode::Plan) {
+        if matches!(self.explain, Some(ExplainMode::Plan | ExplainMode::Advisor)) {
             return false;
         }
         self.create_stream_clause.is_some()
@@ -1067,7 +1069,7 @@ pub struct CollectClause {
 }
 
 /// Extra groupings a `COLLECT` emits beyond one row per distinct key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Grouping {
     /// One row per distinct group key.
     #[default]
@@ -1076,6 +1078,8 @@ pub enum Grouping {
     Rollup,
     /// One row per subset of the group variables.
     Cube,
+    /// Explicit masks, one bit per omitted group variable.
+    Sets(Vec<u32>),
 }
 
 /// COLLECT grouping method (`OPTIONS { method: ... }`).

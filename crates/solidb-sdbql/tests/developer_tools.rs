@@ -124,3 +124,61 @@ fn invalid_inputs() {
         );
     }
 }
+
+#[test]
+fn language_extensions() {
+    let (_d, e) = setup();
+    let plan = run(
+        &e,
+        "EXPLAIN ADVISOR INSERT {_key:'a'} INTO items RETURNING NEW._key",
+    );
+    assert_eq!(plan[0]["plan_only"], true);
+    assert_eq!(run(&e, "FOR d IN items RETURN d"), Vec::<Value>::new());
+    assert_eq!(
+        run(&e, "INSERT {_key:'a'} INTO items RETURNING NEW._key"),
+        vec![json!("a")]
+    );
+    let plan = run(
+        &e,
+        "EXPLAIN ADVISOR FOR d IN items FILTER d.x == 1 SORT d.y LIMIT 2000,5 RETURN d",
+    );
+    assert!(plan[0]["advice"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|a| a["kind"] == "offset"));
+    assert_eq!(
+        run(
+            &e,
+            "FOR d IN items LIMIT 1 REMOVE d IN items RETURNING OLD._key"
+        ),
+        vec![json!("a")]
+    );
+    assert_eq!(run(&e,"LET factor=3 LET scaled=x -> x*factor LET price=(x,y) -> scaled(x)+y FOR i IN [1,2] RETURN [price(i,1),price(i,2)]"),vec![json!([4,5]),json!([7,8])]);
+    assert_eq!(
+        run(&e, "PIVOT [{r:1,c:'x',v:3}] BY r,c SUM v"),
+        vec![json!([{"key":1,"values":{"x":3}}])]
+    );
+    let rows=run(&e,"FOR d IN [1,2] COLLECT a=d,b=1 GROUPING SETS ((b),()) AGGREGATE n=SUM(d) RETURN [a,b,n,GROUPING(a)]");
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    assert!(rows.contains(&json!([null, 1, 3, 1])), "{rows:?}");
+    assert_eq!(
+        run(&e, "FOR d IN [] COLLECT a=d GROUPING SETS ((a)) RETURN a"),
+        Vec::<Value>::new()
+    );
+    assert_eq!(
+        run(
+            &e,
+            "FOR d IN [] COLLECT a=d GROUPING SETS (()) WITH COUNT INTO n RETURN n"
+        ),
+        vec![json!(0)]
+    );
+    for q in [
+        "RETURNING 1",
+        "LET f=x->x RETURN f(1,2)",
+        "FOR d IN [] COLLECT a=d GROUPING SETS ((b)) RETURN a",
+        "FOR d IN [] COLLECT a=d GROUPING SETS ((a),(a)) RETURN a",
+    ] {
+        assert!(parse(q).is_err(), "{q}")
+    }
+}

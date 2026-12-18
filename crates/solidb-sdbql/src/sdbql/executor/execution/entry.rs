@@ -338,7 +338,9 @@ impl<'a> QueryExecutor<'a> {
         let mut inner = query.clone();
         inner.explain = None;
         let (plan, mutations) = match mode {
-            ExplainMode::Plan => (self.explain_plan(&inner)?, MutationStats::new()),
+            ExplainMode::Plan | ExplainMode::Advisor => {
+                (self.explain_plan(&inner)?, MutationStats::new())
+            }
             ExplainMode::Analyze if inner.has_mutations() || inner.has_unstageable_writes() => {
                 let ran = self.execute_with_stats(&inner)?;
                 let mut plan = self.explain_plan(&inner)?;
@@ -353,8 +355,41 @@ impl<'a> QueryExecutor<'a> {
             }
             ExplainMode::Analyze => (self.explain(&inner)?, MutationStats::new()),
         };
+        let mut result = serde_json::to_value(&plan)?;
+        if mode == ExplainMode::Advisor {
+            let mut advice = Vec::new();
+            for c in &plan.collections {
+                if c.access_type != "full_scan" {
+                    continue;
+                }
+                let hint = if c.subquery.is_none() && !plan.filters.is_empty() {
+                    format!(
+                        "Check a selective index for {} against FILTER {}.",
+                        c.variable,
+                        plan.filters
+                            .iter()
+                            .map(|f| f.expression.as_str())
+                            .collect::<Vec<_>>()
+                            .join(" AND ")
+                    )
+                } else {
+                    "If only a subset is needed, add a selective FILTER before processing rows."
+                        .into()
+                };
+                advice.push(serde_json::json!({"kind":"full_scan","collection":c.name,"documents":c.documents_count,"suggestion":hint}));
+            }
+            if let Some(sort) = &plan.sort {
+                if sort.index.is_none() {
+                    advice.push(serde_json::json!({"kind":"sort","suggestion":format!("Check whether an ordered index can supply SORT {} {}.",sort.field,sort.direction)}));
+                }
+            }
+            if plan.limit.as_ref().is_some_and(|l| l.offset >= 1000) {
+                advice.push(serde_json::json!({"kind":"offset","suggestion":"Use a stable sort and resume from the last key to avoid skipping earlier pages."}));
+            }
+            result["advice"] = Value::Array(advice);
+        }
         Ok(QueryExecutionResult {
-            results: vec![serde_json::to_value(&plan)?],
+            results: vec![result],
             mutations,
         })
     }

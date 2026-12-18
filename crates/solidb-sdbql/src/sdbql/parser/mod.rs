@@ -21,6 +21,11 @@ pub struct Parser {
     pub allow_in_operator: bool,
     depth: usize,
     view_source: Option<String>,
+    // Expand local calls into ordinary lambda nodes for binding, permission
+    // checks and cache analysis. Charge nested expansions before cloning.
+    locals: Vec<(String, Expression, usize)>,
+    expanded: usize,
+    expansion_limit: usize,
 }
 
 const MAX_PARSE_DEPTH: usize = 64;
@@ -38,6 +43,9 @@ impl Parser {
             allow_in_operator: true,
             depth: 0,
             view_source: lexer.view_source,
+            locals: Vec::new(),
+            expanded: 0,
+            expansion_limit: (4_194_304 / input.len().max(1)).min(64),
         })
     }
 
@@ -151,7 +159,9 @@ impl Parser {
 
     fn parse_query_with(&mut self, check_trailing: bool, parse_set_ops: bool) -> DbResult<Query> {
         self.check_depth()?;
+        let start = self.locals.len();
         let result = self.parse_query_inner(check_trailing, parse_set_ops);
+        self.locals.truncate(start);
         self.leave_depth();
         result
     }
@@ -211,7 +221,34 @@ impl Parser {
         // Supports multiple comma-separated bindings: LET a = 1, b = 2, c = 3
         let mut let_clauses = Vec::new();
         while matches!(self.current_token(), Token::Let) {
-            let_clauses.extend(self.parse_let_clause()?);
+            let before = self.expanded;
+            let bindings = self.parse_let_clause()?;
+            for binding in bindings {
+                if let Expression::Lambda { params, .. } = &binding.expression {
+                    let name = binding.variable.to_uppercase();
+                    if self.locals.iter().any(|(n, _, _)| n == &name)
+                        || super::executor::builtins::route(&name).is_some()
+                    {
+                        return Err(DbError::ParseError(format!(
+                            "Duplicate or reserved local function {name}"
+                        )));
+                    }
+                    if params
+                        .iter()
+                        .collect::<std::collections::HashSet<_>>()
+                        .len()
+                        != params.len()
+                    {
+                        return Err(DbError::ParseError(
+                            "Duplicate local function parameter".into(),
+                        ));
+                    }
+                    self.locals
+                        .push((name, binding.expression, 1 + self.expanded - before));
+                } else {
+                    let_clauses.push(binding)
+                }
+            }
         }
 
         // Parse body clauses (FOR, LET, FILTER) preserving order for correlated subqueries
@@ -580,11 +617,12 @@ impl Parser {
                     _ => break,
                 }
             }
-            let return_clause = if matches!(self.current_token(), Token::Return) {
-                Some(self.parse_return_clause()?)
-            } else {
-                None
-            };
+            let return_clause =
+                if matches!(self.current_token(), Token::Return) || self.ident_eq("RETURNING") {
+                    Some(self.parse_return_clause()?)
+                } else {
+                    None
+                };
             if check_trailing && !matches!(self.current_token(), Token::Eof) {
                 return Err(DbError::ParseError(format!(
                     "Unexpected token after query: {:?}",
@@ -616,8 +654,43 @@ impl Parser {
         }
 
         // RETURN clause is optional - mutations (INSERT/UPDATE/REMOVE) don't require it
-        let return_clause = if matches!(self.current_token(), Token::Return) {
+        let return_clause = if matches!(self.current_token(), Token::Return)
+            || (self.ident_eq("RETURNING")
+                && body_clauses.iter().any(|c| {
+                    matches!(
+                        c,
+                        BodyClause::Insert(_)
+                            | BodyClause::Update(_)
+                            | BodyClause::Upsert(_)
+                            | BodyClause::Remove(_)
+                    )
+                })) {
             Some(self.parse_return_clause()?)
+        } else if self.ident_eq("PIVOT") && body_clauses.is_empty() {
+            // Desugar to the scalar form so the normal visitors see the source.
+            self.advance();
+            let mut args = vec![self.parse_expression()?];
+            for keyword in ["BY", ",", "SUM"] {
+                if keyword == "," {
+                    self.expect(Token::Comma)?
+                } else if self.ident_eq(keyword) {
+                    self.advance()
+                } else {
+                    return Err(DbError::ParseError(format!("PIVOT expected {keyword}")));
+                }
+                let Token::Identifier(field) = self.current_token() else {
+                    return Err(DbError::ParseError("PIVOT expects field names".into()));
+                };
+                args.push(Expression::Literal(field.clone().into()));
+                self.advance();
+            }
+            Some(ReturnClause {
+                expression: Expression::FunctionCall {
+                    name: "PIVOT".into(),
+                    args,
+                },
+                distinct: false,
+            })
         } else {
             None
         };
@@ -732,6 +805,9 @@ impl Parser {
         if self.ident_eq("ANALYZE") {
             self.advance();
             Ok(Some(ExplainMode::Analyze))
+        } else if self.ident_eq("ADVISOR") {
+            self.advance();
+            Ok(Some(ExplainMode::Advisor))
         } else {
             Ok(Some(ExplainMode::Plan))
         }

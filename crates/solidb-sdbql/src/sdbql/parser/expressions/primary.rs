@@ -320,6 +320,37 @@ impl Parser {
             self.advance(); // consume '('
             let args = self.parse_function_call_args()?;
 
+            if let Some((_, lambda, cost)) = self
+                .locals
+                .iter()
+                .rev()
+                .find(|(n, _, _)| n.eq_ignore_ascii_case(&name))
+            {
+                let Expression::Lambda { params, .. } = lambda else {
+                    unreachable!()
+                };
+                if args.len() != params.len()
+                    || args.iter().any(|a| matches!(a, Expression::Lambda { .. }))
+                {
+                    return Err(DbError::ParseError(format!(
+                        "{name} expects {} values",
+                        params.len()
+                    )));
+                }
+                self.expanded += cost;
+                if self.expanded > self.expansion_limit {
+                    return Err(DbError::ParseError(
+                        "Local function expansion limit exceeded".into(),
+                    ));
+                }
+                let mut args = args;
+                args.push(lambda.clone());
+                return Ok(Expression::FunctionCall {
+                    name: "APPLY_LOCAL".into(),
+                    args,
+                });
+            }
+
             if self.ident_eq("IGNORE") {
                 self.advance();
                 let upper = name.to_ascii_uppercase();

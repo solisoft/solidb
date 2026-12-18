@@ -903,6 +903,20 @@ impl<'a> QueryExecutor<'a> {
         ) {
             return self.evaluate_object_hof(name, evaluated_args, original_args, ctx);
         }
+        if name == "APPLY_LOCAL" {
+            if let Some(Expression::Lambda { params, body }) = original_args.last() {
+                if params.len() == evaluated_args.len() && original_args.len() == params.len() + 1 {
+                    let mut scope = LambdaScope::new(self, params, body, ctx);
+                    for (i, v) in evaluated_args.into_iter().enumerate() {
+                        scope.bind(i, v)
+                    }
+                    return self.evaluate_expr_with_context(body, &scope.ctx);
+                }
+            }
+            return Err(DbError::ExecutionError(
+                "Invalid local function arguments".into(),
+            ));
+        }
         let mut values = evaluated_args.into_iter();
         let arr = match values.next() {
             Some(Value::Array(a)) => a,

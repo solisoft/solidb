@@ -886,6 +886,10 @@ impl<'c> CollectFold<'c> {
         // an empty input is still one row: the grand total, every variable
         // rolled up, with a count of 0 and the empty value of each aggregate.
         if self.groups.is_empty() {
+            if matches!(&self.collect.grouping,Grouping::Sets(sets) if !sets.contains(&((1u32<<n)-1)))
+            {
+                return Ok(());
+            }
             let mut total = new_group(ex, self.collect, vec![Value::Null; n], 0)?;
             total.mask = ((1u64 << n) - 1) as u32;
             self.groups.push(total);
@@ -894,7 +898,8 @@ impl<'c> CollectFold<'c> {
         // Masks are made one at a time: CUBE over 31 variables has 2^31 of
         // them, which collected up front took 8 GiB before the row ceiling
         // was ever checked.
-        let masks: Box<dyn Iterator<Item = u32>> = match self.collect.grouping {
+        let masks: Box<dyn Iterator<Item = u32>> = match &self.collect.grouping {
+            Grouping::Sets(sets) => Box::new(sets.iter().copied().filter(|m| *m != 0)),
             Grouping::Rollup => Box::new((1..=n as u32).map(move |rolled| {
                 let start = n as u32 - rolled;
                 ((1u32 << rolled) - 1) << start
@@ -949,6 +954,9 @@ impl<'c> CollectFold<'c> {
             self.retained = self.retained.saturating_add(detail_retained);
             self.numbers = self.numbers.saturating_add(detail_numbers);
             ex.check_budget(self.held())?;
+        }
+        if matches!(&self.collect.grouping,Grouping::Sets(sets) if !sets.contains(&0)) {
+            self.groups.drain(..detail_len);
         }
         Ok(())
     }
