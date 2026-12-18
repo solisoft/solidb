@@ -61,12 +61,41 @@ describe("Docs pages") do
 
   test("changelog links reach the documented sections") do
     body = res_body(get("/docs/changelog"))
-    for link in ["sharding#logical-ids-in-sdbql-mutations", "tooling#sharded-document-restore", "api-monitoring#index-advisor", "changefeeds#limitations"]
+    links = [
+      "sharding#logical-ids-in-sdbql-mutations",
+      "tooling#sharded-document-restore",
+      "api-monitoring#index-advisor",
+      "changefeeds#limitations",
+      "sdbql/limit#counting-facets-before-pagination",
+      "sdbql/sort#placement-of-null-and-missing-fields",
+      "sdbql/explain#reading-operator-profiles",
+      "sql#overview"
+    ]
+    for link in links
       expect(body.include?("href=\"/docs/" + link + "\"")).to_equal(true)
       parts = link.split("#")
       page = get("/docs/" + parts[0])
       expect(res_status(page)).to_equal(200)
       expect(res_body(page).include?("id=\"" + parts[1] + "\"")).to_equal(true)
+    end
+  end
+
+  test("dashboard release notes link to the functions and examples") do
+    body = res_body(get("/docs/changelog"))
+    functions = [
+      "aggregate_by",
+      "aggregate_each",
+      "collection_changes",
+      "document_fields",
+      "facet_if",
+      "slice",
+      "spread_sum",
+      "top_sum_by"
+    ]
+    for name in functions
+      path = "/docs/sdbql/functions/" + name
+      expect(body.include?("href=\"" + path + "\"")).to_equal(true)
+      expect(res_status(get(path))).to_equal(200)
     end
   end
 

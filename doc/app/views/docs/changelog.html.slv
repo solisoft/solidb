@@ -23,20 +23,27 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
-    <p>SORT accepts NULLS FIRST and NULLS LAST per sort key, including bound directions.</p>
-    <p>TOP_SUM_BY ranks keys by their final sum and keeps first contribution order for ties.</p>
-    <p>FACET_IF counts distinct labels per qualifying row in independent distributions.</p>
-    <p>Simple PAGINATE FACETS queries now compare projected document fields directly and bind only retained rows.</p>
-    <p>SPREAD_SUM supports named amounts, inclusive reporting windows and optional normalization of reversed dates.</p>
-    <p>AGGREGATE_EACH groups nested array members independently within COLLECT.</p>
-    <p>AGGREGATE_BY shares decoded fields across metrics and can merge ordered scan partitions for compatible keys.</p>
-    <p>EXPLAIN ANALYZE reports measured operator steps, shared aggregate scans and estimates for row bindings.</p>
-    <p>PAGINATE FACETS counts values before pagination and an optional final filter.</p>
-    <p>AGGREGATE_BY computes several metrics per key and supports independent groupings over the same input.</p>
-    <p>DOCUMENT_FIELDS reads multiple nested fields while preserving key order and missing positions.</p>
-    <p><a href="/docs/sdbql/functions/collection_changes">COLLECTION_CHANGES</a> reports net changes since a local revision. Enable bounded history with <code>--change-history N</code>. It is off by default.</p>
-    <p>SDBQL can share a scan across different final filters, simplify conditional projections and select a slice of a sorted array without copying every row.</p>
-    <p>SQL translation now rejects expressions that expand beyond the SDBQL nesting limit, including in dry runs.</p>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Build a dashboard</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Use <a href="/docs/sdbql/limit#counting-facets-before-pagination" class="text-cyan-400 hover:underline">PAGINATE FACETS</a> to show a page of open orders alongside counts for every status. Put access checks before <code>PAGINATE</code> and the selected tab’s filter after <code>FACETS</code>. Simple scans now sort projected fields directly.</li>
+      <li>Count available products by tag with <a href="/docs/sdbql/functions/facet_if" class="text-cyan-400 hover:underline">FACET_IF</a> using <code>FACET_IF(p.tags, p.stock &gt; 0)</code>. A repeated tag counts once per product.</li>
+      <li>Keep undated items at the bottom with <a href="/docs/sdbql/sort#placement-of-null-and-missing-fields" class="text-cyan-400 hover:underline">SORT</a>. Write <code>SORT o.due ASC NULLS LAST</code>. Each key accepts <code>NULLS FIRST</code> or <code>NULLS LAST</code>, even with a bound direction.</li>
+      <li>Fetch only the fields a page needs with <a href="/docs/sdbql/functions/document_fields" class="text-cyan-400 hover:underline">DOCUMENT_FIELDS</a>. <code>DOCUMENT_FIELDS("customers", @keys, ["name", "address.city"])</code> preserves key order and returns <code>null</code> for missing or hidden customers.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Calculate totals and rankings</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Use <a href="/docs/sdbql/functions/aggregate_by" class="text-cyan-400 hover:underline">AGGREGATE_BY</a> twice in one <code>COLLECT AGGREGATE</code> to count orders and sum revenue independently by store and by channel. Eligible scans reuse decoded fields and merge partitions in order.</li>
+      <li>Sum quantities by SKU with <a href="/docs/sdbql/functions/aggregate_each" class="text-cyan-400 hover:underline">AGGREGATE_EACH</a> using <code>AGGREGATE_EACH(o.lines, t -&gt; t.sku, t -&gt; {units: SUM(t.qty)})</code>. A separate <code>COUNT()</code> still counts orders.</li>
+      <li>Rank stores by net sales with <a href="/docs/sdbql/functions/top_sum_by" class="text-cyan-400 hover:underline">TOP_SUM_BY</a>. <code>TOP_SUM_BY(o.store, o.amount, 10)</code> returns the top ten after adding sales and subtracting refunds recorded as negative amounts. Ties follow first contribution order.</li>
+      <li>Allocate hours and cost together with <a href="/docs/sdbql/functions/spread_sum" class="text-cyan-400 hover:underline">SPREAD_SUM</a>. Pass <code>{hours: t.hours, cost: t.cost}</code> as the amount and use inclusive date bounds to report only part of the interval. The daily rate stays the same. Use <code>"swap"</code> to accept reversed dates.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Refresh data and diagnose queries</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Refresh a local summary with <a href="/docs/sdbql/functions/collection_changes" class="text-cyan-400 hover:underline">COLLECTION_CHANGES</a>. Start the server with <code>solidb --change-history 10000</code> to enable history, which is off by default. Rebuild the summary when <code>reset_required</code> is true.</li>
+      <li>Prefix a read with <a href="/docs/sdbql/explain#reading-operator-profiles" class="text-cyan-400 hover:underline">EXPLAIN ANALYZE</a> to see row counts and timings. Look for <code>SHARED COLLECT</code> to confirm that aggregates share a scan. Binding size estimates exclude document contents.</li>
+      <li>Eligible aggregates can share a scan even with different final filters. The engine can simplify conditional projections and use <a href="/docs/sdbql/functions/slice" class="text-cyan-400 hover:underline">SLICE</a> on a sorted array without copying every row.</li>
+      <li>Use <a href="/docs/sql#overview" class="text-cyan-400 hover:underline">SQL translation</a> with <code>"dry_run": true</code> to check a statement before execution. Dry runs now reject expressions that exceed the SDBQL nesting limit.</li>
+    </ul>
   </section>
 
   <!-- 3.9.1 -->

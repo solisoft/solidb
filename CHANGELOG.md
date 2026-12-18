@@ -2,21 +2,28 @@
 
 ## [Unreleased]
 
-- SORT accepts NULLS FIRST and NULLS LAST per sort key, including bound directions.
-- TOP_SUM_BY ranks keys by their final sum and keeps first contribution order for ties.
-- FACET_IF counts distinct labels per qualifying row in independent distributions.
-- Simple PAGINATE FACETS queries now compare projected document fields directly and bind only retained rows.
-- SPREAD_SUM supports named amounts, inclusive reporting windows and optional normalization of reversed dates.
-- AGGREGATE_EACH groups nested array members independently within COLLECT.
-- AGGREGATE_BY shares decoded fields across metrics and can merge ordered scan partitions for compatible keys.
-- EXPLAIN ANALYZE reports measured operator steps, shared aggregate scans and estimates for row bindings.
-- PAGINATE FACETS counts values before pagination and an optional final filter.
-- AGGREGATE_BY computes several metrics per key and supports independent groupings over the same input.
-- DOCUMENT_FIELDS reads multiple nested fields while preserving key order and missing positions.
-- [SDBQL dashboard queries](docs/dashboard-queries.md) can share a scan across different final filters, specialize conditional projections and select a slice of a sorted array without copying every row.
+### Build a dashboard
 
-- [COLLECTION_CHANGES](docs/collection-changes.md) reports net document key changes since a local revision. Enable bounded history with `--change-history N`. It is off by default.
-- SQL translation now rejects expressions that expand beyond the SDBQL nesting limit, including in dry runs.
+- Use [PAGINATE FACETS](https://solidb.solisoft.net/docs/sdbql/limit#counting-facets-before-pagination) to show a page of open orders alongside counts for every status. Put access checks before `PAGINATE` and the selected tab’s filter after `FACETS`. Simple scans now sort projected fields directly.
+- Count available products by tag with [FACET_IF](https://solidb.solisoft.net/docs/sdbql/functions/facet_if) using `FACET_IF(p.tags, p.stock > 0)`. A repeated tag counts once per product.
+- Keep undated items at the bottom with [SORT](https://solidb.solisoft.net/docs/sdbql/sort#placement-of-null-and-missing-fields). Write `SORT o.due ASC NULLS LAST`. Each key accepts `NULLS FIRST` or `NULLS LAST`, even with a bound direction.
+- Fetch only the fields a page needs with [DOCUMENT_FIELDS](https://solidb.solisoft.net/docs/sdbql/functions/document_fields). `DOCUMENT_FIELDS("customers", @keys, ["name", "address.city"])` preserves key order and returns `null` for missing or hidden customers.
+
+### Calculate totals and rankings
+
+- Use [AGGREGATE_BY](https://solidb.solisoft.net/docs/sdbql/functions/aggregate_by) twice in one `COLLECT AGGREGATE` to count orders and sum revenue independently by store and by channel. Eligible scans reuse decoded fields and merge partitions in order.
+- Sum quantities by SKU with [AGGREGATE_EACH](https://solidb.solisoft.net/docs/sdbql/functions/aggregate_each) using `AGGREGATE_EACH(o.lines, t -> t.sku, t -> {units: SUM(t.qty)})`. A separate `COUNT()` still counts orders.
+- Rank stores by net sales with [TOP_SUM_BY](https://solidb.solisoft.net/docs/sdbql/functions/top_sum_by). `TOP_SUM_BY(o.store, o.amount, 10)` returns the top ten after adding sales and subtracting refunds recorded as negative amounts. Ties follow first contribution order.
+- Allocate hours and cost together with [SPREAD_SUM](https://solidb.solisoft.net/docs/sdbql/functions/spread_sum). Pass `{hours: t.hours, cost: t.cost}` as the amount and use inclusive date bounds to report only part of the interval. The daily rate stays the same. Use `"swap"` to accept reversed dates.
+
+### Refresh data and diagnose queries
+
+- Refresh a local summary with [COLLECTION_CHANGES](https://solidb.solisoft.net/docs/sdbql/functions/collection_changes). Start the server with `solidb --change-history 10000` to enable history, which is off by default. Rebuild the summary when `reset_required` is true.
+- Prefix a read with [EXPLAIN ANALYZE](https://solidb.solisoft.net/docs/sdbql/explain#reading-operator-profiles) to see row counts and timings. Look for `SHARED COLLECT` to confirm that aggregates share a scan. Binding size estimates exclude document contents.
+- Eligible aggregates can share a scan even with different final filters. The engine can simplify conditional projections and use [SLICE](https://solidb.solisoft.net/docs/sdbql/functions/slice) on a sorted array without copying every row.
+- Use [SQL translation](https://solidb.solisoft.net/docs/sql#overview) with `"dry_run": true` to check a statement before execution. Dry runs now reject expressions that exceed the SDBQL nesting limit.
+
+See the [dashboard queries and benchmarks](docs/dashboard-queries.md#combining-counts-and-page-results) and the [incremental refresh guide](docs/collection-changes.md) for examples in this checkout.
 
 ## [3.9.1](https://github.com/solisoft/solidb/compare/v3.9.0...v3.9.1) (2026-12-17)
 
