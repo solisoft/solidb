@@ -134,7 +134,7 @@
   "href": "/docs/sdbql/functions/json_parse"
  },
  "next": {
-  "name": "JSON_POINTER",
-  "href": "/docs/sdbql/functions/json_pointer"
+  "name": "JSON_PATH",
+  "href": "/docs/sdbql/functions/json_path"
  }
 }

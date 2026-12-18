@@ -135,11 +135,11 @@
   }
  ],
  "prev": {
-  "name": "LOOKUP_BY",
-  "href": "/docs/sdbql/functions/lookup_by"
+  "name": "MERGE_INTERVALS",
+  "href": "/docs/sdbql/functions/merge_intervals"
  },
  "next": {
-  "name": "NTH",
-  "href": "/docs/sdbql/functions/nth"
+  "name": "NATURAL_SORT",
+  "href": "/docs/sdbql/functions/natural_sort"
  }
 }

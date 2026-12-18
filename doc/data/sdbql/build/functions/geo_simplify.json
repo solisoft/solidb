@@ -136,8 +136,8 @@
   }
  ],
  "prev": {
-  "name": "GEO_POLYGON",
-  "href": "/docs/sdbql/functions/geo_polygon"
+  "name": "GEO_ROUTE_DISTANCE",
+  "href": "/docs/sdbql/functions/geo_route_distance"
  },
  "next": {
   "name": "GEO_WITHIN",

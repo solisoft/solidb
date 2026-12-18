@@ -105,7 +105,10 @@
    "summary_html": "Converts a value to a number, and returns 0 for anything it cannot read as one."
   }
  ],
- "prev": null,
+ "prev": {
+  "name": "JSON_DIFF",
+  "href": "/docs/sdbql/functions/json_diff"
+ },
  "next": {
   "name": "JSON_PATCH",
   "href": "/docs/sdbql/functions/json_patch"

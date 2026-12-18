@@ -1,0 +1,36 @@
+name = "JSON_PATH"
+category = "json"
+signature = "JSON_PATH(document, path)"
+summary = "Returns the matches of a JSON path."
+see_also = ["JSON_DIFF"]
+
+description = '''
+Use `$.items[*].id` for expansion, `[0]` for an index and `["a.b"]` for a literal key. Wildcards visit array members or object values. Recursive descent and predicates are unsupported.
+'''
+
+notes = '''
+- Missing fields are skipped and explicit nulls remain.
+'''
+
+[[params]]
+name = "document"
+type = "any"
+desc = "Source document."
+
+[[params]]
+name = "path"
+type = "string"
+desc = "Path beginning with $."
+
+[returns]
+type = "array"
+desc = "Returns the matches of a JSON path."
+
+[[examples]]
+title = "Read SKUs from an order"
+query = '''
+RETURN JSON_PATH({items:[{sku:"A"},{sku:"B"}]},"$.items[*].sku")
+'''
+result = '''
+["A", "B"]
+'''

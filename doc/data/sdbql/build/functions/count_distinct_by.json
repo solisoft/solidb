@@ -81,7 +81,7 @@
   "href": "/docs/sdbql/functions/contains_array"
  },
  "next": {
-  "name": "DROP",
-  "href": "/docs/sdbql/functions/drop"
+  "name": "CROSS_TAB",
+  "href": "/docs/sdbql/functions/cross_tab"
  }
 }

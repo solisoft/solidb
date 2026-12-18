@@ -1,0 +1,83 @@
+{
+ "name": "CROSS_TAB",
+ "slug": "cross_tab",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Counts records by row key and column name.",
+ "summary_html": "Counts records by row key and column name.",
+ "signatures": [
+  {
+   "text": "CROSS_TAB(rows, row, column)",
+   "html": "<span class=\"sg-fn\">CROSS_TAB</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"row\">row</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"column\">column</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Documents to group."
+  },
+  {
+   "name": "row",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Row key path."
+  },
+  {
+   "name": "column",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Path to a string column name."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Counts records by row key and column name."
+ },
+ "description_html": "<p>Each row contains key and a values object with a count for each observed column. Use <a class=\"ref\" href=\"/docs/sdbql/functions/unpivot\"><code>UNPIVOT</code></a> to read the counts as records.</p>",
+ "notes_html": "<ul><li>Absent cells are omitted.</li></ul>",
+ "examples": [
+  {
+   "title": "Count tickets by status",
+   "text_html": "",
+   "query": "RETURN CROSS_TAB([{team:1,state:\"open\"},{team:1,state:\"open\"}],\"team\",\"state\")",
+   "bind": [],
+   "result": "[{\"key\": 1, \"values\": {\"open\": 2}}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PIVOT",
+   "href": "/docs/sdbql/functions/pivot",
+   "summary": "Sums cells by row key and column name.",
+   "summary_html": "Sums cells by row key and column name."
+  },
+  {
+   "name": "UNPIVOT",
+   "href": "/docs/sdbql/functions/unpivot",
+   "summary": "Expands each observed cell into a record.",
+   "summary_html": "Expands each observed cell into a record."
+  }
+ ],
+ "prev": {
+  "name": "COUNT_DISTINCT_BY",
+  "href": "/docs/sdbql/functions/count_distinct_by"
+ },
+ "next": {
+  "name": "DROP",
+  "href": "/docs/sdbql/functions/drop"
+ }
+}

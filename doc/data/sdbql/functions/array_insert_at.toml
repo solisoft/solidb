@@ -1,0 +1,41 @@
+name = "ARRAY_INSERT_AT"
+category = "array"
+signature = "ARRAY_INSERT_AT(array, index, value)"
+summary = "Inserts one member at a position."
+see_also = ["ARRAY_MOVE"]
+
+description = '''
+Existing members from the insertion position onward shift right. An array supplied as the value stays nested.
+'''
+
+notes = '''
+- An index equal to the length appends a member.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "Input array."
+
+[[params]]
+name = "index"
+type = "number"
+desc = "Zero-based insertion position."
+
+[[params]]
+name = "value"
+type = "any"
+desc = "New member."
+
+[returns]
+type = "array"
+desc = "Inserts one member at a position."
+
+[[examples]]
+title = "Insert a missing step"
+query = '''
+RETURN ARRAY_INSERT_AT(["a","c"],1,"b")
+'''
+result = '''
+["a", "b", "c"]
+'''

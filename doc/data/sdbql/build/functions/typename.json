@@ -117,8 +117,8 @@
   }
  ],
  "prev": {
-  "name": "TO_STRING",
-  "href": "/docs/sdbql/functions/to_string"
+  "name": "TRY_CAST",
+  "href": "/docs/sdbql/functions/try_cast"
  },
  "next": null
 }

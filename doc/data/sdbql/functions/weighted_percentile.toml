@@ -1,0 +1,41 @@
+name = "WEIGHTED_PERCENTILE"
+category = "statistics"
+signature = "WEIGHTED_PERCENTILE(values, weights, percentile)"
+summary = "Finds a percentile of weighted observations."
+see_also = ["MOVING_SUM"]
+
+description = '''
+Sort by value and take the first whose cumulative weight reaches the requested share. Zero weights are ignored. There is no interpolation.
+'''
+
+notes = '''
+- Empty inputs or zero total weight return null.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "Numbers to rank."
+
+[[params]]
+name = "weights"
+type = "array"
+desc = "Nonnegative numeric weights, one per value."
+
+[[params]]
+name = "percentile"
+type = "number"
+desc = "Percent from 0 to 100."
+
+[returns]
+type = "number"
+desc = "Finds a percentile of weighted observations."
+
+[[examples]]
+title = "Find the median from frequencies"
+query = '''
+RETURN WEIGHTED_PERCENTILE([10,20,50],[1,8,2],50)
+'''
+result = '''
+20.0
+'''

@@ -1,11 +1,11 @@
 {
- "functions": 562,
+ "functions": 589,
  "categories": [
   {
    "slug": "string",
    "title": "Text",
    "icon": "fa-font",
-   "count": 54,
+   "count": 62,
    "href": "/docs/sdbql/functions/string"
   },
   {
@@ -33,7 +33,7 @@
    "slug": "statistics",
    "title": "Statistics",
    "icon": "fa-chart-simple",
-   "count": 35,
+   "count": 36,
    "href": "/docs/sdbql/functions/statistics"
   },
   {
@@ -54,35 +54,35 @@
    "slug": "array",
    "title": "Arrays",
    "icon": "fa-list",
-   "count": 48,
+   "count": 56,
    "href": "/docs/sdbql/functions/array"
   },
   {
    "slug": "lambda",
    "title": "Functions that take a function",
    "icon": "fa-arrow-right-arrow-left",
-   "count": 31,
+   "count": 32,
    "href": "/docs/sdbql/functions/lambda"
   },
   {
    "slug": "object",
    "title": "Objects and documents",
    "icon": "fa-cube",
-   "count": 31,
+   "count": 32,
    "href": "/docs/sdbql/functions/object"
   },
   {
    "slug": "json",
    "title": "JSON",
    "icon": "fa-code",
-   "count": 8,
+   "count": 10,
    "href": "/docs/sdbql/functions/json"
   },
   {
    "slug": "type",
    "title": "Types and conversion",
    "icon": "fa-shapes",
-   "count": 12,
+   "count": 13,
    "href": "/docs/sdbql/functions/type"
   },
   {
@@ -110,7 +110,7 @@
    "slug": "geo",
    "title": "Geography",
    "icon": "fa-globe",
-   "count": 27,
+   "count": 29,
    "href": "/docs/sdbql/functions/geo"
   },
   {
@@ -124,7 +124,7 @@
    "slug": "vector",
    "title": "Vectors",
    "icon": "fa-vector-square",
-   "count": 8,
+   "count": 9,
    "href": "/docs/sdbql/functions/vector"
   },
   {
@@ -138,7 +138,7 @@
    "slug": "timeseries",
    "title": "Time series",
    "icon": "fa-chart-line",
-   "count": 20,
+   "count": 22,
    "href": "/docs/sdbql/functions/timeseries"
   },
   {

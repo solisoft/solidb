@@ -1,0 +1,77 @@
+{
+ "name": "TRUNCATE_WORDS",
+ "slug": "truncate_words",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Keeps the first words of a string.",
+ "summary_html": "Keeps the first words of a string.",
+ "signatures": [
+  {
+   "text": "TRUNCATE_WORDS(text, count, suffix?)",
+   "html": "<span class=\"sg-fn\">TRUNCATE_WORDS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"count\">count</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"suffix\">suffix</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input text."
+  },
+  {
+   "name": "count",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Maximum word count."
+  },
+  {
+   "name": "suffix",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Suffix when shortened, default …."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Keeps the first words of a string."
+ },
+ "description_html": "<p>Words are separated by Unicode whitespace. Shortened text joins them with single spaces.</p>",
+ "notes_html": "<ul><li>Text within the limit is returned unchanged.</li></ul>",
+ "examples": [
+  {
+   "title": "Shorten an article heading",
+   "text_html": "",
+   "query": "RETURN TRUNCATE_WORDS(\"A guide to cities\",3)",
+   "bind": [],
+   "result": "\"A guide to…\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TEMPLATE",
+   "href": "/docs/sdbql/functions/template",
+   "summary": "Substitutes scalar fields into a text template.",
+   "summary_html": "Substitutes scalar fields into a text template."
+  }
+ ],
+ "prev": {
+  "name": "TRUNCATE_TEXT",
+  "href": "/docs/sdbql/functions/truncate_text"
+ },
+ "next": {
+  "name": "UNACCENT",
+  "href": "/docs/sdbql/functions/unaccent"
+ }
+}

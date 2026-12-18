@@ -1,0 +1,74 @@
+{
+ "name": "WEIGHTED_PERCENTILE",
+ "slug": "weighted_percentile",
+ "category": "statistics",
+ "category_title": "Statistics",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Finds a percentile of weighted observations.",
+ "summary_html": "Finds a percentile of weighted observations.",
+ "signatures": [
+  {
+   "text": "WEIGHTED_PERCENTILE(values, weights, percentile)",
+   "html": "<span class=\"sg-fn\">WEIGHTED_PERCENTILE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"weights\">weights</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"percentile\">percentile</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers to rank."
+  },
+  {
+   "name": "weights",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Nonnegative numeric weights, one per value."
+  },
+  {
+   "name": "percentile",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Percent from 0 to 100."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Finds a percentile of weighted observations."
+ },
+ "description_html": "<p>Sort by value and take the first whose cumulative weight reaches the requested share. Zero weights are ignored. There is no interpolation.</p>",
+ "notes_html": "<ul><li>Empty inputs or zero total weight return null.</li></ul>",
+ "examples": [
+  {
+   "title": "Find the median from frequencies",
+   "text_html": "",
+   "query": "RETURN WEIGHTED_PERCENTILE([10,20,50],[1,8,2],50)",
+   "bind": [],
+   "result": "20.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MOVING_SUM",
+   "href": "/docs/sdbql/functions/moving_sum",
+   "summary": "Computes trailing sums in one pass.",
+   "summary_html": "Computes trailing sums in one pass."
+  }
+ ],
+ "prev": {
+  "name": "WEIGHTED_AVG",
+  "href": "/docs/sdbql/functions/weighted_avg"
+ },
+ "next": null
+}

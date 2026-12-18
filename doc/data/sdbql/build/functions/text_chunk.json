@@ -154,8 +154,8 @@
   }
  ],
  "prev": {
-  "name": "SUBSTRING_BYTES",
-  "href": "/docs/sdbql/functions/substring_bytes"
+  "name": "TEMPLATE",
+  "href": "/docs/sdbql/functions/template"
  },
  "next": {
   "name": "TITLE_CASE",

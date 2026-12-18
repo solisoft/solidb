@@ -1,0 +1,70 @@
+{
+ "name": "TO_CSV",
+ "slug": "to_csv",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Writes equal-width records as CSV text.",
+ "summary_html": "Writes equal-width records as CSV text.",
+ "signatures": [
+  {
+   "text": "TO_CSV(rows, delimiter?)",
+   "html": "<span class=\"sg-fn\">TO_CSV</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"delimiter\">delimiter</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Nonempty arrays of scalar fields."
+  },
+  {
+   "name": "delimiter",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Single ASCII delimiter, default comma."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Writes equal-width records as CSV text."
+ },
+ "description_html": "<p>Records end with LF. Null becomes an empty field. Objects and arrays cannot be fields. Account for spreadsheet formula interpretation before opening untrusted data in a spreadsheet.</p>",
+ "notes_html": "<ul><li>No header is added automatically.</li></ul>",
+ "examples": [
+  {
+   "title": "Export a name containing a comma",
+   "text_html": "",
+   "query": "RETURN TO_CSV([[7,\"Lee, Sam\"],[8,\"Jo\"]])",
+   "bind": [],
+   "result": "\"7,\\\"Lee, Sam\\\"\\n8,Jo\\n\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_CSV",
+   "href": "/docs/sdbql/functions/parse_csv",
+   "summary": "Parses CSV records into arrays of strings.",
+   "summary_html": "Parses CSV records into arrays of strings."
+  }
+ ],
+ "prev": {
+  "name": "TITLE_CASE",
+  "href": "/docs/sdbql/functions/title_case"
+ },
+ "next": {
+  "name": "TRIM",
+  "href": "/docs/sdbql/functions/trim"
+ }
+}

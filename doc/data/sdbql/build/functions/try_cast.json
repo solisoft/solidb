@@ -1,0 +1,77 @@
+{
+ "name": "TRY_CAST",
+ "slug": "try_cast",
+ "category": "type",
+ "category_title": "Types and conversion",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Converts a value or supplies a fallback on failure.",
+ "summary_html": "Converts a value or supplies a fallback on failure.",
+ "signatures": [
+  {
+   "text": "TRY_CAST(value, kind, fallback?)",
+   "html": "<span class=\"sg-fn\">TRY_CAST</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"kind\">kind</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"fallback\">fallback</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input to convert."
+  },
+  {
+   "name": "kind",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Target type."
+  },
+  {
+   "name": "fallback",
+   "type": "any",
+   "optional": true,
+   "default": null,
+   "desc_html": "Result on failed conversion, default null."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "Converts a value or supplies a fallback on failure."
+ },
+ "description_html": "<p>Use integer, number, boolean, string or json. Numeric strings are trimmed. Boolean text accepts true and false regardless of case. String conversion accepts numbers, booleans and text. JSON conversion parses text.</p>",
+ "notes_html": "<ul><li>Unknown type names raise an error.</li></ul>",
+ "examples": [
+  {
+   "title": "Use zero for an invalid quantity",
+   "text_html": "",
+   "query": "RETURN TRY_CAST(\"n/a\",\"integer\",0)",
+   "bind": [],
+   "result": "0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_PATH",
+   "href": "/docs/sdbql/functions/json_path",
+   "summary": "Returns the matches of a JSON path.",
+   "summary_html": "Returns the matches of a JSON path."
+  }
+ ],
+ "prev": {
+  "name": "TO_STRING",
+  "href": "/docs/sdbql/functions/to_string"
+ },
+ "next": {
+  "name": "TYPENAME",
+  "href": "/docs/sdbql/functions/typename"
+ }
+}

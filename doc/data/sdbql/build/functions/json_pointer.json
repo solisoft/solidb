@@ -131,8 +131,8 @@
   }
  ],
  "prev": {
-  "name": "JSON_PATCH",
-  "href": "/docs/sdbql/functions/json_patch"
+  "name": "JSON_PATH",
+  "href": "/docs/sdbql/functions/json_path"
  },
  "next": {
   "name": "JSON_SCHEMA_ERRORS",

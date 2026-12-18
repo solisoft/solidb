@@ -1,0 +1,37 @@
+name = "OBJECT_COMPACT"
+category = "object"
+signature = "OBJECT_COMPACT(object, remove?)"
+summary = "Removes selected empty properties recursively."
+see_also = ["COMPACT"]
+
+description = '''
+Choose any of null, blank, array and object. Blank includes whitespace. Empty containers are tested after their children. Zero and false remain.
+'''
+
+notes = '''
+- Arrays keep their positions even when a member becomes empty.
+'''
+
+[[params]]
+name = "object"
+type = "object"
+desc = "Document to clean."
+
+[[params]]
+name = "remove"
+type = "array"
+optional = true
+desc = "Removal rules, default all four."
+
+[returns]
+type = "object"
+desc = "Removes selected empty properties recursively."
+
+[[examples]]
+title = "Preserve empty labels"
+query = '''
+RETURN OBJECT_COMPACT({label:"",note:null,active:false},["null"])
+'''
+result = '''
+{"active": false, "label": ""}
+'''

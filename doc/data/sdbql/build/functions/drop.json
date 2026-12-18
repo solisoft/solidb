@@ -163,8 +163,8 @@
   }
  ],
  "prev": {
-  "name": "COUNT_DISTINCT_BY",
-  "href": "/docs/sdbql/functions/count_distinct_by"
+  "name": "CROSS_TAB",
+  "href": "/docs/sdbql/functions/cross_tab"
  },
  "next": {
   "name": "FIRST",

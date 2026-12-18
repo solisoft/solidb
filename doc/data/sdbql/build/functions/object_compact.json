@@ -1,0 +1,70 @@
+{
+ "name": "OBJECT_COMPACT",
+ "slug": "object_compact",
+ "category": "object",
+ "category_title": "Objects and documents",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Removes selected empty properties recursively.",
+ "summary_html": "Removes selected empty properties recursively.",
+ "signatures": [
+  {
+   "text": "OBJECT_COMPACT(object, remove?)",
+   "html": "<span class=\"sg-fn\">OBJECT_COMPACT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"object\">object</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"remove\">remove</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "object",
+   "type": "object",
+   "optional": false,
+   "default": null,
+   "desc_html": "Document to clean."
+  },
+  {
+   "name": "remove",
+   "type": "array",
+   "optional": true,
+   "default": null,
+   "desc_html": "Removal rules, default all four."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Removes selected empty properties recursively."
+ },
+ "description_html": "<p>Choose any of null, blank, array and object. Blank includes whitespace. Empty containers are tested after their children. Zero and false remain.</p>",
+ "notes_html": "<ul><li>Arrays keep their positions even when a member becomes empty.</li></ul>",
+ "examples": [
+  {
+   "title": "Preserve empty labels",
+   "text_html": "",
+   "query": "RETURN OBJECT_COMPACT({label:\"\",note:null,active:false},[\"null\"])",
+   "bind": [],
+   "result": "{\"active\": false, \"label\": \"\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "COMPACT",
+   "href": "/docs/sdbql/functions/compact",
+   "summary": "Returns an array without its null members, or an object without its null attributes.",
+   "summary_html": "Returns an array without its null members, or an object without its null attributes."
+  }
+ ],
+ "prev": {
+  "name": "MERGE",
+  "href": "/docs/sdbql/functions/merge"
+ },
+ "next": {
+  "name": "PARSE_COLLECTION",
+  "href": "/docs/sdbql/functions/parse_collection"
+ }
+}

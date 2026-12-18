@@ -1,0 +1,42 @@
+name = "TRY_CAST"
+category = "type"
+signature = "TRY_CAST(value, kind, fallback?)"
+summary = "Converts a value or supplies a fallback on failure."
+see_also = ["JSON_PATH"]
+
+description = '''
+Use integer, number, boolean, string or json. Numeric strings are trimmed. Boolean text accepts true and false regardless of case. String conversion accepts numbers, booleans and text. JSON conversion parses text.
+'''
+
+notes = '''
+- Unknown type names raise an error.
+'''
+
+[[params]]
+name = "value"
+type = "any"
+desc = "Input to convert."
+
+[[params]]
+name = "kind"
+type = "string"
+desc = "Target type."
+
+[[params]]
+name = "fallback"
+type = "any"
+optional = true
+desc = "Result on failed conversion, default null."
+
+[returns]
+type = "any"
+desc = "Converts a value or supplies a fallback on failure."
+
+[[examples]]
+title = "Use zero for an invalid quantity"
+query = '''
+RETURN TRY_CAST("n/a","integer",0)
+'''
+result = '''
+0
+'''

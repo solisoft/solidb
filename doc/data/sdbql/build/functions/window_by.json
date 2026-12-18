@@ -140,5 +140,8 @@
   "name": "TAKE_WHILE",
   "href": "/docs/sdbql/functions/take_while"
  },
- "next": null
+ "next": {
+  "name": "ZIP_WITH",
+  "href": "/docs/sdbql/functions/zip_with"
+ }
 }

@@ -1,0 +1,83 @@
+{
+ "name": "GEO_BUFFER",
+ "slug": "geo_buffer",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Approximates a spherical point buffer as a GeoJSON polygon.",
+ "summary_html": "Approximates a spherical point buffer as a GeoJSON polygon.",
+ "signatures": [
+  {
+   "text": "GEO_BUFFER(point, radius, segments?)",
+   "html": "<span class=\"sg-fn\">GEO_BUFFER</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"point\">point</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"radius\">radius</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"segments\">segments</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "point",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Center as longitude and latitude or a GeoJSON point."
+  },
+  {
+   "name": "radius",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Positive distance in metres."
+  },
+  {
+   "name": "segments",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "Integer from 8 to 4096, default 64."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Approximates a spherical point buffer as a GeoJSON polygon."
+ },
+ "description_html": "<p>Vertices lie at equal bearings around the center. The closing vertex repeats the first. Use more segments for a finer boundary.</p>",
+ "notes_html": "<ul><li>Buffers touching or crossing a pole or the antimeridian are rejected.</li></ul>",
+ "examples": [
+  {
+   "title": "Check the closed boundary size",
+   "text_html": "",
+   "query": "RETURN LENGTH(GEO_BUFFER([2,48],500,32).coordinates[0])",
+   "bind": [],
+   "result": "33",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_DESTINATION",
+   "href": "/docs/sdbql/functions/geo_destination",
+   "summary": "Returns the point reached from a start after a distance in metres, setting out in a direction in degrees from north.",
+   "summary_html": "Returns the point reached from a start after a distance in metres, setting out in a direction in degrees from north."
+  },
+  {
+   "name": "GEO_ROUTE_DISTANCE",
+   "href": "/docs/sdbql/functions/geo_route_distance",
+   "summary": "Adds distances between consecutive points in metres.",
+   "summary_html": "Adds distances between consecutive points in metres."
+  }
+ ],
+ "prev": {
+  "name": "GEO_BEARING",
+  "href": "/docs/sdbql/functions/geo_bearing"
+ },
+ "next": {
+  "name": "GEO_CENTROID",
+  "href": "/docs/sdbql/functions/geo_centroid"
+ }
+}

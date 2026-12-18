@@ -148,7 +148,7 @@
   "href": "/docs/sdbql/functions/forecast_linear"
  },
  "next": {
-  "name": "LTTB",
-  "href": "/docs/sdbql/functions/lttb"
+  "name": "GAP_FILL",
+  "href": "/docs/sdbql/functions/gap_fill"
  }
 }

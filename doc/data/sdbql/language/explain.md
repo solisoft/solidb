@@ -661,3 +661,9 @@ optimized execution, especially for subqueries. Some reads, including
 PAGINATE with FACETS, report a single QUERY step measuring the whole
 execution with estimated accesses. Plans without execution and writes
 omit steps.
+
+## Advisor
+
+Run `EXPLAIN ADVISOR FOR o IN orders FILTER o.total > 20 SORT o.total LIMIT 2000,10 RETURN o` for a plan with an `advice` array. Each suggestion has a `kind` and a `suggestion`. A `full_scan` entry also identifies the collection and its size. A `sort` entry flags a sort without an ordering index. An `offset` entry suggests resuming from a key when skipping at least 1000 rows.
+
+These are planning heuristics. The advisor does not execute writes, measure elapsed time or create indexes. Verify suggestions on representative read queries with `EXPLAIN ANALYZE`.

@@ -88,7 +88,7 @@
   "href": "/docs/sdbql/functions/moving_median"
  },
  "next": {
-  "name": "PCT_CHANGE",
-  "href": "/docs/sdbql/functions/pct_change"
+  "name": "MOVING_SUM",
+  "href": "/docs/sdbql/functions/moving_sum"
  }
 }

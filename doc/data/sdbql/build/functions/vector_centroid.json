@@ -1,0 +1,70 @@
+{
+ "name": "VECTOR_CENTROID",
+ "slug": "vector_centroid",
+ "category": "vector",
+ "category_title": "Vectors",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Averages vectors and optionally normalizes the result.",
+ "summary_html": "Averages vectors and optionally normalizes the result.",
+ "signatures": [
+  {
+   "text": "VECTOR_CENTROID(vectors, normalize?)",
+   "html": "<span class=\"sg-fn\">VECTOR_CENTROID</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"vectors\">vectors</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"normalize\">normalize</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "vectors",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Equal-length numeric vectors or nulls."
+  },
+  {
+   "name": "normalize",
+   "type": "bool",
+   "optional": true,
+   "default": null,
+   "desc_html": "Scale the result to unit length, default false."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Averages vectors and optionally normalizes the result."
+ },
+ "description_html": "<p>As in <a class=\"ref\" href=\"/docs/sdbql/functions/vector_avg\"><code>VECTOR_AVG</code></a>, null vectors are skipped. Normalization applies to the mean and leaves a zero vector unchanged.</p>",
+ "notes_html": "<ul><li>Without any vectors the result is null.</li></ul>",
+ "examples": [
+  {
+   "title": "Normalize a representative embedding",
+   "text_html": "",
+   "query": "RETURN VECTOR_CENTROID([[2,0],[4,8]],true)",
+   "bind": [],
+   "result": "[0.6, 0.8]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "VECTOR_AVG",
+   "href": "/docs/sdbql/functions/vector_avg",
+   "summary": "Returns the mean of vectors, dimension by dimension: the centroid of an array of vectors or of the rows of a group.",
+   "summary_html": "Returns the mean of vectors, dimension by dimension: the centroid of an array of vectors or of the rows of a group."
+  }
+ ],
+ "prev": {
+  "name": "VECTOR_AVG",
+  "href": "/docs/sdbql/functions/vector_avg"
+ },
+ "next": {
+  "name": "VECTOR_DISTANCE",
+  "href": "/docs/sdbql/functions/vector_distance"
+ }
+}

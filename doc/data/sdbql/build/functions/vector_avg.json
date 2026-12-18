@@ -131,7 +131,7 @@
   "href": "/docs/sdbql/functions/mmr"
  },
  "next": {
-  "name": "VECTOR_DISTANCE",
-  "href": "/docs/sdbql/functions/vector_distance"
+  "name": "VECTOR_CENTROID",
+  "href": "/docs/sdbql/functions/vector_centroid"
  }
 }

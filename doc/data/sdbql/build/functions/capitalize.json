@@ -121,7 +121,7 @@
   "href": "/docs/sdbql/functions/camel_case"
  },
  "next": {
-  "name": "CHAR_LENGTH",
-  "href": "/docs/sdbql/functions/char_length"
+  "name": "CASEFOLD",
+  "href": "/docs/sdbql/functions/casefold"
  }
 }

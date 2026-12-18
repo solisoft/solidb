@@ -5,7 +5,7 @@ order: 14
 syntax: x -> expression | (a, b) -> expression
 
 An inline function (a lambda) is a small expression with a name for its
-input: `i -> i.qty * i.price`. It is not called by the query. It is given
+input: `i -> i.qty * i.price`. It can be given
 as an argument to a function, which calls it once per element of an array
 and does something with the answers: [[MAP]] collects them, [[FILTER]]
 keeps the elements for which the answer is true, [[SORT_BY]] sorts by them.
@@ -242,23 +242,20 @@ A subquery run once per element costs what it costs once, times the number
 of elements. Over a whole collection, a [[joins|join]] or a `FOR` over the
 array does the same work with one query.
 
-## A lambda is not a value
+## Named expressions
 
-It exists only as an argument of one of the functions above. It cannot be
-kept in a variable, returned, put in an array or called by name:
+Give a lambda a name in a leading [[let]] before the first loop. Call it in later expressions, including another lambda. Use one declaration per LET.
 
 ```sdbql
 LET double = x -> x * 2
-RETURN MAP([1, 2], double)
+RETURN [double(3), MAP([1, 2], x -> double(x))]
 ```
 
-```error
-Query execution error: Lambda expression with params ["x"] cannot be evaluated directly. Use it with higher-order functions like FILTER, MAP, etc.
+```result
+[6, [2, 4]]
 ```
 
-There is no way to define a function once and use it twice in a query:
-write the expression again, or compute the shared part in a [[let]] and
-use the variable in both bodies.
+Arguments are evaluated once per call. Other names resolve where the call appears. Use a distinct name for each parameter. Local functions cannot be returned as data or passed as bare names. Recursive definitions are unsupported. The parser expands calls, including nested uses, up to 64 expansions and a cumulative budget of 4 MiB measured in copies of the query text.
 
 ## When the array is null
 

@@ -1,0 +1,63 @@
+{
+ "name": "NATURAL_SORT",
+ "slug": "natural_sort",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Sorts strings by the numeric value of ASCII digit runs.",
+ "summary_html": "Sorts strings by the numeric value of ASCII digit runs.",
+ "signatures": [
+  {
+   "text": "NATURAL_SORT(strings)",
+   "html": "<span class=\"sg-fn\">NATURAL_SORT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"strings\">strings</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "strings",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Strings to sort."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Sorts strings by the numeric value of ASCII digit runs."
+ },
+ "description_html": "<p>Other bytes are compared case sensitively. Digit runs may be longer than a machine integer.</p>",
+ "notes_html": "<ul><li>Equal numeric runs retain their input order when the rest matches.</li></ul>",
+ "examples": [
+  {
+   "title": "Order numbered files",
+   "text_html": "",
+   "query": "RETURN NATURAL_SORT([\"file10\",\"file2\",\"file01\"])",
+   "bind": [],
+   "result": "[\"file01\", \"file2\", \"file10\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARRAY_MOVE",
+   "href": "/docs/sdbql/functions/array_move",
+   "summary": "Moves one member to its final position.",
+   "summary_html": "Moves one member to its final position."
+  }
+ ],
+ "prev": {
+  "name": "MINUS",
+  "href": "/docs/sdbql/functions/minus"
+ },
+ "next": {
+  "name": "NTH",
+  "href": "/docs/sdbql/functions/nth"
+ }
+}

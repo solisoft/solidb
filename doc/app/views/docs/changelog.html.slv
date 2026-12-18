@@ -23,6 +23,30 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Prepare and compare data</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Read a spreadsheet export with <a href="/docs/sdbql/functions/parse_csv" class="text-cyan-400 hover:underline">PARSE_CSV</a>, convert quantities with <a href="/docs/sdbql/functions/try_cast" class="text-cyan-400 hover:underline">TRY_CAST</a> using <code>TRY_CAST(row[1],"int",0)</code>, then export cleaned rows with <a href="/docs/sdbql/functions/to_csv" class="text-cyan-400 hover:underline">TO_CSV</a>.</li>
+      <li>Select nested values with <a href="/docs/sdbql/functions/json_path" class="text-cyan-400 hover:underline">JSON_PATH</a> using <code>JSON_PATH(order,"$.items[*].sku")</code>. Remove empty properties with <a href="/docs/sdbql/functions/object_compact" class="text-cyan-400 hover:underline">OBJECT_COMPACT</a> and generate patch operations with <a href="/docs/sdbql/functions/json_diff" class="text-cyan-400 hover:underline">JSON_DIFF</a>.</li>
+      <li>Compare two inventories by SKU with <a href="/docs/sdbql/functions/array_changes_by" class="text-cyan-400 hover:underline">ARRAY_CHANGES_BY</a>. Pair quantities and prices with <a href="/docs/sdbql/functions/zip_with" class="text-cyan-400 hover:underline">ZIP_WITH</a> using <code>ZIP_WITH(qty,price,(q,p) -> q*p)</code>.</li>
+      <li>Reorder tasks with <a href="/docs/sdbql/functions/array_move" class="text-cyan-400 hover:underline">ARRAY_MOVE</a>, insert a task with <a href="/docs/sdbql/functions/array_insert_at" class="text-cyan-400 hover:underline">ARRAY_INSERT_AT</a> and sort labels such as file2 and file10 with <a href="/docs/sdbql/functions/natural_sort" class="text-cyan-400 hover:underline">NATURAL_SORT</a>.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Format names, messages and links</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Prepare international search keys with <a href="/docs/sdbql/functions/normalize_unicode" class="text-cyan-400 hover:underline">NORMALIZE_UNICODE</a> and <a href="/docs/sdbql/functions/casefold" class="text-cyan-400 hover:underline">CASEFOLD</a>. For example, <code>CASEFOLD("Straße")</code> gives <code>"strasse"</code>.</li>
+      <li>Extract named ticket fields with <a href="/docs/sdbql/functions/regex_capture" class="text-cyan-400 hover:underline">REGEX_CAPTURE</a>, format a message with <a href="/docs/sdbql/functions/template" class="text-cyan-400 hover:underline">TEMPLATE</a>, shorten it with <a href="/docs/sdbql/functions/truncate_words" class="text-cyan-400 hover:underline">TRUNCATE_WORDS</a> and encode query parameters with <a href="/docs/sdbql/functions/build_url" class="text-cyan-400 hover:underline">BUILD_URL</a>.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Analyze series, tables and maps</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Sum units with <a href="/docs/sdbql/functions/pivot" class="text-cyan-400 hover:underline">PIVOT</a> using <code>PIVOT @rows BY city,sku SUM qty</code>. Count records with <a href="/docs/sdbql/functions/cross_tab" class="text-cyan-400 hover:underline">CROSS_TAB</a> and turn cells back into rows with <a href="/docs/sdbql/functions/unpivot" class="text-cyan-400 hover:underline">UNPIVOT</a>.</li>
+      <li>Combine booking periods with <a href="/docs/sdbql/functions/merge_intervals" class="text-cyan-400 hover:underline">MERGE_INTERVALS</a>, add missing readings with <a href="/docs/sdbql/functions/gap_fill" class="text-cyan-400 hover:underline">GAP_FILL</a> and calculate trailing totals with <a href="/docs/sdbql/functions/moving_sum" class="text-cyan-400 hover:underline">MOVING_SUM</a>. Use <a href="/docs/sdbql/functions/weighted_percentile" class="text-cyan-400 hover:underline">WEIGHTED_PERCENTILE</a> to find a median from frequencies.</li>
+      <li>Draw a radius around a store with <a href="/docs/sdbql/functions/geo_buffer" class="text-cyan-400 hover:underline">GEO_BUFFER</a> and measure a path through delivery stops with <a href="/docs/sdbql/functions/geo_route_distance" class="text-cyan-400 hover:underline">GEO_ROUTE_DISTANCE</a>. Use <a href="/docs/sdbql/functions/vector_centroid" class="text-cyan-400 hover:underline">VECTOR_CENTROID</a> to average embeddings and optionally normalize the result.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Write and inspect queries</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Declare <a href="/docs/sdbql/lambdas#named-expressions" class="text-cyan-400 hover:underline">named expressions</a> with <code>LET double = x -> x*2</code> and reuse them in <code>RETURN [double(2),double(3)]</code>.</li>
+      <li>Choose subtotals with <a href="/docs/sdbql/collect#grouping-sets" class="text-cyan-400 hover:underline">GROUPING SETS</a> using <code>GROUPING SETS ((city),(sku),())</code>. Read a generated key with <a href="/docs/sdbql/writes#returning-changed-documents" class="text-cyan-400 hover:underline">RETURNING</a> using <code>RETURNING NEW._key</code>.</li>
+      <li>Use <a href="/docs/sdbql/explain#advisor" class="text-cyan-400 hover:underline">EXPLAIN ADVISOR</a> to check for full scans, unindexed sorts and large offsets without executing a write.</li>
+    </ul>
     <h3 class="text-xl font-semibold text-white mt-6 mb-2">Build a dashboard</h3>
     <ul class="list-disc pl-6 space-y-2">
       <li>Use <a href="/docs/sdbql/limit#counting-facets-before-pagination" class="text-cyan-400 hover:underline">PAGINATE FACETS</a> to show a page of open orders alongside counts for every status. Put access checks before <code>PAGINATE</code> and the selected tab’s filter after <code>FACETS</code>. Simple scans now sort projected fields directly.</li>

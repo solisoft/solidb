@@ -143,7 +143,7 @@
   "href": "/docs/sdbql/functions/trim"
  },
  "next": {
-  "name": "UNACCENT",
-  "href": "/docs/sdbql/functions/unaccent"
+  "name": "TRUNCATE_WORDS",
+  "href": "/docs/sdbql/functions/truncate_words"
  }
 }

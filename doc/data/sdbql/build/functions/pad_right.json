@@ -126,7 +126,7 @@
   "href": "/docs/sdbql/functions/pad_left"
  },
  "next": {
-  "name": "REGEX_COUNT",
-  "href": "/docs/sdbql/functions/regex_count"
+  "name": "PARSE_CSV",
+  "href": "/docs/sdbql/functions/parse_csv"
  }
 }

@@ -150,7 +150,7 @@
   "href": "/docs/sdbql/functions/ltrim"
  },
  "next": {
-  "name": "NUMBER_FORMAT",
-  "href": "/docs/sdbql/functions/number_format"
+  "name": "NORMALIZE_UNICODE",
+  "href": "/docs/sdbql/functions/normalize_unicode"
  }
 }

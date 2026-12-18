@@ -1,0 +1,36 @@
+name = "TEMPLATE"
+category = "string"
+signature = "TEMPLATE(text, values)"
+summary = "Substitutes scalar fields into a text template."
+see_also = ["BUILD_URL"]
+
+description = '''
+Write `{{user.name}}` to look up a nested field. Null becomes empty text. Missing paths raise an error. Expressions are never evaluated.
+'''
+
+notes = '''
+- Values are inserted without HTML or URL escaping.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Input text."
+
+[[params]]
+name = "values"
+type = "object"
+desc = "Values for dotted field paths."
+
+[returns]
+type = "string"
+desc = "Substitutes scalar fields into a text template."
+
+[[examples]]
+title = "Greet a reader"
+query = '''
+RETURN TEMPLATE("Hi {{user.name}}",{user:{name:"Jo"}})
+'''
+result = '''
+"Hi Jo"
+'''

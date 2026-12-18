@@ -1,0 +1,69 @@
+{
+ "name": "GEO_ROUTE_DISTANCE",
+ "slug": "geo_route_distance",
+ "category": "geo",
+ "category_title": "Geography",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Adds distances between consecutive points in metres.",
+ "summary_html": "Adds distances between consecutive points in metres.",
+ "signatures": [
+  {
+   "text": "GEO_ROUTE_DISTANCE(route)",
+   "html": "<span class=\"sg-fn\">GEO_ROUTE_DISTANCE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"route\">route</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "route",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Ordered points or a GeoJSON LineString."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Adds distances between consecutive points in metres."
+ },
+ "description_html": "<p>Coordinates use longitude then latitude. Distances follow great-circle segments. This function does not consult a road network.</p>",
+ "notes_html": "<ul><li>An empty route or a single point gives zero.</li></ul>",
+ "examples": [
+  {
+   "title": "Measure a return trip",
+   "text_html": "",
+   "query": "RETURN ROUND(GEO_ROUTE_DISTANCE([[0,0],[1,0],[0,0]]))",
+   "bind": [],
+   "result": "222390.0",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GEO_LENGTH",
+   "href": "/docs/sdbql/functions/geo_length",
+   "summary": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, 0 for a point.",
+   "summary_html": "Returns the length of a geometry in metres: the length of a line, the perimeter of a polygon, <code>0</code> for a point."
+  },
+  {
+   "name": "GEO_BUFFER",
+   "href": "/docs/sdbql/functions/geo_buffer",
+   "summary": "Approximates a spherical point buffer as a GeoJSON polygon.",
+   "summary_html": "Approximates a spherical point buffer as a GeoJSON polygon."
+  }
+ ],
+ "prev": {
+  "name": "GEO_POLYGON",
+  "href": "/docs/sdbql/functions/geo_polygon"
+ },
+ "next": {
+  "name": "GEO_SIMPLIFY",
+  "href": "/docs/sdbql/functions/geo_simplify"
+ }
+}

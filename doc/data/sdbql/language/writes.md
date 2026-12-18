@@ -633,3 +633,7 @@ statement sets and changes them like any other field. See [[insert]].
 - Before `FILTER`, `COLLECT`, `SORT`, `LIMIT` and `RETURN`, which then work
   on the rows written. After a statement that itself follows `SORT` or
   `LIMIT`, only `LET`, more write statements and `RETURN` are accepted.
+
+## Returning changed documents
+
+After INSERT, UPDATE, REPLACE, UPSERT or REMOVE, `RETURNING` is an alias for `RETURN`. It uses the same OLD and NEW bindings. For example, `INSERT {_key:"demo"} INTO events RETURNING NEW._key` returns the stored key. Use `RETURNING OLD` to read the removed document in the same statement.

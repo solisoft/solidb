@@ -130,8 +130,8 @@
   }
  ],
  "prev": {
-  "name": "TRUNCATE_TEXT",
-  "href": "/docs/sdbql/functions/truncate_text"
+  "name": "TRUNCATE_WORDS",
+  "href": "/docs/sdbql/functions/truncate_words"
  },
  "next": {
   "name": "UPPER",

@@ -110,8 +110,8 @@
   }
  ],
  "prev": {
-  "name": "MERGE",
-  "href": "/docs/sdbql/functions/merge"
+  "name": "OBJECT_COMPACT",
+  "href": "/docs/sdbql/functions/object_compact"
  },
  "next": {
   "name": "PARSE_IDENTIFIER",

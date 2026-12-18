@@ -109,8 +109,8 @@
   }
  ],
  "prev": {
-  "name": "VECTOR_AVG",
-  "href": "/docs/sdbql/functions/vector_avg"
+  "name": "VECTOR_CENTROID",
+  "href": "/docs/sdbql/functions/vector_centroid"
  },
  "next": {
   "name": "VECTOR_INDEX_STATS",

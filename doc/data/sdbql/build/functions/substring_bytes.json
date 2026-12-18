@@ -135,7 +135,7 @@
   "href": "/docs/sdbql/functions/substring"
  },
  "next": {
-  "name": "TEXT_CHUNK",
-  "href": "/docs/sdbql/functions/text_chunk"
+  "name": "TEMPLATE",
+  "href": "/docs/sdbql/functions/template"
  }
 }

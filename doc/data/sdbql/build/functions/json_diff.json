@@ -1,0 +1,73 @@
+{
+ "name": "JSON_DIFF",
+ "slug": "json_diff",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Builds patch operations that transform one JSON value into another.",
+ "summary_html": "Builds patch operations that transform one JSON value into another.",
+ "signatures": [
+  {
+   "text": "JSON_DIFF(before, after)",
+   "html": "<span class=\"sg-fn\">JSON_DIFF</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"before\">before</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"after\">after</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "before",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Original document."
+  },
+  {
+   "name": "after",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Desired document."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Builds patch operations that transform one JSON value into another."
+ },
+ "description_html": "<p>Apply the operations with <a class=\"ref\" href=\"/docs/sdbql/functions/json_patch\"><code>JSON_PATCH</code></a>. Objects are compared recursively using JSON Pointer escaping. A replacement at the root uses an empty path.</p>",
+ "notes_html": "<ul><li>Changed arrays are replaced as a whole.</li></ul>",
+ "examples": [
+  {
+   "title": "Update a price and drop a label",
+   "text_html": "",
+   "query": "RETURN JSON_DIFF({price:10,label:\"old\"},{price:12})",
+   "bind": [],
+   "result": "[\n  {\"op\": \"remove\", \"path\": \"/label\"},\n  {\"op\": \"replace\", \"path\": \"/price\", \"value\": 12}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_PATCH",
+   "href": "/docs/sdbql/functions/json_patch",
+   "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+   "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value."
+  },
+  {
+   "name": "ARRAY_CHANGES_BY",
+   "href": "/docs/sdbql/functions/array_changes_by",
+   "summary": "Reports added, removed and updated rows by key.",
+   "summary_html": "Reports added, removed and updated rows by key."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "JSON_PARSE",
+  "href": "/docs/sdbql/functions/json_parse"
+ }
+}

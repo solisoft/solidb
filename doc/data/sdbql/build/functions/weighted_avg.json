@@ -136,5 +136,8 @@
   "name": "VARIANCE_SAMPLE",
   "href": "/docs/sdbql/functions/variance_sample"
  },
- "next": null
+ "next": {
+  "name": "WEIGHTED_PERCENTILE",
+  "href": "/docs/sdbql/functions/weighted_percentile"
+ }
 }

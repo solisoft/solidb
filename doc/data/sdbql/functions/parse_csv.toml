@@ -1,0 +1,37 @@
+name = "PARSE_CSV"
+category = "string"
+signature = "PARSE_CSV(text, delimiter?)"
+summary = "Parses CSV records into arrays of strings."
+see_also = ["TO_CSV"]
+
+description = '''
+Quoted fields may contain delimiters, doubled quotes and newlines. The first record is data. Empty fields remain empty strings.
+'''
+
+notes = '''
+- Records must have equal widths.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Input text."
+
+[[params]]
+name = "delimiter"
+type = "string"
+optional = true
+desc = "Single ASCII delimiter, default comma."
+
+[returns]
+type = "array"
+desc = "Parses CSV records into arrays of strings."
+
+[[examples]]
+title = "Read a quoted field"
+query = '''
+RETURN PARSE_CSV('7,"Lee, Sam"')
+'''
+result = '''
+[["7", "Lee, Sam"]]
+'''

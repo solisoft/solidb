@@ -1,0 +1,77 @@
+{
+ "name": "ARRAY_MOVE",
+ "slug": "array_move",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Moves one member to its final position.",
+ "summary_html": "Moves one member to its final position.",
+ "signatures": [
+  {
+   "text": "ARRAY_MOVE(array, from, to)",
+   "html": "<span class=\"sg-fn\">ARRAY_MOVE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"from\">from</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"to\">to</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input array."
+  },
+  {
+   "name": "from",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Starting index."
+  },
+  {
+   "name": "to",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Final index."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Moves one member to its final position."
+ },
+ "description_html": "<p>The remaining members retain their relative order. Both indexes must address existing members.</p>",
+ "notes_html": "<ul><li>Indexes start at zero.</li></ul>",
+ "examples": [
+  {
+   "title": "Move a task to the front",
+   "text_html": "",
+   "query": "RETURN ARRAY_MOVE([\"a\",\"b\",\"c\"],2,0)",
+   "bind": [],
+   "result": "[\"c\", \"a\", \"b\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARRAY_INSERT_AT",
+   "href": "/docs/sdbql/functions/array_insert_at",
+   "summary": "Inserts one member at a position.",
+   "summary_html": "Inserts one member at a position."
+  }
+ ],
+ "prev": {
+  "name": "ARRAY_INSERT_AT",
+  "href": "/docs/sdbql/functions/array_insert_at"
+ },
+ "next": {
+  "name": "ARRAY_UNIQUE_BY",
+  "href": "/docs/sdbql/functions/array_unique_by"
+ }
+}

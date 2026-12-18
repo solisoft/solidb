@@ -81,7 +81,7 @@
   "href": "/docs/sdbql/functions/length"
  },
  "next": {
-  "name": "MINUS",
-  "href": "/docs/sdbql/functions/minus"
+  "name": "MERGE_INTERVALS",
+  "href": "/docs/sdbql/functions/merge_intervals"
  }
 }

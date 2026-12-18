@@ -132,7 +132,7 @@
   "href": "/docs/sdbql/functions/union_count"
  },
  "next": {
-  "name": "UNSHIFT",
-  "href": "/docs/sdbql/functions/unshift"
+  "name": "UNPIVOT",
+  "href": "/docs/sdbql/functions/unpivot"
  }
 }

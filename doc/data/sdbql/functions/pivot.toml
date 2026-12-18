@@ -1,0 +1,46 @@
+name = "PIVOT"
+category = "array"
+signature = "PIVOT(rows, row, column, value)"
+summary = "Sums cells by row key and column name."
+see_also = ["UNPIVOT", "CROSS_TAB"]
+
+description = '''
+Each output row contains key and a sparse values object. Keys retain their types and first appearance order. The statement `PIVOT @rows BY city, item SUM qty` is shorthand for the same array result.
+'''
+
+notes = '''
+- Repeated cells are added together.
+'''
+
+[[params]]
+name = "rows"
+type = "array"
+desc = "Documents to group."
+
+[[params]]
+name = "row"
+type = "string"
+desc = "Row key path."
+
+[[params]]
+name = "column"
+type = "string"
+desc = "Path to a string column name."
+
+[[params]]
+name = "value"
+type = "string"
+desc = "Path to the numeric measure."
+
+[returns]
+type = "array"
+desc = "Sums cells by row key and column name."
+
+[[examples]]
+title = "Total units by store and SKU"
+query = '''
+RETURN PIVOT([{store:1,sku:"A",qty:2},{store:1,sku:"A",qty:3}],"store","sku","qty")
+'''
+result = '''
+[{"key": 1, "values": {"A": 5}}]
+'''

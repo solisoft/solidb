@@ -1,0 +1,42 @@
+name = "REGEX_CAPTURE"
+category = "string"
+signature = "REGEX_CAPTURE(text, pattern, ignoreCase?)"
+summary = "Extracts named groups from the first regular expression match."
+see_also = ["TEMPLATE"]
+
+description = '''
+Use `(?P<name>...)` for a named group. Optional groups that did not participate return null in the object.
+'''
+
+notes = '''
+- No match returns null. A pattern without named groups raises an error.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Input text."
+
+[[params]]
+name = "pattern"
+type = "string"
+desc = "Regular expression containing named groups."
+
+[[params]]
+name = "ignoreCase"
+type = "bool"
+optional = true
+desc = "Ignore letter case, default false."
+
+[returns]
+type = "object"
+desc = "Extracts named groups from the first regular expression match."
+
+[[examples]]
+title = "Split a ticket identifier"
+query = '''
+RETURN REGEX_CAPTURE("OPS-42","(?P<team>[A-Z]+)-(?P<id>[0-9]+)")
+'''
+result = '''
+{"id": "42", "team": "OPS"}
+'''

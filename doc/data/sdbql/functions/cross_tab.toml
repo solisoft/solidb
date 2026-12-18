@@ -1,0 +1,41 @@
+name = "CROSS_TAB"
+category = "array"
+signature = "CROSS_TAB(rows, row, column)"
+summary = "Counts records by row key and column name."
+see_also = ["PIVOT", "UNPIVOT"]
+
+description = '''
+Each row contains key and a values object with a count for each observed column. Use [[UNPIVOT]] to read the counts as records.
+'''
+
+notes = '''
+- Absent cells are omitted.
+'''
+
+[[params]]
+name = "rows"
+type = "array"
+desc = "Documents to group."
+
+[[params]]
+name = "row"
+type = "string"
+desc = "Row key path."
+
+[[params]]
+name = "column"
+type = "string"
+desc = "Path to a string column name."
+
+[returns]
+type = "array"
+desc = "Counts records by row key and column name."
+
+[[examples]]
+title = "Count tickets by status"
+query = '''
+RETURN CROSS_TAB([{team:1,state:"open"},{team:1,state:"open"}],"team","state")
+'''
+result = '''
+[{"key": 1, "values": {"open": 2}}]
+'''

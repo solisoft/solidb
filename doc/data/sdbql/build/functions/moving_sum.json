@@ -1,0 +1,70 @@
+{
+ "name": "MOVING_SUM",
+ "slug": "moving_sum",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Computes trailing sums in one pass.",
+ "summary_html": "Computes trailing sums in one pass.",
+ "signatures": [
+  {
+   "text": "MOVING_SUM(values, width)",
+   "html": "<span class=\"sg-fn\">MOVING_SUM</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"values\">values</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"width\">width</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "values",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Numbers or nulls."
+  },
+  {
+   "name": "width",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Positive integer window length."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Computes trailing sums in one pass."
+ },
+ "description_html": "<p>Each window includes the current position. Initial windows use the available prefix. Nulls take up positions without contributing to the total.</p>",
+ "notes_html": "<ul><li>A window containing only nulls returns null.</li></ul>",
+ "examples": [
+  {
+   "title": "Track two days of sales",
+   "text_html": "",
+   "query": "RETURN MOVING_SUM([5,2,4,null],2)",
+   "bind": [],
+   "result": "[5.0, 7.0, 6.0, 4.0]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GAP_FILL",
+   "href": "/docs/sdbql/functions/gap_fill",
+   "summary": "Fills gaps on a regular time grid.",
+   "summary_html": "Fills gaps on a regular time grid."
+  }
+ ],
+ "prev": {
+  "name": "MOVING_PERCENTILE",
+  "href": "/docs/sdbql/functions/moving_percentile"
+ },
+ "next": {
+  "name": "PCT_CHANGE",
+  "href": "/docs/sdbql/functions/pct_change"
+ }
+}

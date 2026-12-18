@@ -1,0 +1,31 @@
+name = "CASEFOLD"
+category = "string"
+signature = "CASEFOLD(text)"
+summary = "Folds Unicode case for caseless comparisons."
+see_also = ["NORMALIZE_UNICODE"]
+
+description = '''
+Apply to both operands. Combine with [[NORMALIZE_UNICODE]] for inputs that also differ in composition.
+'''
+
+notes = '''
+- Folding is locale independent and can change the string length.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Input text."
+
+[returns]
+type = "string"
+desc = "Folds Unicode case for caseless comparisons."
+
+[[examples]]
+title = "Match a German street name"
+query = '''
+RETURN CASEFOLD("Straße") == CASEFOLD("STRASSE")
+'''
+result = '''
+true
+'''

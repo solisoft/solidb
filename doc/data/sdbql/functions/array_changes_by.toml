@@ -1,0 +1,45 @@
+name = "ARRAY_CHANGES_BY"
+category = "array"
+signature = "ARRAY_CHANGES_BY(before, after, fields)"
+summary = "Reports added, removed and updated rows by key."
+see_also = ["JSON_DIFF"]
+
+description = '''
+Updates contain before and after documents. Added and updated rows follow the new order. Removed rows follow the old order. Moving a row alone produces no change.
+'''
+
+notes = '''
+- Keys must be present, unique and non-null in each array.
+'''
+
+[[params]]
+name = "before"
+type = "array"
+desc = "Earlier rows."
+
+[[params]]
+name = "after"
+type = "array"
+desc = "Later rows."
+
+[[params]]
+name = "fields"
+type = "any"
+desc = "One field path or an array of paths forming a compound key."
+
+[returns]
+type = "object"
+desc = "Reports added, removed and updated rows by key."
+
+[[examples]]
+title = "Compare catalog entries"
+query = '''
+RETURN ARRAY_CHANGES_BY([{id:1,n:2}],[{id:1,n:3},{id:2,n:1}],"id")
+'''
+result = '''
+{
+  "added": [{"id": 2, "n": 1}],
+  "removed": [],
+  "updated": [{"after": {"id": 1, "n": 3}, "before": {"id": 1, "n": 2}}]
+}
+'''

@@ -129,8 +129,8 @@
   }
  ],
  "prev": {
-  "name": "GEO_BEARING",
-  "href": "/docs/sdbql/functions/geo_bearing"
+  "name": "GEO_BUFFER",
+  "href": "/docs/sdbql/functions/geo_buffer"
  },
  "next": {
   "name": "GEO_CONTAINS",

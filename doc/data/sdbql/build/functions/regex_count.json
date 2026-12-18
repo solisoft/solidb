@@ -150,8 +150,8 @@
   }
  ],
  "prev": {
-  "name": "PAD_RIGHT",
-  "href": "/docs/sdbql/functions/pad_right"
+  "name": "REGEX_CAPTURE",
+  "href": "/docs/sdbql/functions/regex_capture"
  },
  "next": {
   "name": "REGEX_EXTRACT",

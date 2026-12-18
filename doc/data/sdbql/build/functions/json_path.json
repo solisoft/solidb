@@ -1,0 +1,70 @@
+{
+ "name": "JSON_PATH",
+ "slug": "json_path",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Returns the matches of a JSON path.",
+ "summary_html": "Returns the matches of a JSON path.",
+ "signatures": [
+  {
+   "text": "JSON_PATH(document, path)",
+   "html": "<span class=\"sg-fn\">JSON_PATH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"document\">document</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "document",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Source document."
+  },
+  {
+   "name": "path",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Path beginning with $."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Returns the matches of a JSON path."
+ },
+ "description_html": "<p>Use <code>$.items[*].id</code> for expansion, <code>[0]</code> for an index and <code>[\"a.b\"]</code> for a literal key. Wildcards visit array members or object values. Recursive descent and predicates are unsupported.</p>",
+ "notes_html": "<ul><li>Missing fields are skipped and explicit nulls remain.</li></ul>",
+ "examples": [
+  {
+   "title": "Read SKUs from an order",
+   "text_html": "",
+   "query": "RETURN JSON_PATH({items:[{sku:\"A\"},{sku:\"B\"}]},\"$.items[*].sku\")",
+   "bind": [],
+   "result": "[\"A\", \"B\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_DIFF",
+   "href": "/docs/sdbql/functions/json_diff",
+   "summary": "Builds patch operations that transform one JSON value into another.",
+   "summary_html": "Builds patch operations that transform one JSON value into another."
+  }
+ ],
+ "prev": {
+  "name": "JSON_PATCH",
+  "href": "/docs/sdbql/functions/json_patch"
+ },
+ "next": {
+  "name": "JSON_POINTER",
+  "href": "/docs/sdbql/functions/json_pointer"
+ }
+}

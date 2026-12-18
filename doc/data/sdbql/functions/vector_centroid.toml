@@ -1,0 +1,37 @@
+name = "VECTOR_CENTROID"
+category = "vector"
+signature = "VECTOR_CENTROID(vectors, normalize?)"
+summary = "Averages vectors and optionally normalizes the result."
+see_also = ["VECTOR_AVG"]
+
+description = '''
+As in [[VECTOR_AVG]], null vectors are skipped. Normalization applies to the mean and leaves a zero vector unchanged.
+'''
+
+notes = '''
+- Without any vectors the result is null.
+'''
+
+[[params]]
+name = "vectors"
+type = "array"
+desc = "Equal-length numeric vectors or nulls."
+
+[[params]]
+name = "normalize"
+type = "bool"
+optional = true
+desc = "Scale the result to unit length, default false."
+
+[returns]
+type = "array"
+desc = "Averages vectors and optionally normalizes the result."
+
+[[examples]]
+title = "Normalize a representative embedding"
+query = '''
+RETURN VECTOR_CENTROID([[2,0],[4,8]],true)
+'''
+result = '''
+[0.6, 0.8]
+'''

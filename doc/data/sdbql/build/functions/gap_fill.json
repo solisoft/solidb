@@ -1,0 +1,77 @@
+{
+ "name": "GAP_FILL",
+ "slug": "gap_fill",
+ "category": "timeseries",
+ "category_title": "Time series",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Fills gaps on a regular time grid.",
+ "summary_html": "Fills gaps on a regular time grid.",
+ "signatures": [
+  {
+   "text": "GAP_FILL(points, interval, fill?)",
+   "html": "<span class=\"sg-fn\">GAP_FILL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"points\">points</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"interval\">interval</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"fill\">fill</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "points",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Records with integer t and any v."
+  },
+  {
+   "name": "interval",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "Positive milliseconds or a fixed interval string."
+  },
+  {
+   "name": "fill",
+   "type": "any",
+   "optional": true,
+   "default": null,
+   "desc_html": "Value for missing points, default null."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Fills gaps on a regular time grid."
+ },
+ "description_html": "<p>The earliest point anchors the grid. Output contains t and v in ascending time order through the final point. Duplicate and misaligned timestamps raise errors. Calendar months are unsupported.</p>",
+ "notes_html": "<ul><li>Output is limited to 100000 points and repeated fills have a 32 MiB copy budget.</li></ul>",
+ "examples": [
+  {
+   "title": "Fill a missing second",
+   "text_html": "",
+   "query": "RETURN GAP_FILL([{t:0,v:4},{t:2000,v:2}],\"1s\",0)",
+   "bind": [],
+   "result": "[{\"t\": 0, \"v\": 4}, {\"t\": 1000, \"v\": 0}, {\"t\": 2000, \"v\": 2}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MOVING_SUM",
+   "href": "/docs/sdbql/functions/moving_sum",
+   "summary": "Computes trailing sums in one pass.",
+   "summary_html": "Computes trailing sums in one pass."
+  }
+ ],
+ "prev": {
+  "name": "FUNNEL",
+  "href": "/docs/sdbql/functions/funnel"
+ },
+ "next": {
+  "name": "LTTB",
+  "href": "/docs/sdbql/functions/lttb"
+ }
+}

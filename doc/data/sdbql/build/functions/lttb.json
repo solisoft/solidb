@@ -130,8 +130,8 @@
   }
  ],
  "prev": {
-  "name": "FUNNEL",
-  "href": "/docs/sdbql/functions/funnel"
+  "name": "GAP_FILL",
+  "href": "/docs/sdbql/functions/gap_fill"
  },
  "next": {
   "name": "MATCH_SEQ",

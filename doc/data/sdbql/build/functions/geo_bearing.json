@@ -134,7 +134,7 @@
   "href": "/docs/sdbql/functions/geo_bbox"
  },
  "next": {
-  "name": "GEO_CENTROID",
-  "href": "/docs/sdbql/functions/geo_centroid"
+  "name": "GEO_BUFFER",
+  "href": "/docs/sdbql/functions/geo_buffer"
  }
 }

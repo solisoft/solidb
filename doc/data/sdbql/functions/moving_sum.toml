@@ -1,0 +1,36 @@
+name = "MOVING_SUM"
+category = "timeseries"
+signature = "MOVING_SUM(values, width)"
+summary = "Computes trailing sums in one pass."
+see_also = ["GAP_FILL"]
+
+description = '''
+Each window includes the current position. Initial windows use the available prefix. Nulls take up positions without contributing to the total.
+'''
+
+notes = '''
+- A window containing only nulls returns null.
+'''
+
+[[params]]
+name = "values"
+type = "array"
+desc = "Numbers or nulls."
+
+[[params]]
+name = "width"
+type = "number"
+desc = "Positive integer window length."
+
+[returns]
+type = "array"
+desc = "Computes trailing sums in one pass."
+
+[[examples]]
+title = "Track two days of sales"
+query = '''
+RETURN MOVING_SUM([5,2,4,null],2)
+'''
+result = '''
+[5.0, 7.0, 6.0, 4.0]
+'''

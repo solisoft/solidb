@@ -1,0 +1,70 @@
+{
+ "name": "MERGE_INTERVALS",
+ "slug": "merge_intervals",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Sorts and merges overlapping intervals.",
+ "summary_html": "Sorts and merges overlapping intervals.",
+ "signatures": [
+  {
+   "text": "MERGE_INTERVALS(ranges, touching?)",
+   "html": "<span class=\"sg-fn\">MERGE_INTERVALS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"ranges\">ranges</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"touching\">touching</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "ranges",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Pairs of ordered endpoints."
+  },
+  {
+   "name": "touching",
+   "type": "bool",
+   "optional": true,
+   "default": null,
+   "desc_html": "Merge pairs sharing an endpoint, default true."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Sorts and merges overlapping intervals."
+ },
+ "description_html": "<p>Use numeric endpoints or calendar dates in YYYY-MM-DD format throughout. Each pair must start at or before its end.</p>",
+ "notes_html": "<ul><li>Set touching to false to keep adjacent intervals apart.</li></ul>",
+ "examples": [
+  {
+   "title": "Consolidate booking times",
+   "text_html": "",
+   "query": "RETURN MERGE_INTERVALS([[13,15],[9,12],[11,13]])",
+   "bind": [],
+   "result": "[[9, 15]]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "GAP_FILL",
+   "href": "/docs/sdbql/functions/gap_fill",
+   "summary": "Fills gaps on a regular time grid.",
+   "summary_html": "Fills gaps on a regular time grid."
+  }
+ ],
+ "prev": {
+  "name": "LOOKUP_BY",
+  "href": "/docs/sdbql/functions/lookup_by"
+ },
+ "next": {
+  "name": "MINUS",
+  "href": "/docs/sdbql/functions/minus"
+ }
+}

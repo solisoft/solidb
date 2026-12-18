@@ -1,0 +1,31 @@
+name = "BUILD_URL"
+category = "string"
+signature = "BUILD_URL(parts)"
+summary = "Builds an HTTP or HTTPS URL."
+see_also = ["TEMPLATE"]
+
+description = '''
+The scheme defaults to https. Supply params as an object to encode query values. An array emits a repeated key. Params take precedence over a raw query.
+'''
+
+notes = '''
+- The host must be supplied separately from the port and path.
+'''
+
+[[params]]
+name = "parts"
+type = "object"
+desc = "Host and optional scheme, port, path, params, query and fragment."
+
+[returns]
+type = "string"
+desc = "Builds an HTTP or HTTPS URL."
+
+[[examples]]
+title = "Encode search terms"
+query = '''
+RETURN BUILD_URL({host:"example.org",path:"search",params:{q:"a b",tag:["one","two"]}})
+'''
+result = '''
+"https://example.org/search?q=a+b&tag=one&tag=two"
+'''

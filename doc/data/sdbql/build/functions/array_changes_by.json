@@ -1,0 +1,77 @@
+{
+ "name": "ARRAY_CHANGES_BY",
+ "slug": "array_changes_by",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Reports added, removed and updated rows by key.",
+ "summary_html": "Reports added, removed and updated rows by key.",
+ "signatures": [
+  {
+   "text": "ARRAY_CHANGES_BY(before, after, fields)",
+   "html": "<span class=\"sg-fn\">ARRAY_CHANGES_BY</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"before\">before</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"after\">after</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"fields\">fields</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "before",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Earlier rows."
+  },
+  {
+   "name": "after",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Later rows."
+  },
+  {
+   "name": "fields",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "One field path or an array of paths forming a compound key."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Reports added, removed and updated rows by key."
+ },
+ "description_html": "<p>Updates contain before and after documents. Added and updated rows follow the new order. Removed rows follow the old order. Moving a row alone produces no change.</p>",
+ "notes_html": "<ul><li>Keys must be present, unique and non-null in each array.</li></ul>",
+ "examples": [
+  {
+   "title": "Compare catalog entries",
+   "text_html": "",
+   "query": "RETURN ARRAY_CHANGES_BY([{id:1,n:2}],[{id:1,n:3},{id:2,n:1}],\"id\")",
+   "bind": [],
+   "result": "{\n  \"added\": [{\"id\": 2, \"n\": 1}],\n  \"removed\": [],\n  \"updated\": [{\"after\": {\"id\": 1, \"n\": 3}, \"before\": {\"id\": 1, \"n\": 2}}]\n}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "JSON_DIFF",
+   "href": "/docs/sdbql/functions/json_diff",
+   "summary": "Builds patch operations that transform one JSON value into another.",
+   "summary_html": "Builds patch operations that transform one JSON value into another."
+  }
+ ],
+ "prev": {
+  "name": "APPEND",
+  "href": "/docs/sdbql/functions/append"
+ },
+ "next": {
+  "name": "ARRAY_DIFF_BY",
+  "href": "/docs/sdbql/functions/array_diff_by"
+ }
+}

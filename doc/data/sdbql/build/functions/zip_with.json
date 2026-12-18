@@ -1,0 +1,74 @@
+{
+ "name": "ZIP_WITH",
+ "slug": "zip_with",
+ "category": "lambda",
+ "category_title": "Functions that take a function",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Combines corresponding items with a lambda.",
+ "summary_html": "Combines corresponding items with a lambda.",
+ "signatures": [
+  {
+   "text": "ZIP_WITH(left, right, combine)",
+   "html": "<span class=\"sg-fn\">ZIP_WITH</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"left\">left</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"right\">right</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"combine\">combine</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "left",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "First array."
+  },
+  {
+   "name": "right",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Second array."
+  },
+  {
+   "name": "combine",
+   "type": "lambda",
+   "optional": false,
+   "default": null,
+   "desc_html": "Two distinct parameters for the corresponding items."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Combines corresponding items with a lambda."
+ },
+ "description_html": "<p>The lambda runs once per pair in input order. Two empty arrays produce an empty array.</p>",
+ "notes_html": "<ul><li>Mismatched lengths raise an error.</li></ul>",
+ "examples": [
+  {
+   "title": "Multiply quantities by prices",
+   "text_html": "",
+   "query": "RETURN ZIP_WITH([2,3],[10,4],(qty,price) -> qty*price)",
+   "bind": [],
+   "result": "[20, 12]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MAP",
+   "href": "/docs/sdbql/functions/map",
+   "summary": "Returns a new array holding the result of a function for each element of an array.",
+   "summary_html": "Returns a new array holding the result of a function for each element of an array."
+  }
+ ],
+ "prev": {
+  "name": "WINDOW_BY",
+  "href": "/docs/sdbql/functions/window_by"
+ },
+ "next": null
+}

@@ -1,0 +1,63 @@
+{
+ "name": "CASEFOLD",
+ "slug": "casefold",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Folds Unicode case for caseless comparisons.",
+ "summary_html": "Folds Unicode case for caseless comparisons.",
+ "signatures": [
+  {
+   "text": "CASEFOLD(text)",
+   "html": "<span class=\"sg-fn\">CASEFOLD</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input text."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Folds Unicode case for caseless comparisons."
+ },
+ "description_html": "<p>Apply to both operands. Combine with <a class=\"ref\" href=\"/docs/sdbql/functions/normalize_unicode\"><code>NORMALIZE_UNICODE</code></a> for inputs that also differ in composition.</p>",
+ "notes_html": "<ul><li>Folding is locale independent and can change the string length.</li></ul>",
+ "examples": [
+  {
+   "title": "Match a German street name",
+   "text_html": "",
+   "query": "RETURN CASEFOLD(\"Straße\") == CASEFOLD(\"STRASSE\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "NORMALIZE_UNICODE",
+   "href": "/docs/sdbql/functions/normalize_unicode",
+   "summary": "Normalizes Unicode text.",
+   "summary_html": "Normalizes Unicode text."
+  }
+ ],
+ "prev": {
+  "name": "CAPITALIZE",
+  "href": "/docs/sdbql/functions/capitalize"
+ },
+ "next": {
+  "name": "CHAR_LENGTH",
+  "href": "/docs/sdbql/functions/char_length"
+ }
+}

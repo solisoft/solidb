@@ -1,0 +1,42 @@
+name = "GAP_FILL"
+category = "timeseries"
+signature = "GAP_FILL(points, interval, fill?)"
+summary = "Fills gaps on a regular time grid."
+see_also = ["MOVING_SUM"]
+
+description = '''
+The earliest point anchors the grid. Output contains t and v in ascending time order through the final point. Duplicate and misaligned timestamps raise errors. Calendar months are unsupported.
+'''
+
+notes = '''
+- Output is limited to 100000 points and repeated fills have a 32 MiB copy budget.
+'''
+
+[[params]]
+name = "points"
+type = "array"
+desc = "Records with integer t and any v."
+
+[[params]]
+name = "interval"
+type = "any"
+desc = "Positive milliseconds or a fixed interval string."
+
+[[params]]
+name = "fill"
+type = "any"
+optional = true
+desc = "Value for missing points, default null."
+
+[returns]
+type = "array"
+desc = "Fills gaps on a regular time grid."
+
+[[examples]]
+title = "Fill a missing second"
+query = '''
+RETURN GAP_FILL([{t:0,v:4},{t:2000,v:2}],"1s",0)
+'''
+result = '''
+[{"t": 0, "v": 4}, {"t": 1000, "v": 0}, {"t": 2000, "v": 2}]
+'''

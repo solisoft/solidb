@@ -1,0 +1,42 @@
+name = "GEO_BUFFER"
+category = "geo"
+signature = "GEO_BUFFER(point, radius, segments?)"
+summary = "Approximates a spherical point buffer as a GeoJSON polygon."
+see_also = ["GEO_DESTINATION", "GEO_ROUTE_DISTANCE"]
+
+description = '''
+Vertices lie at equal bearings around the center. The closing vertex repeats the first. Use more segments for a finer boundary.
+'''
+
+notes = '''
+- Buffers touching or crossing a pole or the antimeridian are rejected.
+'''
+
+[[params]]
+name = "point"
+type = "any"
+desc = "Center as longitude and latitude or a GeoJSON point."
+
+[[params]]
+name = "radius"
+type = "number"
+desc = "Positive distance in metres."
+
+[[params]]
+name = "segments"
+type = "number"
+optional = true
+desc = "Integer from 8 to 4096, default 64."
+
+[returns]
+type = "object"
+desc = "Approximates a spherical point buffer as a GeoJSON polygon."
+
+[[examples]]
+title = "Check the closed boundary size"
+query = '''
+RETURN LENGTH(GEO_BUFFER([2,48],500,32).coordinates[0])
+'''
+result = '''
+33
+'''

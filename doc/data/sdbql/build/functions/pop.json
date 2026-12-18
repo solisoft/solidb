@@ -134,8 +134,8 @@
   }
  ],
  "prev": {
-  "name": "PAIRWISE",
-  "href": "/docs/sdbql/functions/pairwise"
+  "name": "PIVOT",
+  "href": "/docs/sdbql/functions/pivot"
  },
  "next": {
   "name": "POSITION",

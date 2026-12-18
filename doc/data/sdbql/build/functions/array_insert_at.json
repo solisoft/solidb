@@ -1,0 +1,77 @@
+{
+ "name": "ARRAY_INSERT_AT",
+ "slug": "array_insert_at",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Inserts one member at a position.",
+ "summary_html": "Inserts one member at a position.",
+ "signatures": [
+  {
+   "text": "ARRAY_INSERT_AT(array, index, value)",
+   "html": "<span class=\"sg-fn\">ARRAY_INSERT_AT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"array\">array</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"index\">index</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "array",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input array."
+  },
+  {
+   "name": "index",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Zero-based insertion position."
+  },
+  {
+   "name": "value",
+   "type": "any",
+   "optional": false,
+   "default": null,
+   "desc_html": "New member."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Inserts one member at a position."
+ },
+ "description_html": "<p>Existing members from the insertion position onward shift right. An array supplied as the value stays nested.</p>",
+ "notes_html": "<ul><li>An index equal to the length appends a member.</li></ul>",
+ "examples": [
+  {
+   "title": "Insert a missing step",
+   "text_html": "",
+   "query": "RETURN ARRAY_INSERT_AT([\"a\",\"c\"],1,\"b\")",
+   "bind": [],
+   "result": "[\"a\", \"b\", \"c\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ARRAY_MOVE",
+   "href": "/docs/sdbql/functions/array_move",
+   "summary": "Moves one member to its final position.",
+   "summary_html": "Moves one member to its final position."
+  }
+ ],
+ "prev": {
+  "name": "ARRAY_DIFF_BY",
+  "href": "/docs/sdbql/functions/array_diff_by"
+ },
+ "next": {
+  "name": "ARRAY_MOVE",
+  "href": "/docs/sdbql/functions/array_move"
+ }
+}

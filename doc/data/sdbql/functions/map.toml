@@ -18,7 +18,7 @@ notes = '''
 - `array` must be an array. `null`, text or an object fail with `MAP expects an array as first argument, got Null`. Give an attribute that may be missing a fallback: `MAP(doc.tags ?? [], …)`.
 - The function receives the element and nothing else. There is no index parameter: a second parameter is never bound, and reading it fails with `Variable 'i' not found`. To work with positions, map over them: `MAP(RANGE(0, LENGTH(arr) - 1), i -> arr[i])`.
 - An error raised for one element fails the whole call. To keep going, catch it inside the function: `MAP(arr, x -> TRY(UPPER(x), null))`.
-- A lambda is written in the call. It cannot be kept in a variable (`LET f = x -> x * 2` fails) and a function cannot be passed by name: without a lambda among its arguments the call fails with `Unknown function: MAP`.
+- Use a [[lambdas|named expression]] inside the mapper, as in `MAP([1,2], x -> double(x))`. The mapper itself must be a lambda.
 - An empty array gives an empty array.
 '''
 

@@ -155,8 +155,8 @@
   }
  ],
  "prev": {
-  "name": "MASK",
-  "href": "/docs/sdbql/functions/mask"
+  "name": "NORMALIZE_UNICODE",
+  "href": "/docs/sdbql/functions/normalize_unicode"
  },
  "next": {
   "name": "NUMBER_TO_WORDS",

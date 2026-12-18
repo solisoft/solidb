@@ -118,7 +118,10 @@
    "summary_html": "Writes a number of bytes as a readable size, such as <code>1.5 MB</code>."
   }
  ],
- "prev": null,
+ "prev": {
+  "name": "BUILD_URL",
+  "href": "/docs/sdbql/functions/build_url"
+ },
  "next": {
   "name": "CAMEL_CASE",
   "href": "/docs/sdbql/functions/camel_case"

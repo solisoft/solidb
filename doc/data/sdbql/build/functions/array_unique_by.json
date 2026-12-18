@@ -77,8 +77,8 @@
   }
  ],
  "prev": {
-  "name": "ARRAY_DIFF_BY",
-  "href": "/docs/sdbql/functions/array_diff_by"
+  "name": "ARRAY_MOVE",
+  "href": "/docs/sdbql/functions/array_move"
  },
  "next": {
   "name": "CHUNK",

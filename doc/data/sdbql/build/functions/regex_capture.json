@@ -1,0 +1,77 @@
+{
+ "name": "REGEX_CAPTURE",
+ "slug": "regex_capture",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Extracts named groups from the first regular expression match.",
+ "summary_html": "Extracts named groups from the first regular expression match.",
+ "signatures": [
+  {
+   "text": "REGEX_CAPTURE(text, pattern, ignoreCase?)",
+   "html": "<span class=\"sg-fn\">REGEX_CAPTURE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"pattern\">pattern</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"ignoreCase\">ignoreCase</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Input text."
+  },
+  {
+   "name": "pattern",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Regular expression containing named groups."
+  },
+  {
+   "name": "ignoreCase",
+   "type": "bool",
+   "optional": true,
+   "default": null,
+   "desc_html": "Ignore letter case, default false."
+  }
+ ],
+ "returns": {
+  "type": "object",
+  "desc_html": "Extracts named groups from the first regular expression match."
+ },
+ "description_html": "<p>Use <code>(?P&lt;name&gt;...)</code> for a named group. Optional groups that did not participate return null in the object.</p>",
+ "notes_html": "<ul><li>No match returns null. A pattern without named groups raises an error.</li></ul>",
+ "examples": [
+  {
+   "title": "Split a ticket identifier",
+   "text_html": "",
+   "query": "RETURN REGEX_CAPTURE(\"OPS-42\",\"(?P<team>[A-Z]+)-(?P<id>[0-9]+)\")",
+   "bind": [],
+   "result": "{\"id\": \"42\", \"team\": \"OPS\"}",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TEMPLATE",
+   "href": "/docs/sdbql/functions/template",
+   "summary": "Substitutes scalar fields into a text template.",
+   "summary_html": "Substitutes scalar fields into a text template."
+  }
+ ],
+ "prev": {
+  "name": "PARSE_CSV",
+  "href": "/docs/sdbql/functions/parse_csv"
+ },
+ "next": {
+  "name": "REGEX_COUNT",
+  "href": "/docs/sdbql/functions/regex_count"
+ }
+}

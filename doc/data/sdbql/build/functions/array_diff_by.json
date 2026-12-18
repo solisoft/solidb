@@ -73,11 +73,11 @@
   }
  ],
  "prev": {
-  "name": "APPEND",
-  "href": "/docs/sdbql/functions/append"
+  "name": "ARRAY_CHANGES_BY",
+  "href": "/docs/sdbql/functions/array_changes_by"
  },
  "next": {
-  "name": "ARRAY_UNIQUE_BY",
-  "href": "/docs/sdbql/functions/array_unique_by"
+  "name": "ARRAY_INSERT_AT",
+  "href": "/docs/sdbql/functions/array_insert_at"
  }
 }

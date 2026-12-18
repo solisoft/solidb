@@ -1,0 +1,37 @@
+name = "MERGE_INTERVALS"
+category = "array"
+signature = "MERGE_INTERVALS(ranges, touching?)"
+summary = "Sorts and merges overlapping intervals."
+see_also = ["GAP_FILL"]
+
+description = '''
+Use numeric endpoints or calendar dates in YYYY-MM-DD format throughout. Each pair must start at or before its end.
+'''
+
+notes = '''
+- Set touching to false to keep adjacent intervals apart.
+'''
+
+[[params]]
+name = "ranges"
+type = "array"
+desc = "Pairs of ordered endpoints."
+
+[[params]]
+name = "touching"
+type = "bool"
+optional = true
+desc = "Merge pairs sharing an endpoint, default true."
+
+[returns]
+type = "array"
+desc = "Sorts and merges overlapping intervals."
+
+[[examples]]
+title = "Consolidate booking times"
+query = '''
+RETURN MERGE_INTERVALS([[13,15],[9,12],[11,13]])
+'''
+result = '''
+[[9, 15]]
+'''

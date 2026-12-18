@@ -756,3 +756,29 @@ tie breaker or a subtotal can require the full result.
 Put the conditions on rows before the `COLLECT`. There they shrink what is
 grouped and can be served by an index; a `FILTER` after it only hides
 groups that were computed anyway.
+
+## Grouping sets
+
+Choose specific subtotals with `GROUPING SETS` after the group variables. Each tuple lists the variables to keep. Include the full tuple for detail rows and `()` for a grand total, even on empty input. `GROUPING(a)` returns 1 for an omitted variable and 0 for a retained one, including a real null. Use up to 31 variables. Repeating a variable in a tuple or repeating a set is an error.
+
+```sdbql
+FOR d IN [1,2]
+  COLLECT a=d,b=1 GROUPING SETS ((b),())
+  AGGREGATE n=SUM(d)
+  SORT GROUPING(b)
+  RETURN [a,b,n]
+```
+
+```result
+[[null,1,3],[null,null,3]]
+```
+
+For a sparse matrix, use [[PIVOT]] on an array. The statement form accepts simple field names and returns one array. Project only the fields needed if the input is a subquery.
+
+```sdbql
+PIVOT [{city:"Lyon",sku:"A",qty:2}] BY city,sku SUM qty
+```
+
+```result
+[{"key":"Lyon","values":{"A":2}}]
+```

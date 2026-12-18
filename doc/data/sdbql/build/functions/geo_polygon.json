@@ -116,7 +116,7 @@
   "href": "/docs/sdbql/functions/geo_point"
  },
  "next": {
-  "name": "GEO_SIMPLIFY",
-  "href": "/docs/sdbql/functions/geo_simplify"
+  "name": "GEO_ROUTE_DISTANCE",
+  "href": "/docs/sdbql/functions/geo_route_distance"
  }
 }

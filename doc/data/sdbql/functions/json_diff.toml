@@ -1,0 +1,39 @@
+name = "JSON_DIFF"
+category = "json"
+signature = "JSON_DIFF(before, after)"
+summary = "Builds patch operations that transform one JSON value into another."
+see_also = ["JSON_PATCH", "ARRAY_CHANGES_BY"]
+
+description = '''
+Apply the operations with [[JSON_PATCH]]. Objects are compared recursively using JSON Pointer escaping. A replacement at the root uses an empty path.
+'''
+
+notes = '''
+- Changed arrays are replaced as a whole.
+'''
+
+[[params]]
+name = "before"
+type = "any"
+desc = "Original document."
+
+[[params]]
+name = "after"
+type = "any"
+desc = "Desired document."
+
+[returns]
+type = "array"
+desc = "Builds patch operations that transform one JSON value into another."
+
+[[examples]]
+title = "Update a price and drop a label"
+query = '''
+RETURN JSON_DIFF({price:10,label:"old"},{price:12})
+'''
+result = '''
+[
+  {"op": "remove", "path": "/label"},
+  {"op": "replace", "path": "/price", "value": 12}
+]
+'''

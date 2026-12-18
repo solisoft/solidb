@@ -123,7 +123,7 @@
   "href": "/docs/sdbql/functions/text_chunk"
  },
  "next": {
-  "name": "TRIM",
-  "href": "/docs/sdbql/functions/trim"
+  "name": "TO_CSV",
+  "href": "/docs/sdbql/functions/to_csv"
  }
 }

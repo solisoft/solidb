@@ -1,0 +1,31 @@
+name = "GEO_ROUTE_DISTANCE"
+category = "geo"
+signature = "GEO_ROUTE_DISTANCE(route)"
+summary = "Adds distances between consecutive points in metres."
+see_also = ["GEO_LENGTH", "GEO_BUFFER"]
+
+description = '''
+Coordinates use longitude then latitude. Distances follow great-circle segments. This function does not consult a road network.
+'''
+
+notes = '''
+- An empty route or a single point gives zero.
+'''
+
+[[params]]
+name = "route"
+type = "any"
+desc = "Ordered points or a GeoJSON LineString."
+
+[returns]
+type = "number"
+desc = "Adds distances between consecutive points in metres."
+
+[[examples]]
+title = "Measure a return trip"
+query = '''
+RETURN ROUND(GEO_ROUTE_DISTANCE([[0,0],[1,0],[0,0]]))
+'''
+result = '''
+222390.0
+'''

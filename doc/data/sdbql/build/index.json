@@ -1,6 +1,6 @@
 {
- "functions": 562,
- "names": 638,
+ "functions": 589,
+ "names": 665,
  "categories": [
   {
    "slug": "string",
@@ -9,8 +9,19 @@
    "summary_html": "Build, cut, pad, case and format text; search and replace with patterns and regular expressions.",
    "icon": "fa-font",
    "href": "/docs/sdbql/functions/string",
-   "count": 54,
+   "count": 62,
    "functions": [
+    {
+     "name": "BUILD_URL",
+     "href": "/docs/sdbql/functions/build_url",
+     "signature": "BUILD_URL(parts)",
+     "summary": "Builds an HTTP or HTTPS URL.",
+     "summary_html": "Builds an HTTP or HTTPS URL.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
     {
      "name": "BYTE_LENGTH",
      "href": "/docs/sdbql/functions/byte_length",
@@ -39,6 +50,17 @@
      "signature": "CAPITALIZE(text)",
      "summary": "Returns the text with its first character in upper case.",
      "summary_html": "Returns the text with its first character in upper case.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "CASEFOLD",
+     "href": "/docs/sdbql/functions/casefold",
+     "signature": "CASEFOLD(text)",
+     "summary": "Folds Unicode case for caseless comparisons.",
+     "summary_html": "Folds Unicode case for caseless comparisons.",
      "aliases": [],
      "forms": [
       "function"
@@ -259,6 +281,17 @@
      ]
     },
     {
+     "name": "NORMALIZE_UNICODE",
+     "href": "/docs/sdbql/functions/normalize_unicode",
+     "signature": "NORMALIZE_UNICODE(text, form?)",
+     "summary": "Normalizes Unicode text.",
+     "summary_html": "Normalizes Unicode text.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "NUMBER_FORMAT",
      "href": "/docs/sdbql/functions/number_format",
      "signature": "NUMBER_FORMAT(number, decimals?, locale?, currency?)",
@@ -302,6 +335,28 @@
      "aliases": [
       "RPAD"
      ],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "PARSE_CSV",
+     "href": "/docs/sdbql/functions/parse_csv",
+     "signature": "PARSE_CSV(text, delimiter?)",
+     "summary": "Parses CSV records into arrays of strings.",
+     "summary_html": "Parses CSV records into arrays of strings.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "REGEX_CAPTURE",
+     "href": "/docs/sdbql/functions/regex_capture",
+     "signature": "REGEX_CAPTURE(text, pattern, ignoreCase?)",
+     "summary": "Extracts named groups from the first regular expression match.",
+     "summary_html": "Extracts named groups from the first regular expression match.",
+     "aliases": [],
      "forms": [
       "function"
      ]
@@ -542,6 +597,17 @@
      ]
     },
     {
+     "name": "TEMPLATE",
+     "href": "/docs/sdbql/functions/template",
+     "signature": "TEMPLATE(text, values)",
+     "summary": "Substitutes scalar fields into a text template.",
+     "summary_html": "Substitutes scalar fields into a text template.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "TEXT_CHUNK",
      "href": "/docs/sdbql/functions/text_chunk",
      "signature": "TEXT_CHUNK(text, size, overlap?)",
@@ -566,6 +632,17 @@
      ]
     },
     {
+     "name": "TO_CSV",
+     "href": "/docs/sdbql/functions/to_csv",
+     "signature": "TO_CSV(rows, delimiter?)",
+     "summary": "Writes equal-width records as CSV text.",
+     "summary_html": "Writes equal-width records as CSV text.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "TRIM",
      "href": "/docs/sdbql/functions/trim",
      "signature": "TRIM(text, chars?)",
@@ -585,6 +662,17 @@
      "aliases": [
       "ELLIPSIS"
      ],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "TRUNCATE_WORDS",
+     "href": "/docs/sdbql/functions/truncate_words",
+     "signature": "TRUNCATE_WORDS(text, count, suffix?)",
+     "summary": "Keeps the first words of a string.",
+     "summary_html": "Keeps the first words of a string.",
+     "aliases": [],
      "forms": [
       "function"
      ]
@@ -1792,7 +1880,7 @@
    "summary_html": "Sums, averages, percentiles and spread of an array of numbers, exact or from a sketch.",
    "icon": "fa-chart-simple",
    "href": "/docs/sdbql/functions/statistics",
-   "count": 35,
+   "count": 36,
    "functions": [
     {
      "name": "APPROX_COUNT_DISTINCT",
@@ -2230,6 +2318,17 @@
      "forms": [
       "function",
       "aggregate"
+     ]
+    },
+    {
+     "name": "WEIGHTED_PERCENTILE",
+     "href": "/docs/sdbql/functions/weighted_percentile",
+     "signature": "WEIGHTED_PERCENTILE(values, weights, percentile)",
+     "summary": "Finds a percentile of weighted observations.",
+     "summary_html": "Finds a percentile of weighted observations.",
+     "aliases": [],
+     "forms": [
+      "function"
      ]
     }
    ]
@@ -2960,7 +3059,7 @@
    "summary_html": "Pick, slice, sort, combine and reshape arrays.",
    "icon": "fa-list",
    "href": "/docs/sdbql/functions/array",
-   "count": 48,
+   "count": 56,
    "functions": [
     {
      "name": "APPEND",
@@ -2974,11 +3073,44 @@
      ]
     },
     {
+     "name": "ARRAY_CHANGES_BY",
+     "href": "/docs/sdbql/functions/array_changes_by",
+     "signature": "ARRAY_CHANGES_BY(before, after, fields)",
+     "summary": "Reports added, removed and updated rows by key.",
+     "summary_html": "Reports added, removed and updated rows by key.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "ARRAY_DIFF_BY",
      "href": "/docs/sdbql/functions/array_diff_by",
      "signature": "ARRAY_DIFF_BY(rows, excluded, fields)",
      "summary": "Keeps rows whose key is absent from the excluded rows.",
      "summary_html": "Keeps rows whose key is absent from the excluded rows.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "ARRAY_INSERT_AT",
+     "href": "/docs/sdbql/functions/array_insert_at",
+     "signature": "ARRAY_INSERT_AT(array, index, value)",
+     "summary": "Inserts one member at a position.",
+     "summary_html": "Inserts one member at a position.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "ARRAY_MOVE",
+     "href": "/docs/sdbql/functions/array_move",
+     "signature": "ARRAY_MOVE(array, from, to)",
+     "summary": "Moves one member to its final position.",
+     "summary_html": "Moves one member to its final position.",
      "aliases": [],
      "forms": [
       "function"
@@ -3056,6 +3188,17 @@
      "signature": "COUNT_DISTINCT_BY(rows, key)",
      "summary": "Counts distinct keys.",
      "summary_html": "Counts distinct keys.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "CROSS_TAB",
+     "href": "/docs/sdbql/functions/cross_tab",
+     "signature": "CROSS_TAB(rows, row, column)",
+     "summary": "Counts records by row key and column name.",
+     "summary_html": "Counts records by row key and column name.",
      "aliases": [],
      "forms": [
       "function"
@@ -3188,6 +3331,17 @@
      ]
     },
     {
+     "name": "MERGE_INTERVALS",
+     "href": "/docs/sdbql/functions/merge_intervals",
+     "signature": "MERGE_INTERVALS(ranges, touching?)",
+     "summary": "Sorts and merges overlapping intervals.",
+     "summary_html": "Sorts and merges overlapping intervals.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "MINUS",
      "href": "/docs/sdbql/functions/minus",
      "signature": "MINUS(array, others…)",
@@ -3196,6 +3350,17 @@
      "aliases": [
       "DIFFERENCE"
      ],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "NATURAL_SORT",
+     "href": "/docs/sdbql/functions/natural_sort",
+     "signature": "NATURAL_SORT(strings)",
+     "summary": "Sorts strings by the numeric value of ASCII digit runs.",
+     "summary_html": "Sorts strings by the numeric value of ASCII digit runs.",
+     "aliases": [],
      "forms": [
       "function"
      ]
@@ -3230,6 +3395,17 @@
      "signature": "PAIRWISE(array)",
      "summary": "Returns each member of an array together with the one that follows it.",
      "summary_html": "Returns each member of an array together with the one that follows it.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "PIVOT",
+     "href": "/docs/sdbql/functions/pivot",
+     "signature": "PIVOT(rows, row, column, value)",
+     "summary": "Sums cells by row key and column name.",
+     "summary_html": "Sums cells by row key and column name.",
      "aliases": [],
      "forms": [
       "function"
@@ -3472,6 +3648,17 @@
      ]
     },
     {
+     "name": "UNPIVOT",
+     "href": "/docs/sdbql/functions/unpivot",
+     "signature": "UNPIVOT(rows)",
+     "summary": "Expands each observed cell into a record.",
+     "summary_html": "Expands each observed cell into a record.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "UNSHIFT",
      "href": "/docs/sdbql/functions/unshift",
      "signature": "UNSHIFT(array, value, unique?)",
@@ -3513,7 +3700,7 @@
    "summary_html": "Map, filter, fold and test the members of an array with an inline function.",
    "icon": "fa-arrow-right-arrow-left",
    "href": "/docs/sdbql/functions/lambda",
-   "count": 31,
+   "count": 32,
    "functions": [
     {
      "name": "ALL",
@@ -3858,6 +4045,17 @@
      "forms": [
       "function"
      ]
+    },
+    {
+     "name": "ZIP_WITH",
+     "href": "/docs/sdbql/functions/zip_with",
+     "signature": "ZIP_WITH(left, right, combine)",
+     "summary": "Combines corresponding items with a lambda.",
+     "summary_html": "Combines corresponding items with a lambda.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
     }
    ]
   },
@@ -3868,7 +4066,7 @@
    "summary_html": "Read, merge, reshape and compare objects; fetch documents and take their identifiers apart.",
    "icon": "fa-cube",
    "href": "/docs/sdbql/functions/object",
-   "count": 31,
+   "count": 32,
    "functions": [
     {
      "name": "DEEP_MERGE",
@@ -4073,6 +4271,17 @@
      ]
     },
     {
+     "name": "OBJECT_COMPACT",
+     "href": "/docs/sdbql/functions/object_compact",
+     "signature": "OBJECT_COMPACT(object, remove?)",
+     "summary": "Removes selected empty properties recursively.",
+     "summary_html": "Removes selected empty properties recursively.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "PARSE_COLLECTION",
      "href": "/docs/sdbql/functions/parse_collection",
      "signature": "PARSE_COLLECTION(id)",
@@ -4224,8 +4433,19 @@
    "summary_html": "Parse and write JSON text, follow a JSON Pointer, apply a patch.",
    "icon": "fa-code",
    "href": "/docs/sdbql/functions/json",
-   "count": 8,
+   "count": 10,
    "functions": [
+    {
+     "name": "JSON_DIFF",
+     "href": "/docs/sdbql/functions/json_diff",
+     "signature": "JSON_DIFF(before, after)",
+     "summary": "Builds patch operations that transform one JSON value into another.",
+     "summary_html": "Builds patch operations that transform one JSON value into another.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
     {
      "name": "JSON_PARSE",
      "href": "/docs/sdbql/functions/json_parse",
@@ -4245,6 +4465,17 @@
      "signature": "JSON_PATCH(document, operations)",
      "summary": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
      "summary_html": "Applies an RFC 6902 JSON Patch, a list of add, remove, replace, move, copy and test operations, to a value.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "JSON_PATH",
+     "href": "/docs/sdbql/functions/json_path",
+     "signature": "JSON_PATH(document, path)",
+     "summary": "Returns the matches of a JSON path.",
+     "summary_html": "Returns the matches of a JSON path.",
      "aliases": [],
      "forms": [
       "function"
@@ -4327,7 +4558,7 @@
    "summary_html": "Ask what kind of value this is, and turn it into a number, text, a boolean or an array.",
    "icon": "fa-shapes",
    "href": "/docs/sdbql/functions/type",
-   "count": 12,
+   "count": 13,
    "functions": [
     {
      "name": "IS_ARRAY",
@@ -4464,6 +4695,17 @@
      "aliases": [
       "TO_STR"
      ],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "TRY_CAST",
+     "href": "/docs/sdbql/functions/try_cast",
+     "signature": "TRY_CAST(value, kind, fallback?)",
+     "summary": "Converts a value or supplies a fallback on failure.",
+     "summary_html": "Converts a value or supplies a fallback on failure.",
+     "aliases": [],
      "forms": [
       "function"
      ]
@@ -4902,7 +5144,7 @@
    "summary_html": "Distances between points, GeoJSON shapes, containment and intersection, and searches around a place.",
    "icon": "fa-globe",
    "href": "/docs/sdbql/functions/geo",
-   "count": 27,
+   "count": 29,
    "functions": [
     {
      "name": "DISTANCE",
@@ -4965,6 +5207,17 @@
      "signature": "GEO_BEARING(from, to)",
      "summary": "Returns the direction from one point to another, in degrees clockwise from north.",
      "summary_html": "Returns the direction from one point to another, in degrees clockwise from north.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "GEO_BUFFER",
+     "href": "/docs/sdbql/functions/geo_buffer",
+     "signature": "GEO_BUFFER(point, radius, segments?)",
+     "summary": "Approximates a spherical point buffer as a GeoJSON polygon.",
+     "summary_html": "Approximates a spherical point buffer as a GeoJSON polygon.",
      "aliases": [],
      "forms": [
       "function"
@@ -5119,6 +5372,17 @@
      "signature": "GEO_POLYGON(rings)",
      "summary": "Builds a GeoJSON Polygon from an array of rings of [lon, lat] pairs, the first the border and the others holes.",
      "summary_html": "Builds a GeoJSON Polygon from an array of rings of <code>[lon, lat]</code> pairs, the first the border and the others holes.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "GEO_ROUTE_DISTANCE",
+     "href": "/docs/sdbql/functions/geo_route_distance",
+     "signature": "GEO_ROUTE_DISTANCE(route)",
+     "summary": "Adds distances between consecutive points in metres.",
+     "summary_html": "Adds distances between consecutive points in metres.",
      "aliases": [],
      "forms": [
       "function"
@@ -5342,7 +5606,7 @@
    "summary_html": "Nearest-neighbour search on a vector index, and similarity or distance between two vectors.",
    "icon": "fa-vector-square",
    "href": "/docs/sdbql/functions/vector",
-   "count": 8,
+   "count": 9,
    "functions": [
     {
      "name": "EMBED",
@@ -5376,6 +5640,17 @@
      "forms": [
       "function",
       "aggregate"
+     ]
+    },
+    {
+     "name": "VECTOR_CENTROID",
+     "href": "/docs/sdbql/functions/vector_centroid",
+     "signature": "VECTOR_CENTROID(vectors, normalize?)",
+     "summary": "Averages vectors and optionally normalizes the result.",
+     "summary_html": "Averages vectors and optionally normalizes the result.",
+     "aliases": [],
+     "forms": [
+      "function"
      ]
     },
     {
@@ -5651,7 +5926,7 @@
    "summary_html": "Bucket, resample and fill a series; deltas, rates and moving averages; sessions and event sequences.",
    "icon": "fa-chart-line",
    "href": "/docs/sdbql/functions/timeseries",
-   "count": 20,
+   "count": 22,
    "functions": [
     {
      "name": "ANOMALY_SCORE",
@@ -5731,6 +6006,17 @@
      ]
     },
     {
+     "name": "GAP_FILL",
+     "href": "/docs/sdbql/functions/gap_fill",
+     "signature": "GAP_FILL(points, interval, fill?)",
+     "summary": "Fills gaps on a regular time grid.",
+     "summary_html": "Fills gaps on a regular time grid.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "LTTB",
      "href": "/docs/sdbql/functions/lttb",
      "signature": "LTTB(series, n)",
@@ -5780,6 +6066,17 @@
      "signature": "MOVING_PERCENTILE(series, window, percentile)",
      "summary": "Computes the trailing percentile from 0 to 100.",
      "summary_html": "Computes the trailing percentile from 0 to 100.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "MOVING_SUM",
+     "href": "/docs/sdbql/functions/moving_sum",
+     "signature": "MOVING_SUM(values, width)",
+     "summary": "Computes trailing sums in one pass.",
+     "summary_html": "Computes trailing sums in one pass.",
      "aliases": [],
      "forms": [
       "function"
@@ -6657,7 +6954,10 @@
   "arg_min_if": "arg_min_if",
   "array_agg": "array_agg",
   "array_agg_if": "array_agg_if",
+  "array_changes_by": "array_changes_by",
   "array_diff_by": "array_diff_by",
+  "array_insert_at": "array_insert_at",
+  "array_move": "array_move",
   "array_unique_by": "array_unique_by",
   "asin": "asin",
   "assert": "assert",
@@ -6684,11 +6984,13 @@
   "bool_and": "bool_and",
   "bool_or": "bool_or",
   "boost": "boost",
+  "build_url": "build_url",
   "byte_length": "byte_length",
   "call": "call",
   "camel_case": "camel_case",
   "can": "can",
   "capitalize": "capitalize",
+  "casefold": "casefold",
   "caverphone": "caverphone",
   "cbrt": "cbrt",
   "ceil": "ceil",
@@ -6736,6 +7038,7 @@
   "create_view": "create_view",
   "cron_matches": "cron_matches",
   "cron_next": "cron_next",
+  "cross_tab": "cross_tab",
   "cume_dist": "cume_dist",
   "cumulative_sum": "cumulative_sum",
   "current_database": "current_database",
@@ -6866,6 +7169,7 @@
   "full_count": "full_count",
   "funnel": "funnel",
   "fuzzy_match": "fuzzy_match",
+  "gap_fill": "gap_fill",
   "gcd": "gcd",
   "geohash_decode": "geohash_decode",
   "geohash_encode": "geohash_encode",
@@ -6873,6 +7177,7 @@
   "geo_area": "geo_area",
   "geo_bbox": "geo_bbox",
   "geo_bearing": "geo_bearing",
+  "geo_buffer": "geo_buffer",
   "geo_centroid": "geo_centroid",
   "geo_contains": "geo_contains",
   "geo_destination": "geo_destination",
@@ -6887,6 +7192,7 @@
   "geo_multipolygon": "geo_multipolygon",
   "geo_point": "geo_point",
   "geo_polygon": "geo_polygon",
+  "geo_route_distance": "geo_route_distance",
   "geo_simplify": "geo_simplify",
   "geo_within": "geo_within",
   "get": "get",
@@ -6963,8 +7269,10 @@
   "jaccard": "jaccard",
   "jaro_winkler": "jaro_winkler",
   "join": "join",
+  "json_diff": "json_diff",
   "json_parse": "json_parse",
   "json_patch": "json_patch",
+  "json_path": "json_path",
   "json_pointer": "json_pointer",
   "json_schema_errors": "json_schema_errors",
   "json_schema_valid": "json_schema_valid",
@@ -7014,6 +7322,7 @@
   "md5": "md5",
   "median": "median",
   "merge": "merge",
+  "merge_intervals": "merge_intervals",
   "merge_patch": "merge_patch",
   "merge_recursive": "deep_merge",
   "metaphone": "metaphone",
@@ -7031,7 +7340,9 @@
   "moving_avg": "moving_avg",
   "moving_median": "moving_median",
   "moving_percentile": "moving_percentile",
+  "moving_sum": "moving_sum",
   "nanoid": "nanoid",
+  "natural_sort": "natural_sort",
   "near": "near",
   "neighbors": "neighbors",
   "ngram_match": "ngram_match",
@@ -7039,6 +7350,7 @@
   "ngram_similarity": "ngram_similarity",
   "none": "none",
   "normalize_phone": "normalize_phone",
+  "normalize_unicode": "normalize_unicode",
   "not_null": "coalesce",
   "now": "date_now",
   "now_iso": "now_iso",
@@ -7051,6 +7363,7 @@
   "nysiis": "nysiis",
   "object_agg": "object_agg",
   "object_agg_if": "object_agg_if",
+  "object_compact": "object_compact",
   "omit_by": "omit_by",
   "outersection": "outersection",
   "pad_left": "pad_left",
@@ -7058,6 +7371,7 @@
   "pagerank": "pagerank",
   "pairwise": "pairwise",
   "parse_collection": "parse_collection",
+  "parse_csv": "parse_csv",
   "parse_identifier": "parse_identifier",
   "parse_json": "json_parse",
   "parse_key": "parse_key",
@@ -7074,6 +7388,7 @@
   "phrase": "phrase",
   "pi": "pi",
   "pick_by": "pick_by",
+  "pivot": "pivot",
   "pop": "pop",
   "position": "position",
   "pow": "pow",
@@ -7097,6 +7412,7 @@
   "ratio_to_report": "ratio_to_report",
   "redact": "redact",
   "reduce": "reduce",
+  "regex_capture": "regex_capture",
   "regex_count": "regex_count",
   "regex_extract": "regex_extract",
   "regex_match": "regex_test",
@@ -7191,6 +7507,7 @@
   "take": "take",
   "take_while": "take_while",
   "tan": "tan",
+  "template": "template",
   "text_chunk": "text_chunk",
   "time_bucket": "time_bucket",
   "time_weighted_avg": "time_weighted_avg",
@@ -7205,6 +7522,7 @@
   "to_base64": "base64_encode",
   "to_bool": "to_bool",
   "to_boolean": "to_bool",
+  "to_csv": "to_csv",
   "to_hex": "hex_encode",
   "to_json": "json_stringify",
   "to_list": "to_array",
@@ -7221,7 +7539,9 @@
   "trunc": "trunc",
   "truncate": "trunc",
   "truncate_text": "truncate_text",
+  "truncate_words": "truncate_words",
   "try": "try",
+  "try_cast": "try_cast",
   "typename": "typename",
   "typeof": "typename",
   "type_of": "typename",
@@ -7235,6 +7555,7 @@
   "union_distinct": "union",
   "unique": "unique",
   "unique_count": "count_distinct",
+  "unpivot": "unpivot",
   "unset": "unset",
   "unset_path": "unset_path",
   "unset_recursive": "unset_recursive",
@@ -7257,6 +7578,7 @@
   "var_pop": "variance",
   "var_samp": "variance_sample",
   "vector_avg": "vector_avg",
+  "vector_centroid": "vector_centroid",
   "vector_distance": "vector_distance",
   "vector_index_stats": "vector_index_stats",
   "vector_normalize": "vector_normalize",
@@ -7265,11 +7587,13 @@
   "version_tag": "version_tag",
   "weighted_avg": "weighted_avg",
   "weighted_avg_if": "weighted_avg_if",
+  "weighted_percentile": "weighted_percentile",
   "width_bucket": "width_bucket",
   "window_by": "window_by",
   "word_count": "word_count",
   "zip": "zip",
   "zip_object": "zip_object",
+  "zip_with": "zip_with",
   "zscore": "zscore"
  },
  "pages": [

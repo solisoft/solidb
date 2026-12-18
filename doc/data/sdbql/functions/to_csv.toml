@@ -1,0 +1,37 @@
+name = "TO_CSV"
+category = "string"
+signature = "TO_CSV(rows, delimiter?)"
+summary = "Writes equal-width records as CSV text."
+see_also = ["PARSE_CSV"]
+
+description = '''
+Records end with LF. Null becomes an empty field. Objects and arrays cannot be fields. Account for spreadsheet formula interpretation before opening untrusted data in a spreadsheet.
+'''
+
+notes = '''
+- No header is added automatically.
+'''
+
+[[params]]
+name = "rows"
+type = "array"
+desc = "Nonempty arrays of scalar fields."
+
+[[params]]
+name = "delimiter"
+type = "string"
+optional = true
+desc = "Single ASCII delimiter, default comma."
+
+[returns]
+type = "string"
+desc = "Writes equal-width records as CSV text."
+
+[[examples]]
+title = "Export a name containing a comma"
+query = '''
+RETURN TO_CSV([[7,"Lee, Sam"],[8,"Jo"]])
+'''
+result = '''
+"7,\"Lee, Sam\"\n8,Jo\n"
+'''

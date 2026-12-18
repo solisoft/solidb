@@ -1,0 +1,31 @@
+name = "NATURAL_SORT"
+category = "array"
+signature = "NATURAL_SORT(strings)"
+summary = "Sorts strings by the numeric value of ASCII digit runs."
+see_also = ["ARRAY_MOVE"]
+
+description = '''
+Other bytes are compared case sensitively. Digit runs may be longer than a machine integer.
+'''
+
+notes = '''
+- Equal numeric runs retain their input order when the rest matches.
+'''
+
+[[params]]
+name = "strings"
+type = "array"
+desc = "Strings to sort."
+
+[returns]
+type = "array"
+desc = "Sorts strings by the numeric value of ASCII digit runs."
+
+[[examples]]
+title = "Order numbered files"
+query = '''
+RETURN NATURAL_SORT(["file10","file2","file01"])
+'''
+result = '''
+["file01", "file2", "file10"]
+'''

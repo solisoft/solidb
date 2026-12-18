@@ -1,0 +1,37 @@
+name = "NORMALIZE_UNICODE"
+category = "string"
+signature = "NORMALIZE_UNICODE(text, form?)"
+summary = "Normalizes Unicode text."
+see_also = ["CASEFOLD"]
+
+description = '''
+Choose NFC or NFD for canonical forms and NFKC or NFKD for compatibility forms. Use the same form on both sides of a comparison.
+'''
+
+notes = '''
+- Compatibility forms can remove distinctions such as character width.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Input text."
+
+[[params]]
+name = "form"
+type = "string"
+optional = true
+desc = "Normalization form, default NFC."
+
+[returns]
+type = "string"
+desc = "Normalizes Unicode text."
+
+[[examples]]
+title = "Convert full-width digits"
+query = '''
+RETURN NORMALIZE_UNICODE("１２３","NFKC")
+'''
+result = '''
+"123"
+'''

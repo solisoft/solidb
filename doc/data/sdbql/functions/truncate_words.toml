@@ -1,0 +1,42 @@
+name = "TRUNCATE_WORDS"
+category = "string"
+signature = "TRUNCATE_WORDS(text, count, suffix?)"
+summary = "Keeps the first words of a string."
+see_also = ["TEMPLATE"]
+
+description = '''
+Words are separated by Unicode whitespace. Shortened text joins them with single spaces.
+'''
+
+notes = '''
+- Text within the limit is returned unchanged.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Input text."
+
+[[params]]
+name = "count"
+type = "number"
+desc = "Maximum word count."
+
+[[params]]
+name = "suffix"
+type = "string"
+optional = true
+desc = "Suffix when shortened, default …."
+
+[returns]
+type = "string"
+desc = "Keeps the first words of a string."
+
+[[examples]]
+title = "Shorten an article heading"
+query = '''
+RETURN TRUNCATE_WORDS("A guide to cities",3)
+'''
+result = '''
+"A guide to…"
+'''

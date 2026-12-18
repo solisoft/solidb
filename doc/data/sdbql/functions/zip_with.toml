@@ -1,0 +1,41 @@
+name = "ZIP_WITH"
+category = "lambda"
+signature = "ZIP_WITH(left, right, combine)"
+summary = "Combines corresponding items with a lambda."
+see_also = ["MAP"]
+
+description = '''
+The lambda runs once per pair in input order. Two empty arrays produce an empty array.
+'''
+
+notes = '''
+- Mismatched lengths raise an error.
+'''
+
+[[params]]
+name = "left"
+type = "array"
+desc = "First array."
+
+[[params]]
+name = "right"
+type = "array"
+desc = "Second array."
+
+[[params]]
+name = "combine"
+type = "lambda"
+desc = "Two distinct parameters for the corresponding items."
+
+[returns]
+type = "array"
+desc = "Combines corresponding items with a lambda."
+
+[[examples]]
+title = "Multiply quantities by prices"
+query = '''
+RETURN ZIP_WITH([2,3],[10,4],(qty,price) -> qty*price)
+'''
+result = '''
+[20, 12]
+'''

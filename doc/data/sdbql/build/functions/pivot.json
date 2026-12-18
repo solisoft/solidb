@@ -1,0 +1,90 @@
+{
+ "name": "PIVOT",
+ "slug": "pivot",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Sums cells by row key and column name.",
+ "summary_html": "Sums cells by row key and column name.",
+ "signatures": [
+  {
+   "text": "PIVOT(rows, row, column, value)",
+   "html": "<span class=\"sg-fn\">PIVOT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"row\">row</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"column\">column</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"value\">value</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Documents to group."
+  },
+  {
+   "name": "row",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Row key path."
+  },
+  {
+   "name": "column",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Path to a string column name."
+  },
+  {
+   "name": "value",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Path to the numeric measure."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Sums cells by row key and column name."
+ },
+ "description_html": "<p>Each output row contains key and a sparse values object. Keys retain their types and first appearance order. The statement <code>PIVOT @rows BY city, item SUM qty</code> is shorthand for the same array result.</p>",
+ "notes_html": "<ul><li>Repeated cells are added together.</li></ul>",
+ "examples": [
+  {
+   "title": "Total units by store and SKU",
+   "text_html": "",
+   "query": "RETURN PIVOT([{store:1,sku:\"A\",qty:2},{store:1,sku:\"A\",qty:3}],\"store\",\"sku\",\"qty\")",
+   "bind": [],
+   "result": "[{\"key\": 1, \"values\": {\"A\": 5}}]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UNPIVOT",
+   "href": "/docs/sdbql/functions/unpivot",
+   "summary": "Expands each observed cell into a record.",
+   "summary_html": "Expands each observed cell into a record."
+  },
+  {
+   "name": "CROSS_TAB",
+   "href": "/docs/sdbql/functions/cross_tab",
+   "summary": "Counts records by row key and column name.",
+   "summary_html": "Counts records by row key and column name."
+  }
+ ],
+ "prev": {
+  "name": "PAIRWISE",
+  "href": "/docs/sdbql/functions/pairwise"
+ },
+ "next": {
+  "name": "POP",
+  "href": "/docs/sdbql/functions/pop"
+ }
+}

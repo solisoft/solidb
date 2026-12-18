@@ -143,7 +143,7 @@
   "href": "/docs/sdbql/functions/matches"
  },
  "next": {
-  "name": "PARSE_COLLECTION",
-  "href": "/docs/sdbql/functions/parse_collection"
+  "name": "OBJECT_COMPACT",
+  "href": "/docs/sdbql/functions/object_compact"
  }
 }

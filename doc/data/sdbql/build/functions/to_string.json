@@ -109,7 +109,7 @@
   "href": "/docs/sdbql/functions/to_number"
  },
  "next": {
-  "name": "TYPENAME",
-  "href": "/docs/sdbql/functions/typename"
+  "name": "TRY_CAST",
+  "href": "/docs/sdbql/functions/try_cast"
  }
 }

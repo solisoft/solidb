@@ -131,7 +131,7 @@
   "href": "/docs/sdbql/functions/outersection"
  },
  "next": {
-  "name": "POP",
-  "href": "/docs/sdbql/functions/pop"
+  "name": "PIVOT",
+  "href": "/docs/sdbql/functions/pivot"
  }
 }

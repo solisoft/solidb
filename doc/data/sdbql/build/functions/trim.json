@@ -146,8 +146,8 @@
   }
  ],
  "prev": {
-  "name": "TITLE_CASE",
-  "href": "/docs/sdbql/functions/title_case"
+  "name": "TO_CSV",
+  "href": "/docs/sdbql/functions/to_csv"
  },
  "next": {
   "name": "TRUNCATE_TEXT",

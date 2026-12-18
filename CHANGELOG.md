@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Prepare and compare data
+
+- Read a spreadsheet export with [PARSE_CSV](https://solidb.solisoft.net/docs/sdbql/functions/parse_csv), convert quantities with [TRY_CAST](https://solidb.solisoft.net/docs/sdbql/functions/try_cast) using `TRY_CAST(row[1],"int",0)`, then export cleaned rows with [TO_CSV](https://solidb.solisoft.net/docs/sdbql/functions/to_csv).
+- Select nested values with [JSON_PATH](https://solidb.solisoft.net/docs/sdbql/functions/json_path) using `JSON_PATH(order,"$.items[*].sku")`. Remove empty properties with [OBJECT_COMPACT](https://solidb.solisoft.net/docs/sdbql/functions/object_compact) and generate patch operations with [JSON_DIFF](https://solidb.solisoft.net/docs/sdbql/functions/json_diff).
+- Compare two inventories by SKU with [ARRAY_CHANGES_BY](https://solidb.solisoft.net/docs/sdbql/functions/array_changes_by). Pair quantities and prices with [ZIP_WITH](https://solidb.solisoft.net/docs/sdbql/functions/zip_with) using `ZIP_WITH(qty,price,(q,p) -> q*p)`.
+- Reorder tasks with [ARRAY_MOVE](https://solidb.solisoft.net/docs/sdbql/functions/array_move), insert a task with [ARRAY_INSERT_AT](https://solidb.solisoft.net/docs/sdbql/functions/array_insert_at) and sort labels such as file2 and file10 with [NATURAL_SORT](https://solidb.solisoft.net/docs/sdbql/functions/natural_sort).
+
+### Format names, messages and links
+
+- Prepare international search keys with [NORMALIZE_UNICODE](https://solidb.solisoft.net/docs/sdbql/functions/normalize_unicode) and [CASEFOLD](https://solidb.solisoft.net/docs/sdbql/functions/casefold). For example, `CASEFOLD("Straße")` gives `"strasse"`.
+- Extract named ticket fields with [REGEX_CAPTURE](https://solidb.solisoft.net/docs/sdbql/functions/regex_capture), format a message with [TEMPLATE](https://solidb.solisoft.net/docs/sdbql/functions/template), shorten it with [TRUNCATE_WORDS](https://solidb.solisoft.net/docs/sdbql/functions/truncate_words) and encode query parameters with [BUILD_URL](https://solidb.solisoft.net/docs/sdbql/functions/build_url).
+
+### Analyze series, tables and maps
+
+- Sum units with [PIVOT](https://solidb.solisoft.net/docs/sdbql/functions/pivot) using `PIVOT @rows BY city,sku SUM qty`. Count records with [CROSS_TAB](https://solidb.solisoft.net/docs/sdbql/functions/cross_tab) and turn cells back into rows with [UNPIVOT](https://solidb.solisoft.net/docs/sdbql/functions/unpivot).
+- Combine booking periods with [MERGE_INTERVALS](https://solidb.solisoft.net/docs/sdbql/functions/merge_intervals), add missing readings with [GAP_FILL](https://solidb.solisoft.net/docs/sdbql/functions/gap_fill) and calculate trailing totals with [MOVING_SUM](https://solidb.solisoft.net/docs/sdbql/functions/moving_sum). Use [WEIGHTED_PERCENTILE](https://solidb.solisoft.net/docs/sdbql/functions/weighted_percentile) to find a median from frequencies.
+- Draw a radius around a store with [GEO_BUFFER](https://solidb.solisoft.net/docs/sdbql/functions/geo_buffer) and measure a path through delivery stops with [GEO_ROUTE_DISTANCE](https://solidb.solisoft.net/docs/sdbql/functions/geo_route_distance). Use [VECTOR_CENTROID](https://solidb.solisoft.net/docs/sdbql/functions/vector_centroid) to average embeddings and optionally normalize the result.
+
+### Write and inspect queries
+
+- Declare [named expressions](https://solidb.solisoft.net/docs/sdbql/lambdas#named-expressions) with `LET double = x -> x*2` and reuse them in `RETURN [double(2),double(3)]`.
+- Choose subtotals with [GROUPING SETS](https://solidb.solisoft.net/docs/sdbql/collect#grouping-sets) using `GROUPING SETS ((city),(sku),())`. Read a generated key with [RETURNING](https://solidb.solisoft.net/docs/sdbql/writes#returning-changed-documents) using `RETURNING NEW._key`.
+- Use [EXPLAIN ADVISOR](https://solidb.solisoft.net/docs/sdbql/explain#advisor) to check for full scans, unindexed sorts and large offsets without executing a write.
+
 ### Build a dashboard
 
 - Use [PAGINATE FACETS](https://solidb.solisoft.net/docs/sdbql/limit#counting-facets-before-pagination) to show a page of open orders alongside counts for every status. Put access checks before `PAGINATE` and the selected tab’s filter after `FACETS`. Simple scans now sort projected fields directly.

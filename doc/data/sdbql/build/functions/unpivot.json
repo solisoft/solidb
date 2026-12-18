@@ -1,0 +1,69 @@
+{
+ "name": "UNPIVOT",
+ "slug": "unpivot",
+ "category": "array",
+ "category_title": "Arrays",
+ "forms": [
+  "function"
+ ],
+ "since": null,
+ "summary": "Expands each observed cell into a record.",
+ "summary_html": "Expands each observed cell into a record.",
+ "signatures": [
+  {
+   "text": "UNPIVOT(rows)",
+   "html": "<span class=\"sg-fn\">UNPIVOT</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"rows\">rows</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "rows",
+   "type": "array",
+   "optional": false,
+   "default": null,
+   "desc_html": "Rows with key and values properties."
+  }
+ ],
+ "returns": {
+  "type": "array",
+  "desc_html": "Expands each observed cell into a record."
+ },
+ "description_html": "<p>Produces key, column and value properties for each entry of the values object. Original records that were summed into one cell cannot be recovered.</p>",
+ "notes_html": "<ul><li>An empty values object contributes no records.</li></ul>",
+ "examples": [
+  {
+   "title": "Turn monthly totals into rows",
+   "text_html": "",
+   "query": "RETURN UNPIVOT([{key:\"shop\",values:{Jan:2,Feb:4}}])",
+   "bind": [],
+   "result": "[\n  {\"column\": \"Feb\", \"key\": \"shop\", \"value\": 4},\n  {\"column\": \"Jan\", \"key\": \"shop\", \"value\": 2}\n]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PIVOT",
+   "href": "/docs/sdbql/functions/pivot",
+   "summary": "Sums cells by row key and column name.",
+   "summary_html": "Sums cells by row key and column name."
+  },
+  {
+   "name": "CROSS_TAB",
+   "href": "/docs/sdbql/functions/cross_tab",
+   "summary": "Counts records by row key and column name.",
+   "summary_html": "Counts records by row key and column name."
+  }
+ ],
+ "prev": {
+  "name": "UNIQUE",
+  "href": "/docs/sdbql/functions/unique"
+ },
+ "next": {
+  "name": "UNSHIFT",
+  "href": "/docs/sdbql/functions/unshift"
+ }
+}

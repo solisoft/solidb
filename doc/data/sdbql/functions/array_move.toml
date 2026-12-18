@@ -1,0 +1,41 @@
+name = "ARRAY_MOVE"
+category = "array"
+signature = "ARRAY_MOVE(array, from, to)"
+summary = "Moves one member to its final position."
+see_also = ["ARRAY_INSERT_AT"]
+
+description = '''
+The remaining members retain their relative order. Both indexes must address existing members.
+'''
+
+notes = '''
+- Indexes start at zero.
+'''
+
+[[params]]
+name = "array"
+type = "array"
+desc = "Input array."
+
+[[params]]
+name = "from"
+type = "number"
+desc = "Starting index."
+
+[[params]]
+name = "to"
+type = "number"
+desc = "Final index."
+
+[returns]
+type = "array"
+desc = "Moves one member to its final position."
+
+[[examples]]
+title = "Move a task to the front"
+query = '''
+RETURN ARRAY_MOVE(["a","b","c"],2,0)
+'''
+result = '''
+["c", "a", "b"]
+'''

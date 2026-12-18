@@ -121,8 +121,8 @@
   }
  ],
  "prev": {
-  "name": "CAPITALIZE",
-  "href": "/docs/sdbql/functions/capitalize"
+  "name": "CASEFOLD",
+  "href": "/docs/sdbql/functions/casefold"
  },
  "next": {
   "name": "CONCAT",
