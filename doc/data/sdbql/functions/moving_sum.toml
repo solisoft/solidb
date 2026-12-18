@@ -2,6 +2,7 @@ name = "MOVING_SUM"
 category = "timeseries"
 signature = "MOVING_SUM(values, width)"
 summary = "Computes trailing sums in one pass."
+since = "3.10.0"
 see_also = ["GAP_FILL"]
 
 description = '''

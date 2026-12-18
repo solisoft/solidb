@@ -6,7 +6,7 @@
  "forms": [
   "aggregate"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Counts the eligible rows that contain each distinct label.",
  "summary_html": "Counts the eligible rows that contain each distinct label.",
  "signatures": [

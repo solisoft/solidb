@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Parses CSV records into arrays of strings.",
  "summary_html": "Parses CSV records into arrays of strings.",
  "signatures": [

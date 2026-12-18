@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Returns the matches of a JSON path.",
  "summary_html": "Returns the matches of a JSON path.",
  "signatures": [

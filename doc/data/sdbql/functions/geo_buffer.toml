@@ -2,6 +2,7 @@ name = "GEO_BUFFER"
 category = "geo"
 signature = "GEO_BUFFER(point, radius, segments?)"
 summary = "Approximates a spherical point buffer as a GeoJSON polygon."
+since = "3.10.0"
 see_also = ["GEO_DESTINATION", "GEO_ROUTE_DISTANCE"]
 
 description = '''

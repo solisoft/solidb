@@ -2,6 +2,7 @@ name = "WEIGHTED_PERCENTILE"
 category = "statistics"
 signature = "WEIGHTED_PERCENTILE(values, weights, percentile)"
 summary = "Finds a percentile of weighted observations."
+since = "3.10.0"
 see_also = ["MOVING_SUM"]
 
 description = '''

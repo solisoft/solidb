@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Reports added, removed and updated rows by key.",
  "summary_html": "Reports added, removed and updated rows by key.",
  "signatures": [

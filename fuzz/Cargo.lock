@@ -602,6 +602,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
+name = "caseless"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b6fd507454086c8edfd769ca6ada439193cdb209c7681712ef6275cccbfe5d8"
+dependencies = [
+ "unicode-normalization",
+]
+
+[[package]]
 name = "cassowary"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3942,7 +3951,7 @@ dependencies = [
 
 [[package]]
 name = "solidb"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4033,7 +4042,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-cli"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4059,7 +4068,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-cluster"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4105,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-kv"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "bytes",
  "parking_lot",
@@ -4118,14 +4127,16 @@ dependencies = [
 
 [[package]]
 name = "solidb-sdbql"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
  "bcrypt",
  "bytes",
+ "caseless",
  "chrono",
  "chrono-tz",
+ "csv",
  "deunicode",
  "foldhash 0.2.0",
  "h3o",
@@ -4158,6 +4169,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ulid",
+ "unicode-normalization",
  "url",
  "uuid",
  "uuid7",
@@ -4165,7 +4177,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-sql"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "solidb-types",
  "sqlparser",
@@ -4173,7 +4185,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-storage"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -4219,7 +4231,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-types"
-version = "3.9.1"
+version = "3.10.0"
 dependencies = [
  "axum",
  "chrono",
@@ -4893,6 +4905,15 @@ name = "unicode-ident"
 version = "1.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75"
+
+[[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
 
 [[package]]
 name = "unicode-segmentation"

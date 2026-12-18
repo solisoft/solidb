@@ -2,6 +2,7 @@ name = "PIVOT"
 category = "array"
 signature = "PIVOT(rows, row, column, value)"
 summary = "Sums cells by row key and column name."
+since = "3.10.0"
 see_also = ["UNPIVOT", "CROSS_TAB"]
 
 description = '''

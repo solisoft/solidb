@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Keeps the first words of a string.",
  "summary_html": "Keeps the first words of a string.",
  "signatures": [

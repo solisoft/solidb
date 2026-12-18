@@ -2,6 +2,7 @@ name = "ARRAY_INSERT_AT"
 category = "array"
 signature = "ARRAY_INSERT_AT(array, index, value)"
 summary = "Inserts one member at a position."
+since = "3.10.0"
 see_also = ["ARRAY_MOVE"]
 
 description = '''

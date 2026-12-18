@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Extracts named groups from the first regular expression match.",
  "summary_html": "Extracts named groups from the first regular expression match.",
  "signatures": [

@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Sorts and merges overlapping intervals.",
  "summary_html": "Sorts and merges overlapping intervals.",
  "signatures": [

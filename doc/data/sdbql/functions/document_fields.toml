@@ -2,6 +2,7 @@ name = "DOCUMENT_FIELDS"
 category = "object"
 signature = "DOCUMENT_FIELDS(collection, key, paths)"
 summary = "Reads selected fields by document key or by an ordered array of keys."
+since = "3.10.0"
 see_also = ["DOCUMENT", "KEEP"]
 
 description = '''

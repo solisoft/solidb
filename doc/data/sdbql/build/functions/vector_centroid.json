@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Averages vectors and optionally normalizes the result.",
  "summary_html": "Averages vectors and optionally normalizes the result.",
  "signatures": [

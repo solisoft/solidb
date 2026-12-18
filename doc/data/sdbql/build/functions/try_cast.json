@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Converts a value or supplies a fallback on failure.",
  "summary_html": "Converts a value or supplies a fallback on failure.",
  "signatures": [

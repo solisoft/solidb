@@ -1,6 +1,6 @@
 # Incremental refresh with COLLECTION_CHANGES
 
-Planned for 3.10. The feature is off by default. To enable it on a node, run
+Available since SoliDB 3.10.0. The feature is off by default. To enable it on a node, run
 `solidb --change-history 10000`. Embedded applications can call
 `StorageEngine::set_change_history_limit(10000)` at startup. Changing the
 limit invalidates outstanding collection revisions on that engine. The

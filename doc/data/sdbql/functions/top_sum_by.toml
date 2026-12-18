@@ -2,6 +2,7 @@ name = "TOP_SUM_BY"
 category = "aggregate"
 signature = "TOP_SUM_BY(key, amount, k)"
 summary = "Returns the highest sums by key in descending order."
+since = "3.10.0"
 forms = ["aggregate"]
 see_also = ["SUM_BY_KEY", "SUM_IF", "OBJECT_AGG", "COUNT_DISTINCT"]
 

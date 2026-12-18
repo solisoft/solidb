@@ -2,6 +2,7 @@ name = "JSON_DIFF"
 category = "json"
 signature = "JSON_DIFF(before, after)"
 summary = "Builds patch operations that transform one JSON value into another."
+since = "3.10.0"
 see_also = ["JSON_PATCH", "ARRAY_CHANGES_BY"]
 
 description = '''

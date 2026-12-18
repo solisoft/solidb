@@ -2,6 +2,7 @@ name = "UNPIVOT"
 category = "array"
 signature = "UNPIVOT(rows)"
 summary = "Expands each observed cell into a record."
+since = "3.10.0"
 see_also = ["PIVOT", "CROSS_TAB"]
 
 description = '''

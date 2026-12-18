@@ -2,6 +2,7 @@ name = "NORMALIZE_UNICODE"
 category = "string"
 signature = "NORMALIZE_UNICODE(text, form?)"
 summary = "Normalizes Unicode text."
+since = "3.10.0"
 see_also = ["CASEFOLD"]
 
 description = '''

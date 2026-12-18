@@ -2,6 +2,7 @@ name = "JSON_PATH"
 category = "json"
 signature = "JSON_PATH(document, path)"
 summary = "Returns the matches of a JSON path."
+since = "3.10.0"
 see_also = ["JSON_DIFF"]
 
 description = '''

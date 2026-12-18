@@ -2,6 +2,7 @@ name = "GEO_ROUTE_DISTANCE"
 category = "geo"
 signature = "GEO_ROUTE_DISTANCE(route)"
 summary = "Adds distances between consecutive points in metres."
+since = "3.10.0"
 see_also = ["GEO_LENGTH", "GEO_BUFFER"]
 
 description = '''

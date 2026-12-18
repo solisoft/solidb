@@ -2,6 +2,7 @@ name = "ARRAY_CHANGES_BY"
 category = "array"
 signature = "ARRAY_CHANGES_BY(before, after, fields)"
 summary = "Reports added, removed and updated rows by key."
+since = "3.10.0"
 see_also = ["JSON_DIFF"]
 
 description = '''

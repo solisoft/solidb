@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Substitutes scalar fields into a text template.",
  "summary_html": "Substitutes scalar fields into a text template.",
  "signatures": [

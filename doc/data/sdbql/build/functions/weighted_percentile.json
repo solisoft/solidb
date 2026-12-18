@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Finds a percentile of weighted observations.",
  "summary_html": "Finds a percentile of weighted observations.",
  "signatures": [

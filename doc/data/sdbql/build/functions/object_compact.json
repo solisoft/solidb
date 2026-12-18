@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Removes selected empty properties recursively.",
  "summary_html": "Removes selected empty properties recursively.",
  "signatures": [

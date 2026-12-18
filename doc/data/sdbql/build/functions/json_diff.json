@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Builds patch operations that transform one JSON value into another.",
  "summary_html": "Builds patch operations that transform one JSON value into another.",
  "signatures": [

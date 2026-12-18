@@ -6,7 +6,7 @@
  "forms": [
   "aggregate"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Returns the highest sums by key in descending order.",
  "summary_html": "Returns the highest sums by key in descending order.",
  "signatures": [

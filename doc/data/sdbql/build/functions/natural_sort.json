@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Sorts strings by the numeric value of ASCII digit runs.",
  "summary_html": "Sorts strings by the numeric value of ASCII digit runs.",
  "signatures": [

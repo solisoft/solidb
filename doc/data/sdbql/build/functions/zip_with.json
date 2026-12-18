@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Combines corresponding items with a lambda.",
  "summary_html": "Combines corresponding items with a lambda.",
  "signatures": [

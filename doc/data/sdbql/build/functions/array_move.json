@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Moves one member to its final position.",
  "summary_html": "Moves one member to its final position.",
  "signatures": [

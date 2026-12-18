@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Approximates a spherical point buffer as a GeoJSON polygon.",
  "summary_html": "Approximates a spherical point buffer as a GeoJSON polygon.",
  "signatures": [

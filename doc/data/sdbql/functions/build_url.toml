@@ -2,6 +2,7 @@ name = "BUILD_URL"
 category = "string"
 signature = "BUILD_URL(parts)"
 summary = "Builds an HTTP or HTTPS URL."
+since = "3.10.0"
 see_also = ["TEMPLATE"]
 
 description = '''

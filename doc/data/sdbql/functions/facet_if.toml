@@ -3,6 +3,7 @@ category = "aggregate"
 signature = "FACET_IF(value, condition)"
 forms = ["aggregate"]
 summary = "Counts the eligible rows that contain each distinct label."
+since = "3.10.0"
 see_also = ["FACET", "COUNT_DISTINCT"]
 
 description = '''

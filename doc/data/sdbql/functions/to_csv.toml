@@ -2,6 +2,7 @@ name = "TO_CSV"
 category = "string"
 signature = "TO_CSV(rows, delimiter?)"
 summary = "Writes equal-width records as CSV text."
+since = "3.10.0"
 see_also = ["PARSE_CSV"]
 
 description = '''

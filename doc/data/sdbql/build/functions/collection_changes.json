@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Lists changed document keys since a local collection revision.",
  "summary_html": "Lists changed document keys since a local collection revision.",
  "signatures": [

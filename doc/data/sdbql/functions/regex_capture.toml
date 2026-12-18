@@ -2,6 +2,7 @@ name = "REGEX_CAPTURE"
 category = "string"
 signature = "REGEX_CAPTURE(text, pattern, ignoreCase?)"
 summary = "Extracts named groups from the first regular expression match."
+since = "3.10.0"
 see_also = ["TEMPLATE"]
 
 description = '''

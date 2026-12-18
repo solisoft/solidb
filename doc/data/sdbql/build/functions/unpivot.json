@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Expands each observed cell into a record.",
  "summary_html": "Expands each observed cell into a record.",
  "signatures": [

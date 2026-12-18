@@ -2,6 +2,7 @@ name = "ARRAY_MOVE"
 category = "array"
 signature = "ARRAY_MOVE(array, from, to)"
 summary = "Moves one member to its final position."
+since = "3.10.0"
 see_also = ["ARRAY_INSERT_AT"]
 
 description = '''

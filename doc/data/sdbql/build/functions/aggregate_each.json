@@ -6,7 +6,7 @@
  "forms": [
   "aggregate"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Groups nested array members without multiplying the parent rows.",
  "summary_html": "Groups nested array members without multiplying the parent rows.",
  "signatures": [

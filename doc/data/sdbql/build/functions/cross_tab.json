@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Counts records by row key and column name.",
  "summary_html": "Counts records by row key and column name.",
  "signatures": [

@@ -1,6 +1,6 @@
 # Dashboard queries
 
-Available since SoliDB 3.9.0. The examples use local document collections.
+Basic pagination is available since SoliDB 3.9.0. Use 3.10.0 or later for all examples in this guide. The examples use local document collections.
 
 ## Read the page and its total together
 
@@ -76,7 +76,7 @@ For a regression check, two local servers used the 400,000-row fixture from `ben
 
 This sample cannot establish a production latency bound. The grouped median rose by 0.26 ms. No write path changed. Replicated workloads and application end-to-end times were not measured.
 
-## Further optimizations after 3.9.1
+## Query optimizations in 3.10.0
 
 Two adjacent global aggregates can also share the scan when they have
 identical leading filters and differ only in one final FILTER clause.

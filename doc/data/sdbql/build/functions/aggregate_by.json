@@ -6,7 +6,7 @@
  "forms": [
   "aggregate"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Computes several running aggregates per distinct key.",
  "summary_html": "Computes several running aggregates per distinct key.",
  "signatures": [

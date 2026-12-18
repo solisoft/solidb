@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [3.10.0](https://github.com/solisoft/solidb/compare/v3.9.1...v3.10.0) (2026-12-18)
+
+SoliDB 3.10.0 adds 33 SDBQL functions. Count facets before pagination, refresh summaries from changed keys and inspect the cost of each query step.
+
 ### Prepare and compare data
 
 - Read a spreadsheet export with [PARSE_CSV](https://solidb.solisoft.net/docs/sdbql/functions/parse_csv), convert quantities with [TRY_CAST](https://solidb.solisoft.net/docs/sdbql/functions/try_cast) using `TRY_CAST(row[1],"int",0)`, then export cleaned rows with [TO_CSV](https://solidb.solisoft.net/docs/sdbql/functions/to_csv).
@@ -48,6 +52,10 @@
 - Use [SQL translation](https://solidb.solisoft.net/docs/sql#overview) with `"dry_run": true` to check a statement before execution. Dry runs now reject expressions that exceed the SDBQL nesting limit.
 
 See the [dashboard queries and benchmarks](docs/dashboard-queries.md#combining-counts-and-page-results) and the [incremental refresh guide](docs/collection-changes.md) for examples in this checkout.
+
+### Rust integration notes
+
+For Rust integrations that match the SDBQL syntax tree directly, handle the new `ExplainMode::Advisor` and `Grouping::Sets` variants. `Grouping` now holds a list of masks for explicit sets and no longer implements `Copy`.
 
 ## [3.9.1](https://github.com/solisoft/solidb/compare/v3.9.0...v3.9.1) (2026-12-17)
 

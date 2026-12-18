@@ -2,6 +2,7 @@ name = "TEMPLATE"
 category = "string"
 signature = "TEMPLATE(text, values)"
 summary = "Substitutes scalar fields into a text template."
+since = "3.10.0"
 see_also = ["BUILD_URL"]
 
 description = '''

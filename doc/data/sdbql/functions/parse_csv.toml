@@ -2,6 +2,7 @@ name = "PARSE_CSV"
 category = "string"
 signature = "PARSE_CSV(text, delimiter?)"
 summary = "Parses CSV records into arrays of strings."
+since = "3.10.0"
 see_also = ["TO_CSV"]
 
 description = '''

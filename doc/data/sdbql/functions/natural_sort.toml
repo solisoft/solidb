@@ -2,6 +2,7 @@ name = "NATURAL_SORT"
 category = "array"
 signature = "NATURAL_SORT(strings)"
 summary = "Sorts strings by the numeric value of ASCII digit runs."
+since = "3.10.0"
 see_also = ["ARRAY_MOVE"]
 
 description = '''

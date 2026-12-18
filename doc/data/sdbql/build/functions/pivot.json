@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Sums cells by row key and column name.",
  "summary_html": "Sums cells by row key and column name.",
  "signatures": [

@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Inserts one member at a position.",
  "summary_html": "Inserts one member at a position.",
  "signatures": [

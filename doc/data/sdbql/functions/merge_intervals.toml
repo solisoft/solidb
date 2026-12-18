@@ -2,6 +2,7 @@ name = "MERGE_INTERVALS"
 category = "array"
 signature = "MERGE_INTERVALS(ranges, touching?)"
 summary = "Sorts and merges overlapping intervals."
+since = "3.10.0"
 see_also = ["GAP_FILL"]
 
 description = '''

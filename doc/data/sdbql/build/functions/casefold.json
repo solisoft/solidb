@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Folds Unicode case for caseless comparisons.",
  "summary_html": "Folds Unicode case for caseless comparisons.",
  "signatures": [

@@ -2,6 +2,7 @@ name = "COLLECTION_CHANGES"
 category = "database"
 signature = "COLLECTION_CHANGES(collection, revision)"
 summary = "Lists changed document keys since a local collection revision."
+since = "3.10.0"
 see_also = ["COLLECTION_REVISION", "COLLECTION_REVISIONS", "SNAPSHOT_DIFF"]
 
 description = '''

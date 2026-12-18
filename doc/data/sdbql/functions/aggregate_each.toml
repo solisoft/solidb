@@ -2,6 +2,7 @@ name = "AGGREGATE_EACH"
 category = "aggregate"
 signature = "AGGREGATE_EACH(items, key, metrics)"
 summary = "Groups nested array members without multiplying the parent rows."
+since = "3.10.0"
 forms = ["aggregate"]
 see_also = ["AGGREGATE_BY", "COALESCE_EMPTY"]
 

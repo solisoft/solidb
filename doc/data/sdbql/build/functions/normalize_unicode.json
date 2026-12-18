@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Normalizes Unicode text.",
  "summary_html": "Normalizes Unicode text.",
  "signatures": [

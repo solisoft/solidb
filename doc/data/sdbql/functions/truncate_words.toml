@@ -2,6 +2,7 @@ name = "TRUNCATE_WORDS"
 category = "string"
 signature = "TRUNCATE_WORDS(text, count, suffix?)"
 summary = "Keeps the first words of a string."
+since = "3.10.0"
 see_also = ["TEMPLATE"]
 
 description = '''

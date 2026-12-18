@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Writes equal-width records as CSV text.",
  "summary_html": "Writes equal-width records as CSV text.",
  "signatures": [

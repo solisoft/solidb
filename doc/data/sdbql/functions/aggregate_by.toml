@@ -2,6 +2,7 @@ name = "AGGREGATE_BY"
 category = "aggregate"
 signature = "AGGREGATE_BY(key, metrics)"
 summary = "Computes several running aggregates per distinct key."
+since = "3.10.0"
 forms = ["aggregate"]
 see_also = ["SUM_BY_KEY", "FACET", "COUNT_IF"]
 

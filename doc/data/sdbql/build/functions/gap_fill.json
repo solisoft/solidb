@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Fills gaps on a regular time grid.",
  "summary_html": "Fills gaps on a regular time grid.",
  "signatures": [

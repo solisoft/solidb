@@ -6,7 +6,7 @@
  "forms": [
   "function"
  ],
- "since": null,
+ "since": "3.10.0",
  "summary": "Reads selected fields by document key or by an ordered array of keys.",
  "summary_html": "Reads selected fields by document key or by an ordered array of keys.",
  "signatures": [
