@@ -253,7 +253,7 @@ impl Stats {
             return None;
         }
         let deviation = (self.m2 / self.n as f64).sqrt();
-        (deviation > 0.0 && deviation.is_finite()).then(|| (x - self.mean) / deviation)
+        (deviation > 0.0 && deviation.is_finite()).then_some((x - self.mean) / deviation)
     }
 }
 
@@ -409,7 +409,7 @@ fn forecast_linear(args: &[Value]) -> DbResult<Value> {
             stt += dt * dt;
             stv += dt * (v - mean_v);
         }
-        (stt > 0.0).then(|| (mean_t, mean_v, stv / stt))
+        (stt > 0.0).then_some((mean_t, mean_v, stv / stt))
     });
     let line = line.flatten();
     let time = |v: &Value| -> DbResult<f64> {

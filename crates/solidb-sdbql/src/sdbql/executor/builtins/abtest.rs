@@ -316,7 +316,7 @@ fn proportion_test(args: &[Value]) -> DbResult<Value> {
     let difference = pb - pa;
     let pooled = (sa + sb) / (na + nb);
     let se_pooled = (pooled * (1.0 - pooled) * (1.0 / na + 1.0 / nb)).sqrt();
-    let z = (se_pooled > 0.0).then(|| difference / se_pooled);
+    let z = (se_pooled > 0.0).then_some(difference / se_pooled);
     let p_value = z.map(|z| normal_two_sided(z.abs()));
     let se = (pa * (1.0 - pa) / na + pb * (1.0 - pb) / nb).sqrt();
     let reach = normal_quantile((1.0 + level) / 2.0) * se;
@@ -324,7 +324,7 @@ fn proportion_test(args: &[Value]) -> DbResult<Value> {
         "rate_a": num(pa),
         "rate_b": num(pb),
         "difference": num(difference),
-        "lift": opt((pa > 0.0).then(|| pb / pa - 1.0)),
+        "lift": opt((pa > 0.0).then_some(pb / pa - 1.0)),
         "z": opt(z),
         "p_value": opt(p_value),
         "confidence_interval": [num(difference - reach), num(difference + reach)],
@@ -398,7 +398,7 @@ fn t_test(args: &[Value]) -> DbResult<Value> {
         "mean_a": num(ma),
         "mean_b": num(mb),
         "difference": num(difference),
-        "lift": opt((ma != 0.0).then(|| mb / ma - 1.0)),
+        "lift": opt((ma != 0.0).then_some(mb / ma - 1.0)),
         "t": opt(t),
         "df": opt(df),
         "p_value": opt(p_value),

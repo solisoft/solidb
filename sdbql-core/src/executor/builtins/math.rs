@@ -342,7 +342,7 @@ fn variance(nums: &[f64], sample: bool) -> Option<f64> {
     if sample {
         (n >= 2).then(|| m2 / (n - 1) as f64)
     } else {
-        (n >= 1).then(|| m2 / n as f64)
+        (n >= 1).then_some(m2 / n as f64)
     }
 }
 

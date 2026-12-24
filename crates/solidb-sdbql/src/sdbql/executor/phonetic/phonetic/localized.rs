@@ -127,7 +127,7 @@ fn soundex_fr_digit(c: char) -> Option<char> {
         'G' | 'J' => Some('7'),
         'S' | 'X' | 'Z' => Some('8'),
         'F' | 'V' => Some('9'),
-        '1' | '2' | '3' | '4' => Some(c),
+        '1'..='4' => Some(c),
         _ => None,
     }
 }
