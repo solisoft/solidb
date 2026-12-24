@@ -579,6 +579,8 @@ impl Collection {
             self.store_counters(&after, &[(&def, &state)])
         });
         if let Err(error) = stored {
+            // The drop waits for queries, which may wait for the lock.
+            drop(_lock);
             if created {
                 let _ = self.drop_index(&def.index);
             }

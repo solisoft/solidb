@@ -185,69 +185,15 @@ impl Collection {
 
         let _invalidate = self.invalidate_cached_queries_on_exit();
 
-        let db = &self.db;
-        let cf = self
-            .ks
-            .handle(&self.db)
-            .expect("Column family should exist");
-
-        // Delete metadata
-        db.delete_ks(&cf, Self::ft_meta_key(name))
-            .map_err(|e| DbError::InternalError(format!("Failed to drop fulltext index: {}", e)))?;
-        self.invalidate_index_meta();
-
-        let mut batch = KvBatch::default();
-        let mut count = 0;
-
-        // Delete ngrams
-        let prefix = format!("{}{}:", FT_PREFIX, name);
-        let iter = db.prefix_iterator_ks(&cf, prefix.as_bytes());
-        for result in iter {
-            if let Ok((key, _)) = result {
-                if key.starts_with(prefix.as_bytes()) {
-                    batch.delete_ks(&cf, key);
-                    count += 1;
-                } else {
-                    break;
-                }
-            }
-            if count > 1000 {
-                db.write(batch).map_err(|e| {
-                    DbError::InternalError(format!("Failed to drop fulltext entries: {}", e))
-                })?;
-                batch = KvBatch::default();
-                count = 0;
-            }
-        }
-
-        // Delete terms
-        let term_prefix = format!("{}{}:", FT_TERM_PREFIX, name);
-        let iter = db.prefix_iterator_ks(&cf, term_prefix.as_bytes());
-        for result in iter {
-            if let Ok((key, _)) = result {
-                if key.starts_with(term_prefix.as_bytes()) {
-                    batch.delete_ks(&cf, key);
-                    count += 1;
-                } else {
-                    break; // Fixed from original loop which implied break
-                }
-            }
-            if count > 1000 {
-                db.write(batch).map_err(|e| {
-                    DbError::InternalError(format!("Failed to drop fulltext entries: {}", e))
-                })?;
-                batch = KvBatch::default();
-                count = 0;
-            }
-        }
-
-        if count > 0 {
-            db.write(batch).map_err(|e| {
-                DbError::InternalError(format!("Failed to drop fulltext entries: {}", e))
-            })?;
-        }
-
-        Ok(())
+        self.remove_index(
+            name,
+            Self::ft_meta_key(name),
+            &[
+                // The n-grams of older versions.
+                format!("{FT_PREFIX}{name}:"),
+                format!("{FT_TERM_PREFIX}{name}:"),
+            ],
+        )
     }
 
     /// Update fulltext indexes on insert
@@ -379,7 +325,7 @@ impl Collection {
             // no match.
             if let Some(index) = self.get_all_fulltext_indexes().iter().find(serves) {
                 return Err(DbError::Unavailable(format!(
-                    "fulltext index '{}' is being built: try again once it is",
+                    "fulltext index '{}' is being built or dropped: try again in a moment",
                     index.name
                 )));
             }

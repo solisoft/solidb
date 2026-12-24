@@ -5,6 +5,7 @@
 ### Fixed
 
 - A query run while an index is created or rebuilt returns every document that matches. It could use the unfinished index and return part of them, without an error. A new index now serves queries once it is complete, and a rebuild repairs indexes in place while they stay in use.
+- A query run while an index is dropped returns every document that matches. The entries went in batches with the index still in use: a sorted read of 15,000 rows returned 10,050. A drop now waits for the queries reading the index, up to 35 seconds, then removes it in one write.
 - A fulltext search on an index still being created answers `503` and names the index. It returned part of the matches.
 - A vector index holds what was written while it was being created. Those inserts, updates and deletes were lost: with steady writes, an index over 20,000 documents missed 430 and kept 446 deleted ones. A search answers `503` until the index is ready, and a rebuild no longer empties vector indexes first. To repair an index created under writes, run `PUT /_api/database/:db/index/:collection/rebuild`.
 - When a request to the embedding provider fails while a vector index is created, the texts that follow keep their own vectors. They were given those of other documents.

@@ -136,6 +136,9 @@ pub struct KsState {
     /// Builds of new indexes under way: `(build, index name)`
     /// (`collection::index_builds`). Reads leave these indexes out.
     index_builds: parking_lot::Mutex<Vec<(String, String)>>,
+    /// The queries that may have chosen an index here, which a drop waits
+    /// for (`collection::index_drops`).
+    readers: parking_lot::Mutex<IndexReaders>,
     /// Vector indexes being built, by name, with what was written since
     /// (`collection::vector_builds`).
     vector_builds: parking_lot::Mutex<std::collections::BTreeMap<String, VectorWrites>>,
@@ -146,6 +149,14 @@ pub struct KsState {
     commits: OwnCacheLines<CommitState>,
     /// The collection's counter fields (`storage::counters`).
     counters: CounterSlot,
+}
+
+/// Every query holds a clone of `now` as it was when it looked an index up; a
+/// drop puts another in its place and waits until the clones are gone.
+#[derive(Debug, Default)]
+struct IndexReaders {
+    now: Arc<()>,
+    before: Vec<std::sync::Weak<()>>,
 }
 
 /// What a vector index being built may have missed.
@@ -217,6 +228,22 @@ impl KsState {
 
     pub(crate) fn end_index_build(&self, build: &str) {
         self.index_builds.lock().retain(|(b, _)| b != build);
+    }
+
+    /// What a query holds while it may read an index it looked up from here
+    /// on.
+    pub(crate) fn index_read(&self) -> Arc<()> {
+        Arc::clone(&self.readers.lock().now)
+    }
+
+    /// The queries that looked an index up so far, each while it lives.
+    pub(crate) fn index_reads_so_far(&self) -> Vec<std::sync::Weak<()>> {
+        let mut readers = self.readers.lock();
+        let now = std::mem::take(&mut readers.now);
+        readers.before.push(Arc::downgrade(&now));
+        drop(now);
+        readers.before.retain(|read| read.strong_count() > 0);
+        readers.before.clone()
     }
 
     /// Note, from now on, what is written for vector index `index`. False

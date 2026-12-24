@@ -115,6 +115,7 @@ fn direct_subqueries(expr: &Expression, out: &mut Vec<(Query, bool)>) {
 
 impl<'a> QueryExecutor<'a> {
     pub fn explain(&self, query: &Query) -> DbResult<QueryExplain> {
+        let _reads = crate::storage::collection::index_drops::IndexReads::begin();
         // The profiler below runs its own copy of the pipeline, which knows
         // nothing of SAMPLE or QUALIFY: it would report the access, the
         // counts and the rows of another query. A read that has either is

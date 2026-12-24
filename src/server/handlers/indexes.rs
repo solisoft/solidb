@@ -2,8 +2,8 @@ use super::system::AppState;
 use crate::{
     error::DbError,
     storage::{
-        GeoIndexStats, IndexKind, IndexRef, IndexSpec, IndexStats, IndexType, TtlIndexStats,
-        VectorIndexStats,
+        Collection, GeoIndexStats, IndexKind, IndexRef, IndexSpec, IndexStats, IndexType,
+        TtlIndexStats, VectorIndexStats,
     },
     sync::{log::LogEntry, protocol::Operation},
 };
@@ -129,7 +129,9 @@ async fn propagate_index_drop(
         if target != coll_name {
             if let Ok(db) = state.storage.get_database(db_name) {
                 if let Ok(shard) = db.get_collection(target) {
-                    if let Err(e) = shard.apply_index_drop(kind, name) {
+                    let drop =
+                        move |shard: &Collection, name: &str| shard.apply_index_drop(kind, name);
+                    if let Err(e) = drop_off_the_runtime(&shard, name, drop).await {
                         tracing::warn!(
                             "Failed to drop index '{}' on local shard {}.{}: {}",
                             name,
@@ -344,6 +346,19 @@ pub async fn check_indexes(
     Ok(Json(report))
 }
 
+/// Run a drop, which waits for the queries reading the index, where it can
+/// block.
+async fn drop_off_the_runtime(
+    collection: &Collection,
+    name: &str,
+    drop: impl FnOnce(&Collection, &str) -> Result<(), DbError> + Send + 'static,
+) -> Result<(), DbError> {
+    let (collection, name) = (collection.clone(), name.to_string());
+    tokio::task::spawn_blocking(move || drop(&collection, &name))
+        .await
+        .map_err(|e| DbError::InternalError(format!("Task error: {e}")))?
+}
+
 pub async fn delete_index(
     State(state): State<AppState>,
     Path((db_name, coll_name, index_name)): Path<(String, String, String)>,
@@ -353,7 +368,7 @@ pub async fn delete_index(
 
     // Try dropping as standard index. An index a foreign key stands on
     // is there and refused: say so rather than "not found".
-    let dropped = collection.drop_index(&index_name);
+    let dropped = drop_off_the_runtime(&collection, &index_name, Collection::drop_index).await;
     if let Err(e @ DbError::ConflictError(_)) = dropped {
         return Err(e);
     }
@@ -370,7 +385,10 @@ pub async fn delete_index(
     }
 
     // Try dropping as fulltext index
-    if collection.drop_fulltext_index(&index_name).is_ok() {
+    if drop_off_the_runtime(&collection, &index_name, Collection::drop_fulltext_index)
+        .await
+        .is_ok()
+    {
         // Fulltext lives in the Regular family for drop purposes.
         propagate_index_drop(
             &state,
@@ -384,13 +402,19 @@ pub async fn delete_index(
     }
 
     // Try dropping as geo index
-    if collection.drop_geo_index(&index_name).is_ok() {
+    if drop_off_the_runtime(&collection, &index_name, Collection::drop_geo_index)
+        .await
+        .is_ok()
+    {
         propagate_index_drop(&state, &db_name, &coll_name, IndexKind::Geo, &index_name).await;
         return Ok(StatusCode::NO_CONTENT);
     }
 
     // Try dropping as TTL index
-    if collection.drop_ttl_index(&index_name).is_ok() {
+    if drop_off_the_runtime(&collection, &index_name, Collection::drop_ttl_index)
+        .await
+        .is_ok()
+    {
         propagate_index_drop(&state, &db_name, &coll_name, IndexKind::Ttl, &index_name).await;
         return Ok(StatusCode::NO_CONTENT);
     }
@@ -493,7 +517,7 @@ pub async fn delete_geo_index(
 ) -> Result<StatusCode, DbError> {
     let database = state.storage.get_database(&db_name)?;
     let collection = database.get_collection(&coll_name)?;
-    collection.drop_geo_index(&index_name)?;
+    drop_off_the_runtime(&collection, &index_name, Collection::drop_geo_index).await?;
     propagate_index_drop(&state, &db_name, &coll_name, IndexKind::Geo, &index_name).await;
 
     Ok(StatusCode::NO_CONTENT)

@@ -363,6 +363,7 @@ impl QueryExecutor<'_> {
         query: &Query,
         max_rows: usize,
     ) -> DbResult<Option<Vec<serde_json::Value>>> {
+        let _reads = crate::storage::collection::index_drops::IndexReads::begin();
         if !query.let_clauses.is_empty() {
             return Ok(None);
         }

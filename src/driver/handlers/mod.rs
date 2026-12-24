@@ -671,7 +671,7 @@ impl DriverHandler {
                 database,
                 collection,
                 name,
-            } => index::handle_delete_index(self, database, collection, name),
+            } => index::handle_delete_index(self, database, collection, name).await,
 
             Command::ListIndexes {
                 database,
@@ -1281,7 +1281,7 @@ impl DriverHandler {
                 database,
                 collection,
                 name,
-            } => index::handle_delete_geo_index(self, database, collection, name),
+            } => index::handle_delete_geo_index(self, database, collection, name).await,
 
             Command::GeoNear {
                 database,

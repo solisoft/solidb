@@ -74,33 +74,11 @@ impl Collection {
 
         let _invalidate = self.invalidate_cached_queries_on_exit();
 
-        let db = &self.db;
-        let cf = self
-            .ks
-            .handle(&self.db)
-            .expect("Column family should exist");
-
-        // Delete metadata
-        db.delete_ks(&cf, Self::geo_meta_key(name))
-            .map_err(|e| DbError::InternalError(format!("Failed to drop geo index: {}", e)))?;
-        self.invalidate_index_meta();
-
-        // Delete entries
-        let prefix = format!("{}{}:", GEO_PREFIX, name);
-        let iter = db.prefix_iterator_ks(&cf, prefix.as_bytes());
-
-        for result in iter.flatten() {
-            let (key, _) = result;
-            if key.starts_with(prefix.as_bytes()) {
-                db.delete_ks(&cf, &key).map_err(|e| {
-                    DbError::InternalError(format!("Failed to drop geo index entry: {}", e))
-                })?;
-            } else {
-                break;
-            }
-        }
-
-        Ok(())
+        self.remove_index(
+            name,
+            Self::geo_meta_key(name),
+            &[format!("{GEO_PREFIX}{name}:")],
+        )
     }
 
     /// List all geo indexes

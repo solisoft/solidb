@@ -492,7 +492,8 @@ impl Collection {
         true
     }
 
-    /// Drop an index
+    /// Drop an index, once the queries that may be reading it have ended
+    /// (`super::index_drops`).
     pub fn drop_index(&self, name: &str) -> DbResult<()> {
         if self.get_index(name).is_none() {
             return Err(DbError::InvalidDocument(format!(
@@ -515,50 +516,12 @@ impl Collection {
 
         let _invalidate = self.invalidate_cached_queries_on_exit();
 
-        let db = &self.db;
-        let cf = self
-            .ks
-            .handle(&self.db)
-            .expect("Column family should exist");
-
-        // Use KvBatch for atomic, high-performance index deletion
-        let mut batch = KvBatch::default();
-        let mut deleted_count = 0;
-        const BATCH_SIZE_LIMIT: usize = 10000; // Flush every 10k entries
-
-        // Delete index metadata
-        batch.delete_ks(&cf, Self::idx_meta_key(name));
-
-        // Delete all index entries
-        let prefix = format!("{}{}:", IDX_PREFIX, name);
-        let iter = db.prefix_iterator_ks(&cf, prefix.as_bytes());
-
-        for result in iter.flatten() {
-            let (key, _) = result;
-            if key.starts_with(prefix.as_bytes()) {
-                batch.delete_ks(&cf, &key);
-                deleted_count += 1;
-
-                // Flush batch periodically to avoid excessive memory usage
-                if deleted_count % BATCH_SIZE_LIMIT == 0 {
-                    db.write(batch).map_err(|e| {
-                        DbError::InternalError(format!("Failed to write drop batch: {}", e))
-                    })?;
-                    batch = KvBatch::default();
-                }
-            } else {
-                break;
-            }
-        }
-
-        // Write any remaining entries in the batch
-        if deleted_count > 0 || !batch.is_empty() {
-            db.write(batch).map_err(|e| {
-                DbError::InternalError(format!("Failed to write final drop batch: {}", e))
-            })?;
-        }
+        self.remove_index(
+            name,
+            Self::idx_meta_key(name),
+            &[format!("{IDX_PREFIX}{name}:")],
+        )?;
         self.ks.state().forget_index_activity(name);
-        self.invalidate_index_meta();
 
         Ok(())
     }

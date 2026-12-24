@@ -470,6 +470,8 @@ impl Collection {
         };
         if let Some(error) = refused {
             self.store_foreign_keys(&before)?;
+            // The drop waits for queries, which may wait for the gate.
+            drop(_gate);
             if created {
                 let _ = self.drop_index(&key.index);
             }

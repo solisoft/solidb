@@ -42,7 +42,14 @@ pub fn create_persistent_index(
     }
 }
 
-pub fn handle_delete_index(
+/// Off the runtime: a drop waits for the queries reading the index.
+async fn off_the_runtime(drop: impl FnOnce() -> Response + Send + 'static) -> Response {
+    tokio::task::spawn_blocking(drop).await.unwrap_or_else(|e| {
+        Response::error(DriverError::DatabaseError(format!("Task join error: {e}")))
+    })
+}
+
+pub async fn handle_delete_index(
     handler: &DriverHandler,
     database: String,
     collection: String,
@@ -50,31 +57,34 @@ pub fn handle_delete_index(
 ) -> Response {
     match handler.get_collection(&database, &collection) {
         Ok(coll) => {
-            // Try dropping as standard index first. An index a foreign key
-            // stands on is there and refused: say so, not "not found".
-            match coll.drop_index(&name) {
-                Ok(()) => return Response::ok_empty(),
-                Err(e @ crate::error::DbError::ConflictError(_)) => {
-                    return Response::error(DriverError::DatabaseError(e.to_string()))
+            off_the_runtime(move || {
+                // Try dropping as standard index first. An index a foreign key
+                // stands on is there and refused: say so, not "not found".
+                match coll.drop_index(&name) {
+                    Ok(()) => return Response::ok_empty(),
+                    Err(e @ crate::error::DbError::ConflictError(_)) => {
+                        return Response::error(DriverError::DatabaseError(e.to_string()))
+                    }
+                    Err(_) => {}
                 }
-                Err(_) => {}
-            }
-            // Try dropping as fulltext index
-            if coll.drop_fulltext_index(&name).is_ok() {
-                return Response::ok_empty();
-            }
-            // Try dropping as geo index
-            if coll.drop_geo_index(&name).is_ok() {
-                return Response::ok_empty();
-            }
-            // Try dropping as TTL index
-            if coll.drop_ttl_index(&name).is_ok() {
-                return Response::ok_empty();
-            }
-            Response::error(DriverError::DatabaseError(format!(
-                "Index '{}' not found",
-                name
-            )))
+                // Try dropping as fulltext index
+                if coll.drop_fulltext_index(&name).is_ok() {
+                    return Response::ok_empty();
+                }
+                // Try dropping as geo index
+                if coll.drop_geo_index(&name).is_ok() {
+                    return Response::ok_empty();
+                }
+                // Try dropping as TTL index
+                if coll.drop_ttl_index(&name).is_ok() {
+                    return Response::ok_empty();
+                }
+                Response::error(DriverError::DatabaseError(format!(
+                    "Index '{}' not found",
+                    name
+                )))
+            })
+            .await
         }
         Err(e) => Response::error(e),
     }
@@ -210,17 +220,20 @@ pub fn handle_list_geo_indexes(
     }
 }
 
-pub fn handle_delete_geo_index(
+pub async fn handle_delete_geo_index(
     handler: &DriverHandler,
     database: String,
     collection: String,
     name: String,
 ) -> Response {
     match handler.get_collection(&database, &collection) {
-        Ok(coll) => match coll.drop_geo_index(&name) {
-            Ok(_) => Response::ok_empty(),
-            Err(e) => Response::error(DriverError::DatabaseError(e.to_string())),
-        },
+        Ok(coll) => {
+            off_the_runtime(move || match coll.drop_geo_index(&name) {
+                Ok(_) => Response::ok_empty(),
+                Err(e) => Response::error(DriverError::DatabaseError(e.to_string())),
+            })
+            .await
+        }
         Err(e) => Response::error(e),
     }
 }

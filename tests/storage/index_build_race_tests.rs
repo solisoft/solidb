@@ -152,3 +152,58 @@ fn a_query_during_a_build_or_a_rebuild_sees_every_document() {
     let report = serde_json::to_value(c.check_indexes().unwrap()).unwrap();
     assert_eq!(report["consistent"], true, "{report}");
 }
+
+/// Queries that run while indexes are dropped return every document that
+/// matches: a drop took the entries away 10,000 at a time, the index still
+/// in use, and `SORT … LIMIT 15000` gave 10,050 rows.
+#[test]
+fn a_query_during_a_drop_sees_every_document() {
+    const DOCS: usize = 12_000;
+    let tmp = TempDir::new().unwrap();
+    let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+    engine.create_database("d".to_string()).unwrap();
+    let db = engine.get_database("d").unwrap();
+    db.create_collection("c".to_string(), None).unwrap();
+    let c = db.get_collection("c").unwrap();
+    let docs = (0..DOCS)
+        .map(|i| json!({"_key": format!("k{i}"), "f": i % 10, "t": "red apple"}))
+        .collect();
+    c.insert_batch(docs).unwrap();
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|threads| {
+        let readers: Vec<_> = (0..3)
+            .map(|_| {
+                threads.spawn(|| {
+                    while !stop.load(Ordering::Relaxed) {
+                        for (q, want) in [
+                            ("FOR x IN c SORT x.f DESC LIMIT 11000 RETURN 1", 11_000),
+                            ("FOR x IN c FILTER x.f == 3 RETURN x.t", DOCS / 10),
+                            // One read of the index per row.
+                            ("FOR i IN 0..9 FOR x IN c FILTER x.f == i RETURN 1", DOCS),
+                        ] {
+                            let got = QueryExecutor::with_database(&engine, "d".to_string())
+                                .execute(&parse(q).unwrap())
+                                .unwrap()
+                                .len();
+                            if got != want {
+                                return Err(format!("{q}: {got} rows for {want}"));
+                            }
+                        }
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+        for _ in 0..12 {
+            let fields = vec!["f".to_string()];
+            c.create_index("f".to_string(), fields, IndexType::Persistent, false)
+                .unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            c.drop_index("f").unwrap();
+        }
+        stop.store(true, Ordering::Relaxed);
+        for reader in readers {
+            reader.join().unwrap().unwrap();
+        }
+    });
+}

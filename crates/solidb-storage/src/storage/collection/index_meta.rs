@@ -270,12 +270,16 @@ impl Collection {
         Some(snapshot)
     }
 
-    /// [`Self::index_meta`] without the indexes still being built: what a
+    /// [`Self::index_meta`] without the indexes still being built or being
+    /// dropped (`super::index_drops`): what a
     /// read may go through. An index is published before the documents
     /// already there have their entries, for the writes running meanwhile
     /// to maintain it (card #1230); a read that took it then answered with
     /// the part of the documents indexed so far (card #1394).
     pub fn readable_index_meta(&self) -> Option<Arc<IndexMetaSnapshot>> {
+        // Before the definitions are read: a drop leaves the index out, then
+        // waits for the queries noted.
+        super::index_drops::note_index_read(self.ks.state());
         let meta = self.index_meta()?;
         Some(match &meta.readable {
             Some(readable) => Arc::clone(readable),

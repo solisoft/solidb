@@ -154,6 +154,7 @@ impl QueryExecutor<'_> {
     }
 
     fn raw_msgpack(&self, query: &Query, small: Option<usize>) -> DbResult<SmallRaw> {
+        let _reads = crate::storage::collection::index_drops::IndexReads::begin();
         // Planned on the copy with bind-dependent parts resolved, as the
         // ordinary path does (`bound_plan_copy`).
         let bound = self.bound_plan_copy(query)?;
