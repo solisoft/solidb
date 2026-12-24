@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use solidb_sdbql::QueryExecutor;
-use solidb_storage::storage::index::{IndexType, VectorIndexConfig};
+use solidb_storage::storage::index::{IndexSpec, IndexType, VectorIndexConfig};
 use solidb_storage::StorageEngine;
 use wasm_bindgen::prelude::*;
 
@@ -333,32 +333,10 @@ impl SoliDb {
                 continue;
             }
             let safe = name.replace('`', "");
-            let (kind, indexes, fulltext, vector) = database
+            let (kind, indexes) = database
                 .get_collection(&name)
-                .map(|c| {
-                    let vec_cfgs: Vec<Value> = c
-                        .list_vector_indexes()
-                        .into_iter()
-                        .map(|s| {
-                            serde_json::json!({
-                                "name": s.name,
-                                "field": s.field,
-                                "dimension": s.dimension,
-                                "metric": s.metric,
-                                "m": s.m,
-                                "ef_construction": s.ef_construction,
-                                "multivector": s.multivector,
-                            })
-                        })
-                        .collect();
-                    (
-                        c.get_type(),
-                        c.get_all_indexes(),
-                        c.get_all_fulltext_indexes(),
-                        vec_cfgs,
-                    )
-                })
-                .unwrap_or_else(|_| ("document".to_string(), Vec::new(), Vec::new(), Vec::new()));
+                .map(|c| (c.get_type(), c.index_specs()))
+                .unwrap_or_else(|_| ("document".to_string(), Vec::new()));
             let sdbql = format!("FOR doc IN `{safe}` RETURN doc");
             let parsed = solidb_sdbql::parse(&sdbql).map_err(to_js_err)?;
             let executor = QueryExecutor::with_database(&self.storage, db.to_string());
@@ -367,9 +345,7 @@ impl SoliDb {
                 name,
                 serde_json::json!({
                     "kind": kind,
-                    "indexes": indexes,
-                    "fulltext": fulltext,
-                    "vector": vector,
+                    "index_specs": indexes,
                     "docs": docs,
                 }),
             );
@@ -382,7 +358,10 @@ impl SoliDb {
     }
 
     /// Restore a JSON snapshot produced by `export_snapshot` into `db`.
-    /// Existing collections in the snapshot are replaced. Returns `{ collections, documents }`.
+    /// Existing collections in the snapshot are replaced. Returns
+    /// `{ collections, documents, index_errors }`: the documents are there
+    /// whatever became of their indexes, and `index_errors` names each index
+    /// that could not be created, with the reason.
     pub fn import_snapshot(&self, db: &str, snapshot_json: &str) -> Result<String, JsValue> {
         let payload: Value = serde_json::from_str(snapshot_json).map_err(to_js_err)?;
         let cols = payload
@@ -397,6 +376,7 @@ impl SoliDb {
         let database = self.storage.get_database(db).map_err(to_js_err)?;
         let mut coll_count = 0usize;
         let mut doc_count = 0usize;
+        let mut index_errors: Vec<String> = Vec::new();
         for (name, entry) in cols {
             let kind = entry
                 .get("kind")
@@ -427,7 +407,9 @@ impl SoliDb {
                 if let Some(cidxs) = entry.get("columnar_indexes").and_then(Value::as_array) {
                     for ci in cidxs {
                         if let Some(col) = ci.as_str() {
-                            let _ = database.create_columnar_index(name, col);
+                            if let Err(e) = database.create_columnar_index(name, col) {
+                                index_errors.push(format!("{name}.{col}: {e}"));
+                            }
                         }
                     }
                 }
@@ -447,55 +429,14 @@ impl SoliDb {
                     doc_count += 1;
                 }
             }
-            if let Some(idxs) = entry.get("indexes").and_then(Value::as_array) {
-                for idx in idxs {
-                    let Some(iname) = idx.get("name").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    let fields: Vec<String> = idx
-                        .get("fields")
-                        .and_then(|v| serde_json::from_value(v.clone()).ok())
-                        .unwrap_or_default();
-                    let itype: IndexType = idx
-                        .get("index_type")
-                        .and_then(|v| serde_json::from_value(v.clone()).ok())
-                        .unwrap_or(IndexType::Persistent);
-                    let unique = idx.get("unique").and_then(Value::as_bool).unwrap_or(false);
-                    let sparse = idx.get("sparse").and_then(Value::as_bool).unwrap_or(true);
-                    if !fields.is_empty() {
-                        let _ = coll.create_index_with(
-                            iname.to_string(),
-                            fields,
-                            itype,
-                            unique,
-                            sparse,
-                        );
-                    }
-                }
-            }
-            if let Some(fts) = entry.get("fulltext").and_then(Value::as_array) {
-                for ft in fts {
-                    let Some(iname) = ft.get("name").and_then(Value::as_str) else {
-                        continue;
-                    };
-                    let fields: Vec<String> = ft
-                        .get("fields")
-                        .and_then(|v| serde_json::from_value(v.clone()).ok())
-                        .unwrap_or_default();
-                    let min_len = ft
-                        .get("min_length")
-                        .and_then(Value::as_u64)
-                        .map(|n| n as usize);
-                    if !fields.is_empty() {
-                        let _ = coll.create_fulltext_index(iname.to_string(), fields, min_len);
-                    }
-                }
-            }
-            if let Some(vecs) = entry.get("vector").and_then(Value::as_array) {
-                for v in vecs {
-                    if let Ok(cfg) = serde_json::from_value::<VectorIndexConfig>(v.clone()) {
-                        let _ = coll.create_vector_index(cfg);
-                    }
+            // An edge collection was created with indexes of its own.
+            for spec in snapshot_index_specs(entry) {
+                let created = spec.map_err(|e| e.to_string()).and_then(|spec| {
+                    coll.apply_index_spec(&spec)
+                        .map_err(|e| format!("{}: {e}", spec.name()))
+                });
+                if let Err(e) = created {
+                    index_errors.push(format!("{name}.{e}"));
                 }
             }
             coll_count += 1;
@@ -503,6 +444,7 @@ impl SoliDb {
         serde_json::to_string(&serde_json::json!({
             "collections": coll_count,
             "documents": doc_count,
+            "index_errors": index_errors,
         }))
         .map_err(to_js_err)
     }
@@ -555,4 +497,31 @@ impl SoliDb {
         }))
         .map_err(to_js_err)
     }
+}
+
+/// The indexes a snapshot declares for one collection. Before 3.11.1 it kept
+/// the regular, fulltext and vector ones apart, as their stored definitions,
+/// and had no geo or TTL index.
+fn snapshot_index_specs(entry: &Value) -> Vec<Result<IndexSpec, serde_json::Error>> {
+    let mut specs = Vec::new();
+    for (list, kind) in [
+        ("index_specs", None),
+        ("indexes", Some("regular")),
+        ("fulltext", Some("fulltext")),
+        ("vector", Some("vector")),
+    ] {
+        for spec in entry
+            .get(list)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let mut spec = spec.clone();
+            if let (Some(kind), Some(fields)) = (kind, spec.as_object_mut()) {
+                fields.insert("kind".to_string(), kind.into());
+            }
+            specs.push(serde_json::from_value(spec));
+        }
+    }
+    specs
 }

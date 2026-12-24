@@ -1217,7 +1217,9 @@
           const res = await rpc("import_snapshot", { snapshot: text });
           renderCollections(res.collections);
           await persistSnapshot();
-          toast(`Restored ${res.collections.length} collections`);
+          const failed = res.index_errors || [];
+          toast(`Restored ${res.collections.length} collections` +
+            (failed.length ? `. Indexes not created: ${failed.join("; ")}` : ""));
         } else if (Array.isArray(parsed)) {
           const res = await rpc("import_collection", { name: baseName, docs: parsed });
           renderCollections(res.collections);
