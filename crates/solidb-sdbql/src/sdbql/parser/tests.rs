@@ -581,3 +581,23 @@ fn test_parse_let_after_standalone_offset() {
     let query = parse("FOR c IN users OFFSET 10 LET n = 1 RETURN n").unwrap();
     assert_eq!(query.post_limit_lets.len(), 1);
 }
+
+/// `join_clauses` repeats the JOINs of the body: a walk that read both
+/// doubled at each level of nesting, and this took hours (fuzz find,
+/// sdbql_parse, nightlies of December 2026).
+#[test]
+fn test_nested_joins_are_walked_once() {
+    let query = parse(&format!(
+        "{}1{}",
+        "FOR x IN c JOIN d ON (".repeat(28),
+        ") RETURN 1".repeat(28)
+    ))
+    .unwrap();
+    let mut seen = 0;
+    crate::sdbql::ast::query_any_expression(&query, &mut |_| {
+        seen += 1;
+        false
+    });
+    assert!(seen < 1000, "{seen} expressions visited");
+    assert!(!query.has_mutations());
+}

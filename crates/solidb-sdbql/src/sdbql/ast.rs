@@ -256,10 +256,12 @@ impl Query {
             .iter()
             .chain(self.post_limit_lets.iter())
             .map(|l| &l.expression);
-        // `for_clauses` and `filter_clauses` repeat the FORs and FILTERs of
-        // `body_clauses`, which the parser fills too: read them only for a
-        // query built without a body. Read twice, each level of nested
-        // subqueries doubled every walk (card #1178).
+        // `for_clauses`, `filter_clauses` and `join_clauses` repeat the FORs,
+        // FILTERs and JOINs of `body_clauses`, which the parser fills too:
+        // read them only for a query built without a body. Read twice, each
+        // level of nested subqueries doubled every walk (card #1178; the
+        // JOINs were left out of that fix, and a 2.6 KB query took 13 s to
+        // parse: fuzz find, sdbql_parse, nightlies of December 2026).
         let legacy = self.body_clauses.is_empty();
         let for_exprs = self
             .for_clauses
@@ -292,7 +294,11 @@ impl Query {
                 .chain(l.facet_inputs())
         });
         let return_expr = self.return_clause.iter().map(|r| &r.expression);
-        let join_exprs = self.join_clauses.iter().flat_map(join_expressions);
+        let join_exprs = self
+            .join_clauses
+            .iter()
+            .filter(move |_| legacy)
+            .flat_map(join_expressions);
         let body_exprs = self.body_clauses.iter().flat_map(body_clause_expressions);
 
         let_exprs

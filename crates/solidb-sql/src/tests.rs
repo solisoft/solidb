@@ -298,6 +298,23 @@ fn a_chain_that_doubles_at_every_level_is_refused() {
     ok("SELECT ((a + b) + c) + d FROM t");
 }
 
+/// Fuzz finds (sql_translate, nightlies of 2026-12-13 to 12-21): a name SQL
+/// accepts and SDBQL reads as several tokens was copied through.
+#[test]
+fn a_function_name_sdbql_cannot_read_is_refused() {
+    for sql in [
+        "SELECT F$0$M() FROM t",
+        "SELECT wFO@M(a) FROM t",
+        "SELECT \"a b\"(1) FROM t",
+        "SELECT \"x) RETURN 1 //\"(1) FROM t",
+        "SELECT é(1) FROM t",
+        "FROM F ,RM\t\t\t\t\toN FRO$0$OM\t(\t\t )\t",
+    ] {
+        fails(sql, "");
+    }
+    has("SELECT my_fn2(a) FROM t", &["MY_FN2(t2.a)"]);
+}
+
 #[test]
 fn translated_nesting_is_bounded_even_for_flat_sql() {
     // A left-associative chain costs little SQL parser recursion, but
@@ -311,4 +328,412 @@ fn translated_nesting_is_bounded_even_for_flat_sql() {
         .collect::<Vec<_>>()
         .join(", ");
     ok(&format!("SELECT {flat}"));
+}
+
+/// `(RETURN 1)` is not a subquery in SDBQL.
+#[test]
+fn a_subquery_without_from_reads_one_row() {
+    has(
+        "SELECT (SELECT 1) FROM t",
+        &["LET _q1 = (FOR _one IN [0] RETURN 1)"],
+    );
+    has(
+        "SELECT a FROM t WHERE EXISTS (SELECT 1)",
+        &["(FOR _one IN [0] LIMIT 1 RETURN 1)"],
+    );
+    has(
+        "SELECT x.a FROM (SELECT 1 AS a) x",
+        &["FOR x IN (FOR _one IN [0] RETURN { a: 1 })"],
+    );
+}
+
+#[test]
+fn text_and_number_functions() {
+    for (sql, sdbql) in [
+        ("OCTET_LENGTH(a)", "BYTE_LENGTH(t2.a)"),
+        ("SUBSTR(a, 2)", "SUBSTRING(t2.a, 1)"),
+        ("SUBSTRING(a FROM 2 FOR 3)", "SUBSTRING(t2.a, 1, 3)"),
+        ("SUBSTRING(a, n)", "SUBSTRING(t2.a, MAX([0, t2.n - 1]))"),
+        ("STRPOS(a, 'x')", "(FIND_FIRST(t2.a, \"x\") + 1)"),
+        ("INSTR(a, 'x')", "(FIND_FIRST(t2.a, \"x\") + 1)"),
+        ("POSITION('x' IN a)", "(FIND_FIRST(t2.a, \"x\") + 1)"),
+        ("LN(a)", "LOG(t2.a)"),
+        ("LOG(a)", "LOG10(t2.a)"),
+        ("LOG(2, a)", "(LOG(t2.a) / LOG(2))"),
+        ("MOD(a, 3)", "(t2.a % 3)"),
+        ("POWER(a, 2)", "POW(t2.a, 2)"),
+        ("CEILING(a)", "CEIL(t2.a)"),
+        ("CEIL(a)", "CEIL(t2.a)"),
+        ("FLOOR(a)", "FLOOR(t2.a)"),
+        ("RANDOM()", "RANDOM()"),
+        ("IFNULL(a, 0)", "COALESCE(t2.a, 0)"),
+        ("NVL(a, b)", "COALESCE(t2.a, t2.b)"),
+        (
+            "CONCAT_WS('-', a, b)",
+            "CONCAT_SEPARATOR(\"-\", t2.a, t2.b)",
+        ),
+        ("LPAD(a, 5)", "PAD_LEFT(t2.a, 5, \" \")"),
+        ("RPAD(a, 5, '0')", "PAD_RIGHT(t2.a, 5, \"0\")"),
+        ("BTRIM(a)", "TRIM(t2.a)"),
+        ("INITCAP(a)", "TITLE_CASE(t2.a)"),
+        ("TRIM(a)", "TRIM(t2.a)"),
+        ("TRIM(LEADING 'x' FROM a)", "LTRIM(t2.a, \"x\")"),
+        ("TRIM(TRAILING 'x' FROM a)", "RTRIM(t2.a, \"x\")"),
+        ("TRIM(BOTH 'x' FROM a)", "TRIM(t2.a, \"x\")"),
+    ] {
+        has(&format!("SELECT {sql} FROM t"), &[sdbql]);
+    }
+}
+
+#[test]
+fn dates_and_intervals() {
+    for (sql, sdbql) in [
+        ("NOW()", "NOW_ISO()"),
+        ("CURRENT_DATE", "LEFT(NOW_ISO(), 10)"),
+        ("CURRENT_TIME", "SUBSTRING(NOW_ISO(), 11, 12)"),
+        ("DATE_PART('year', d)", "DATE_YEAR(t2.d)"),
+        (
+            "DATE_TRUNC('month', d)",
+            "DATE_TRUNC(t2.d, LOWER(\"month\"))",
+        ),
+        (
+            "DATE_TRUNC('day', d, 'Europe/Paris')",
+            "DATE_TRUNC(t2.d, LOWER(\"day\"), \"Europe/Paris\")",
+        ),
+        ("EXTRACT(YEAR FROM d)", "DATE_YEAR(t2.d)"),
+        ("EXTRACT(MONTH FROM d)", "DATE_MONTH(t2.d)"),
+        ("EXTRACT(DAY FROM d)", "DATE_DAY(t2.d)"),
+        ("EXTRACT(HOUR FROM d)", "DATE_HOUR(t2.d)"),
+        ("EXTRACT(MINUTE FROM d)", "DATE_MINUTE(t2.d)"),
+        ("EXTRACT(SECOND FROM d)", "DATE_SECOND(t2.d)"),
+        ("EXTRACT(MILLISECOND FROM d)", "DATE_MILLISECOND(t2.d)"),
+        ("EXTRACT(DOW FROM d)", "DATE_DAYOFWEEK(t2.d)"),
+        ("EXTRACT(DOY FROM d)", "DATE_DAYOFYEAR(t2.d)"),
+        ("EXTRACT(WEEK FROM d)", "DATE_ISOWEEK(t2.d)"),
+        ("EXTRACT(QUARTER FROM d)", "DATE_QUARTER(t2.d)"),
+        ("EXTRACT(ISOYEAR FROM d)", "DATE_ISOWEEKYEAR(t2.d)"),
+        (
+            "EXTRACT(ISODOW FROM d)",
+            "(DATE_DAYOFWEEK(t2.d) == 0 ? 7 : DATE_DAYOFWEEK(t2.d))",
+        ),
+        ("EXTRACT(EPOCH FROM d)", "(DATE_TIMESTAMP(t2.d) / 1000)"),
+        ("DATE '2026-01-01'", "\"2026-01-01\""),
+        ("d + INTERVAL '2 days'", "DATE_ADD(t2.d, 2, \"day\")"),
+        ("d - INTERVAL '3' HOUR", "DATE_SUBTRACT(t2.d, 3, \"hour\")"),
+        (
+            "d + INTERVAL '5 msec'",
+            "DATE_ADD(t2.d, 5, \"millisecond\")",
+        ),
+    ] {
+        has(&format!("SELECT {sql} FROM t"), &[sdbql]);
+    }
+    fails("SELECT EXTRACT(CENTURY FROM d) FROM t", "EXTRACT(CENTURY");
+    fails("SELECT DATE_PART(1 + 1, d) FROM t", "the field is a word");
+    fails("SELECT INTERVAL '2 days' FROM t", "only read after + or -");
+    fails("SELECT d + INTERVAL '2 fortnights' FROM t", "interval unit");
+    fails("SELECT d + INTERVAL 'x days' FROM t", "is not a number");
+    fails(
+        "SELECT d + INTERVAL '1 day 2 hours' FROM t",
+        "one amount and one unit",
+    );
+    fails("SELECT d + INTERVAL (a) DAY FROM t", "the interval (a)");
+}
+
+#[test]
+fn casts_accesses_and_operators() {
+    for (sql, sdbql) in [
+        ("+a", "\"?column?\": t2.a"),
+        ("-a", "(-t2.a)"),
+        ("NOT b", "(t2.b == false)"),
+        ("ARRAY[1, a]", "[1, t2.a]"),
+        ("a[1]", "t2.a[0]"),
+        ("a['k']", "t2.a[\"k\"]"),
+        ("a[n]", "t2.a[t2.n - 1]"),
+        ("a -> 'k'", "t2.a[\"k\"]"),
+        ("a -> 0", "t2.a[0]"),
+        ("a ->> 'k'", "JSON_STRINGIFY(t2.a[\"k\"])"),
+        ("NULL", "null"),
+        ("CAST(a AS INT)", "ROUND(TO_NUMBER(t2.a))"),
+        ("CAST(a AS DOUBLE)", "TO_NUMBER(t2.a)"),
+        ("CAST(a AS BOOLEAN)", "TO_BOOL(t2.a)"),
+        ("CAST(a AS DATE)", "LEFT(DATE_ISO8601(t2.a), 10)"),
+        ("CAST(a AS TIMESTAMP)", "DATE_ISO8601(t2.a)"),
+        ("CAST(a AS JSON)", "JSON_PARSE(t2.a)"),
+        ("CASE a WHEN 1 THEN 'x' END", "((t2.a == 1) ? \"x\" : null)"),
+    ] {
+        has(&format!("SELECT {sql} FROM t"), &[sdbql]);
+    }
+    for (sql, sdbql) in [
+        ("a IS TRUE", "t2.a == true"),
+        ("a IS NOT TRUE", "t2.a != true"),
+        ("a IS FALSE", "t2.a == false"),
+        ("a IS NOT FALSE", "t2.a != false"),
+        ("NOT (a = 1)", "t2.a != null AND t2.a != 1"),
+        ("NOT (a <> 1)", "t2.a == 1"),
+        ("NOT (a < 1)", "t2.a >= 1"),
+        ("NOT (a >= 1)", "t2.a != null AND t2.a < 1"),
+        ("NOT (a > 1)", "t2.a != null AND t2.a <= 1"),
+        ("NOT (a <= 1)", "t2.a > 1"),
+        ("a ~ '^x'", "REGEX_TEST(t2.a, \"^x\")"),
+        ("a ~* 'x'", "REGEX_TEST(t2.a, \"x\", true)"),
+        ("a !~ 'y'", "NOT (REGEX_TEST(t2.a, \"y\"))"),
+        ("a ILIKE 'x%'", "LIKE(t2.a, \"x%\", true)"),
+        ("a NOT LIKE '%x' ESCAPE '\\'", "NOT (t2.a LIKE \"%x\")"),
+        ("a = ANY (b)", "t2.a IN t2.b"),
+        ("a <> ALL (b)", "t2.a NOT IN t2.b"),
+        ("a = ANY (SELECT c FROM u)", "t2.a IN _q1"),
+    ] {
+        has(&format!("SELECT a FROM t WHERE {sql}"), &[sdbql]);
+    }
+    fails("SELECT (a, b) FROM t", "outside of an IN list");
+    fails("SELECT ~a FROM t", "the operator `~`");
+    fails("SELECT CEIL(a TO DAY) FROM t", "CEIL(a TO DAY)");
+    fails("SELECT CAST(a AS BYTEA) FROM t", "CAST to BYTEA");
+    fails("SELECT a[1.5] FROM t", "not a whole number");
+    fails("SELECT a[1:2] FROM t", "the access");
+    fails("SELECT X'00' FROM t", "the literal X'00'");
+    fails("SELECT a FROM t WHERE a SIMILAR TO 'x'", "SIMILAR TO");
+    fails(
+        "SELECT a FROM t WHERE a > ANY (b)",
+        "they are IN and NOT IN",
+    );
+    fails(
+        "SELECT a FROM t WHERE a LIKE 'x' ESCAPE '!'",
+        "ESCAPE takes",
+    );
+    fails("SELECT a FROM t WHERE a LIKE ANY ('x', 'y')", "LIKE ANY");
+    fails("SELECT a FROM t WHERE a IN UNNEST(b)", "IN UNNEST(b)");
+}
+
+#[test]
+fn aggregates_and_their_options() {
+    for (sql, sdbql) in [
+        ("STDDEV(a)", "STDDEV_SAMPLE(t2.a)"),
+        ("STDDEV_POP(a)", "= STDDEV(t2.a)"),
+        ("VARIANCE(a)", "VARIANCE_SAMPLE(t2.a)"),
+        ("VAR_POP(a)", "= VARIANCE(t2.a)"),
+        (
+            "ARRAY_AGG(a ORDER BY b DESC)",
+            "ARRAY_AGG(t2.a ORDER BY t2.b DESC)",
+        ),
+        ("GROUP_CONCAT(DISTINCT a)", "STRING_AGG(t2.a, \",\", true)"),
+        ("COUNT(*) FILTER (WHERE a > 1)", "COUNT_IF((t2.a > 1))"),
+        (
+            "COUNT(a) FILTER (WHERE a > 1)",
+            "COUNT_IF(t2.a != null AND (t2.a > 1))",
+        ),
+        (
+            "COUNT(DISTINCT a) FILTER (WHERE a > 1)",
+            "COUNT_DISTINCT_IF(t2.a, t2.a != null AND (t2.a > 1))",
+        ),
+        ("SUM(a) FILTER (WHERE a > 1)", "SUM_IF(t2.a, (t2.a > 1))"),
+        ("ARRAY[MAX(b)]", "MAX(t2.b)"),
+        ("TRIM(LEADING 'x' FROM MAX(a))", "MAX(t2.a)"),
+        ("CASE WHEN MAX(a) > 1 THEN MIN(b) END", "MIN(t2.b)"),
+        ("EXTRACT(YEAR FROM MAX(d))", "MAX(t2.d)"),
+    ] {
+        has(&format!("SELECT g, {sql} FROM t GROUP BY g"), &[sdbql]);
+    }
+    fails(
+        "SELECT OCTET_LENGTH() FROM t",
+        "takes 1 argument(s), here 0",
+    );
+    fails("SELECT MOD(a) FROM t", "takes 2 argument(s), here 1");
+    fails("SELECT CONCAT_WS() FROM t", "needs a separator");
+    fails(
+        "SELECT LOWER(a) FILTER (WHERE a > 1) FROM t",
+        "not to LOWER",
+    );
+    fails("SELECT LOWER(DISTINCT a) FROM t", "are for aggregates");
+    fails("SELECT LOWER(*) FROM t", "* goes in COUNT(*)");
+    fails("SELECT LOWER(a => 1) FROM t", "the argument `a => 1`");
+    fails("SELECT SUM(DISTINCT a) FROM t", "SUM(DISTINCT");
+    fails(
+        "SELECT ARRAY_AGG(DISTINCT a) FROM t",
+        "ARRAY_AGG with DISTINCT",
+    );
+    fails("SELECT STDDEV(DISTINCT a) FROM t", "FILTER in STDDEV");
+    fails(
+        "SELECT STRING_AGG(a, ',') FILTER (WHERE a > 1) FROM t",
+        "FILTER on STRING_AGG",
+    );
+    fails("SELECT GROUPING(a) FROM t", "goes with a GROUP BY");
+    fails(
+        "SELECT PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY a) FROM t",
+        "WITHIN GROUP",
+    );
+}
+
+#[test]
+fn window_frames() {
+    let over = |w: &str| format!("SELECT {w} FROM t");
+    has(
+        &over("SUM(b) OVER (PARTITION BY a ORDER BY c ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING)"),
+        &["(PARTITION BY t2.a ORDER BY t2.c ASC ROWS BETWEEN 2 PRECEDING AND 1 FOLLOWING)"],
+    );
+    has(
+        &over("SUM(b) OVER (ORDER BY c RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING)"),
+        &["RANGE BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING"],
+    );
+    has(
+        &over("SUM(b) OVER (ORDER BY c ROWS 3 PRECEDING)"),
+        &["ROWS BETWEEN 3 PRECEDING AND CURRENT ROW"],
+    );
+    has(&over("COUNT(*) OVER ()"), &["COUNT(1) OVER ()"]);
+    fails(&over("LOWER(a) OVER ()"), "is not a window function here");
+    fails(
+        &over("SUM(a) FILTER (WHERE a > 1) OVER ()"),
+        "FILTER on the window function",
+    );
+    fails(&over("SUM(DISTINCT a) OVER ()"), "DISTINCT in the window");
+    fails(
+        &over("SUM(a) OVER (ORDER BY b GROUPS 2 PRECEDING)"),
+        "GROUPS frames",
+    );
+    fails(
+        &over("FIRST_VALUE(a) IGNORE NULLS OVER (ORDER BY b)"),
+        "NULLS in FIRST_VALUE",
+    );
+    fails(
+        "SELECT a FROM t WHERE ROW_NUMBER() OVER () = 1",
+        "cannot be used in WHERE",
+    );
+}
+
+#[test]
+fn blocks_sets_and_limits() {
+    has(
+        "WITH c (x, y) AS (SELECT a, b FROM t) SELECT x FROM c WHERE y > 1",
+        &["WITH c AS (FOR t2 IN t RETURN { x: t2.a, y: t2.b })"],
+    );
+    has(
+        "SELECT a FROM t WHERE b IN (WITH c AS (SELECT d FROM u) SELECT d FROM c)",
+        &["(LET c = (FOR u2 IN u RETURN { d: u2.d }) FOR c2 IN c RETURN c2.d)"],
+    );
+    has(
+        "WITH RECURSIVE c AS (SELECT a FROM t UNION ALL SELECT t.a FROM t JOIN c ON t.p = c.a) SELECT a FROM c",
+        &["WITH RECURSIVE c AS (", "UNION ALL"],
+    );
+    has(
+        "(SELECT a FROM t ORDER BY b LIMIT 3) ORDER BY a DESC LIMIT 2",
+        &["SORT t2.b ASC LIMIT 3", "SORT _r1.a DESC", "LIMIT 2"],
+    );
+    has(
+        "(SELECT a FROM t) UNION ALL (SELECT a FROM u) ORDER BY 1 LIMIT 1 OFFSET 1",
+        &["UNION ALL", "SORT _r1.a ASC", "LIMIT 1, 1"],
+    );
+    has("SELECT a FROM t INTERSECT SELECT a FROM u", &["INTERSECT"]);
+    has("SELECT a FROM t EXCEPT SELECT a FROM u", &["EXCEPT"]);
+    has(
+        "SELECT * FROM (VALUES (1, 2), (3, 4)) AS v(a, b)",
+        &["[{ a: 1, b: 2 }, { a: 3, b: 4 }]"],
+    );
+    has("VALUES (1, 2)", &["[{ column1: 1, column2: 2 }]"]);
+    has("SELECT a FROM t FETCH FIRST 3 ROWS ONLY", &["LIMIT 3"]);
+    has("SELECT a FROM t FETCH FIRST ROW ONLY", &["LIMIT 1"]);
+    has("SELECT a FROM t LIMIT ALL OFFSET 2", &["LIMIT 2, "]);
+    has("SELECT a FROM t LIMIT ?", &["LIMIT @p1"]);
+    assert!(!ok("SELECT a FROM t LIMIT NULL").contains("LIMIT"));
+    for (sql, needle) in [
+        (
+            "SELECT a FROM t INTERSECT ALL SELECT a FROM u",
+            "INTERSECT ALL",
+        ),
+        (
+            "SELECT * FROM (VALUES (1, 2), (3)) AS v(a, b)",
+            "has 1 values",
+        ),
+        ("SELECT a FROM t FETCH FIRST 3 ROWS WITH TIES", "WITH TIES"),
+        ("SELECT a FROM t LIMIT 1.5", "take a whole number"),
+        ("SELECT a FROM t ORDER BY 3", "the SELECT has 1 columns"),
+        ("SELECT * FROM t ORDER BY 1", "needs named columns"),
+        (
+            "SELECT a FROM t UNION SELECT a FROM u ORDER BY a + 1",
+            "sort by a",
+        ),
+        ("SELECT 1 WHERE true", "WHERE without FROM"),
+        ("SELECT COUNT(*)", "an aggregate without FROM"),
+        ("SELECT *", "needs a FROM"),
+        ("SELECT z.* FROM users u", "no table or alias z"),
+        (
+            "SELECT a FROM t WHERE b = (SELECT c, d FROM u)",
+            "returns 2",
+        ),
+        ("SELECT a FROM t FOR UPDATE", "FOR UPDATE"),
+        ("SELECT TOP 3 a FROM t", "TOP"),
+        ("INSERT INTO u (a) SELECT * FROM t", "matched by position"),
+    ] {
+        fails(sql, needle);
+    }
+}
+
+#[test]
+fn group_by_forms() {
+    has(
+        "SELECT a, COUNT(*) FROM t GROUP BY 1",
+        &["COLLECT a = t2.a"],
+    );
+    has(
+        "SELECT a, b, COUNT(*) FROM t GROUP BY a, b WITH ROLLUP",
+        &["b = t2.b ROLLUP"],
+    );
+    has(
+        "SELECT a, b, COUNT(*) FROM t GROUP BY a, b WITH CUBE",
+        &["b = t2.b CUBE"],
+    );
+    has(
+        "SELECT a, COUNT(*) FROM t GROUP BY a, ROLLUP (b)",
+        &["COLLECT a = t2.a, b = t2.b", "UNION ALL"],
+    );
+    fails("SELECT * FROM t GROUP BY a", "cannot be grouped");
+    fails("SELECT a FROM t GROUP BY ALL", "GROUP BY ALL");
+    fails("SELECT a FROM t GROUP BY 4", "no such column");
+    fails(
+        "SELECT a FROM t GROUP BY SUM(b)",
+        "cannot be a GROUP BY key",
+    );
+    fails(
+        "SELECT a, COUNT(*) FROM t GROUP BY a WITH TOTALS",
+        "WITH TOTALS",
+    );
+}
+
+#[test]
+fn joins_and_whole_rows() {
+    has(
+        "SELECT u.*, o.total FROM users u JOIN orders o ON o.uid = u._key",
+        &["MERGE(u, { total: o.total })"],
+    );
+    has(
+        "SELECT u.name, o.* FROM users u JOIN orders o ON o.uid = u._key",
+        &["MERGE({ name: u.name }, o)"],
+    );
+    has(
+        "SELECT t.a FROM t JOIN u USING (id, kind)",
+        &["t2.id == u2.id", "t2.kind == u2.kind"],
+    );
+    has(
+        "SELECT t.a FROM t CROSS JOIN u",
+        &["FOR t2 IN t", "FOR u2 IN u"],
+    );
+    for (sql, needle) in [
+        (
+            "SELECT t.a FROM t JOIN u ON u.x = t.a JOIN v USING (id)",
+            "after a single table",
+        ),
+        ("SELECT t.a FROM t NATURAL JOIN u", "NATURAL JOIN"),
+        ("SELECT t.a FROM t JOIN u ON SUM(u.x) = 1", "JOIN condition"),
+        (
+            "SELECT t.a FROM t LEFT SEMI JOIN u ON u.x = t.a",
+            "this kind of join",
+        ),
+        (
+            "SELECT a FROM (t JOIN u ON t.a = u.b)",
+            "parenthesized joins",
+        ),
+        ("SELECT a FROM t AS x (c1, c2)", "after a table alias"),
+        ("SELECT a FROM generate_series(1, 3)", "in FROM"),
+    ] {
+        fails(sql, needle);
+    }
 }

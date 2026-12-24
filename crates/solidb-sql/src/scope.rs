@@ -99,6 +99,69 @@ pub(crate) fn is_plain(name: &str) -> bool {
         && !RESERVED.iter().any(|w| w.eq_ignore_ascii_case(name))
 }
 
+/// Words of SDBQL that open a clause or an expression: before a
+/// parenthesis too, they are not read as a function's name.
+const NOT_FUNCTIONS: &[&str] = &[
+    "AGGREGATE",
+    "AND",
+    "ANY",
+    "AS",
+    "ASC",
+    "CASE",
+    "COLLECT",
+    "CREATE",
+    "DESC",
+    "ELSE",
+    "END",
+    "FALSE",
+    "FOR",
+    "FULL",
+    "GRAPH",
+    "IN",
+    "INBOUND",
+    "INSERT",
+    "INTO",
+    "LET",
+    "LIMIT",
+    "MATERIALIZED",
+    "NOT",
+    "NULL",
+    "ON",
+    "OR",
+    "ORDER",
+    "OUTBOUND",
+    "OUTER",
+    "OVER",
+    "RECURSIVE",
+    "REFRESH",
+    "REMOVE",
+    "RETURN",
+    "SATISFIES",
+    "SHORTEST_PATH",
+    "SIZE",
+    "SLIDING",
+    "SORT",
+    "STREAM",
+    "THEN",
+    "TO",
+    "TRUE",
+    "TUMBLING",
+    "UPDATE",
+    "UPSERT",
+    "VIEW",
+    "WHEN",
+    "WINDOW",
+    "WITH",
+];
+
+/// Whether SDBQL reads `name(` as a call.
+pub(crate) fn is_function_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !NOT_FUNCTIONS.iter().any(|w| w.eq_ignore_ascii_case(name))
+}
+
 /// A field, collection or variable name as SDBQL reads it: bare when it
 /// can be, between backticks otherwise.
 pub(crate) fn name_text(name: &str) -> DbResult<String> {
@@ -364,11 +427,19 @@ impl Block {
     }
     /// On one line, for a subquery inside an expression.
     pub fn inline(&self) -> String {
-        self.lines
+        let text = self
+            .lines
             .iter()
             .map(|(_, line)| line.as_str())
             .collect::<Vec<_>>()
-            .join(" ")
+            .join(" ");
+        // A SELECT without FROM has no source, and SDBQL reads `(RETURN 1)`
+        // as an expression in parentheses, not as a subquery: one row to
+        // read makes it one.
+        match text.split(' ').next() {
+            Some("RETURN" | "LIMIT" | "SORT") => format!("FOR _one IN [0] {text}"),
+            _ => text,
+        }
     }
 }
 

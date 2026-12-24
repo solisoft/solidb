@@ -606,6 +606,42 @@ mod tests {
     }
 
     #[test]
+    fn a_count_is_read_at_every_width() {
+        for (wire, want) in [
+            (&[0x07][..], 7),
+            (&[0xcc, 0xff], 255),
+            (&[0xcd, 0x01, 0x02], 0x0102),
+            (&[0xce, 0x01, 0x02, 0x03, 0x04], 0x0102_0304),
+            (&[0xcf, 0, 0, 0, 1, 0, 0, 0, 2], 0x1_0000_0002),
+        ] {
+            let mut w = W::new(4);
+            w.map(2).str("status").str("ok").str("count").raw(wire);
+            let resp = by_hand(&w.0);
+            assert!(
+                matches!(resp, Response::Ok { count: Some(n), .. } if n == want),
+                "{resp:?}"
+            );
+        }
+    }
+
+    /// A frame cut anywhere is an error for both readers, never a partial
+    /// answer nor a read past the end.
+    #[test]
+    fn a_response_cut_at_any_byte_is_refused() {
+        let whole = frame(&Response::ok(json!([
+            {"_key": "k", "s": "x".repeat(300), "n": 70_000, "f": 1.5, "a": [true, null, -5]}
+        ])));
+        by_hand(&whole);
+        for cut in 0..whole.len() {
+            assert!(Reader::new(&whole[..cut]).ok_response().is_none(), "{cut}");
+            assert!(
+                crate::protocol::decode_message::<Response>(&whole[..cut]).is_err(),
+                "{cut}"
+            );
+        }
+    }
+
+    #[test]
     fn maps_keep_the_last_of_a_repeated_key() {
         let mut w = W::new(2);
         w.map(2).str("data").map(3);

@@ -748,7 +748,13 @@ impl Translator {
                 strict(&x[1], |v| format!("DATE_TRUNC({v}, LOWER({unit}){zone})"))
             }
             // Same name and meaning in SDBQL (LOWER, ROUND, COALESCE…), or
-            // a function of SDBQL called by its name.
+            // a function of SDBQL called by its name. SQL takes `$`, `@`, `#`
+            // and quoted text in a name; SDBQL reads them as something else,
+            // and `F@M()` became a function and a bind variable (fuzz find,
+            // sql_translate, nightlies of December 2026).
+            _ if !super::scope::is_function_name(&name) => {
+                return Err(err(format!("'{name}' is not a function name in SDBQL")))
+            }
             _ => Tx::new(call(&name, &x)),
         };
         Ok(out.heavy(heavy))

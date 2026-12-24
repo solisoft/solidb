@@ -72,23 +72,66 @@ fn unquoted(s: &str) -> impl Iterator<Item = (usize, u8)> + '_ {
 }
 
 /// A flat SQL chain can expand to nested calls in SDBQL. The target parser
-/// spends two of its 64 levels on the query and its outer expression.
+/// spends two of its 64 levels on the query and its outer expression, then
+/// one on each delimiter, each unary operator (`NOT`, `-`, `~`) and each
+/// subquery inside another.
 pub(super) fn check_nesting(s: &str) -> DbResult<()> {
-    const MAX_DELIMITERS: usize = 64 - 2;
+    const MAX_LEVELS: usize = 64 - 2;
+    let bytes = s.as_bytes();
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    // What each open delimiter took, with the unary operators before it.
+    let mut open: Vec<usize> = Vec::new();
     let mut depth = 0usize;
-    for (_, c) in unquoted(s) {
-        match c {
-            b'(' | b'[' | b'{' => {
+    // Unary operators whose operand is being read.
+    let mut unary = 0usize;
+    for (i, c) in unquoted(s) {
+        let word = if is_word(c) && (i == 0 || !is_word(bytes[i - 1])) {
+            let len = bytes[i..].iter().take_while(|b| is_word(**b)).count();
+            &s[i..i + len]
+        } else {
+            ""
+        };
+        match (c, word) {
+            (_, "NOT") | (b'~', _) => unary += 1,
+            (b'-', _) if !ends_operand(&s[..i]) => unary += 1,
+            (_, "AND" | "OR") | (b',' | b'?' | b':' | b'\n', _) => unary = 0,
+            (_, "FOR" | "LET" | "RETURN") if s[..i].trim_end().ends_with('(') => {
                 depth += 1;
-                if depth > MAX_DELIMITERS {
-                    return Err(err("translated expression exceeds the SDBQL nesting limit"));
+                if let Some(cost) = open.last_mut() {
+                    *cost += 1;
                 }
             }
-            b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+            (b'(' | b'[' | b'{', _) => {
+                open.push(1 + unary);
+                depth += 1 + unary;
+                unary = 0;
+            }
+            (b')' | b']' | b'}', _) => {
+                depth -= open.pop().unwrap_or(0).min(depth);
+                unary = 0;
+            }
             _ => {}
+        }
+        if depth + unary > MAX_LEVELS {
+            return Err(err("translated expression exceeds the SDBQL nesting limit"));
         }
     }
     Ok(())
+}
+
+/// Whether a `-` written after `before` subtracts from what it ends with,
+/// rather than negates what follows.
+fn ends_operand(before: &str) -> bool {
+    let before = before.trim_end();
+    let word = before
+        .rsplit(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .next()
+        .unwrap_or("");
+    match word {
+        "" => before.ends_with([')', ']', '}', '"', '\'', '`']),
+        "AND" | "OR" | "NOT" | "IN" | "LIKE" | "RETURN" | "FILTER" | "SORT" | "LIMIT" => false,
+        _ => true,
+    }
 }
 
 /// `(a AND b)` → `a AND b`, when the outer parentheses enclose it all.
