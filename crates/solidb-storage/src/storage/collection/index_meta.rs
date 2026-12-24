@@ -42,9 +42,48 @@ pub struct IndexMetaSnapshot {
     /// read: two snapshots of one collection with the same count hold the
     /// same definitions.
     pub generation: u64,
+    /// These definitions without the indexes still being built, when there
+    /// are any: see [`Collection::readable_index_meta`].
+    readable: Option<Arc<IndexMetaSnapshot>>,
 }
 
 impl IndexMetaSnapshot {
+    /// The definition of one fulltext index.
+    pub(super) fn of_fulltext(index: FulltextIndex) -> Self {
+        let mut meta = Self {
+            fulltext: vec![index],
+            ..Self::default()
+        };
+        meta.collect_read_fields();
+        meta
+    }
+
+    /// The definition of one geo index.
+    pub(super) fn of_geo(index: GeoIndex) -> Self {
+        let mut meta = Self {
+            geo: vec![index],
+            ..Self::default()
+        };
+        meta.collect_read_fields();
+        meta
+    }
+
+    /// Set [`Self::readable`], `building` being the indexes to leave out.
+    fn leave_out(&mut self, building: &[String]) {
+        let built = |name: &String| !building.contains(name);
+        if self.indexes.iter().all(|i| built(&i.name))
+            && self.fulltext.iter().all(|i| built(&i.name))
+            && self.geo.iter().all(|i| built(&i.name))
+        {
+            return;
+        }
+        let mut readable = self.clone();
+        readable.indexes.retain(|i| built(&i.name));
+        readable.fulltext.retain(|i| built(&i.name));
+        readable.geo.retain(|i| built(&i.name));
+        self.readable = Some(Arc::new(readable));
+    }
+
     fn collect_read_fields(&mut self) {
         let paths = self
             .indexes
@@ -134,6 +173,9 @@ impl Collection {
             }
         }
         let mut snapshot = self.index_meta().as_deref().cloned().unwrap_or_default();
+        if let Some(readable) = &mut snapshot.readable {
+            Arc::make_mut(readable).indexes.push(index.clone());
+        }
         snapshot.indexes.push(index);
         let _reset = Reset(PLANNING.replace(Some((
             Arc::as_ptr(self.ks.state()) as usize,
@@ -148,6 +190,9 @@ impl Collection {
     /// family no longer exists (mirrors the `cf_handle` checks the per-call
     /// scans used to do). Definitions are kept in `*_meta:` key order so
     /// "first matching index" tie-breaks stay identical to a direct scan.
+    ///
+    /// Every definition, those still being built included: what a write
+    /// maintains. A read takes [`Self::readable_index_meta`].
     pub fn index_meta(&self) -> Option<Arc<IndexMetaSnapshot>> {
         if let Some(snapshot) = PLANNING.with_borrow(|slot| {
             slot.as_ref()
@@ -208,6 +253,9 @@ impl Collection {
             snapshot.rules = Arc::new(rules);
         }
         snapshot.collect_read_fields();
+        // Read after the definitions: a build is noted before it publishes
+        // its own, and the end of one invalidates this snapshot.
+        snapshot.leave_out(&self.ks.state().indexes_being_built());
 
         let snapshot = Arc::new(snapshot);
         INDEX_META_CACHE.insert(
@@ -220,6 +268,33 @@ impl Collection {
             },
         );
         Some(snapshot)
+    }
+
+    /// [`Self::index_meta`] without the indexes still being built: what a
+    /// read may go through. An index is published before the documents
+    /// already there have their entries, for the writes running meanwhile
+    /// to maintain it (card #1230); a read that took it then answered with
+    /// the part of the documents indexed so far (card #1394).
+    pub fn readable_index_meta(&self) -> Option<Arc<IndexMetaSnapshot>> {
+        let meta = self.index_meta()?;
+        Some(match &meta.readable {
+            Some(readable) => Arc::clone(readable),
+            None => meta,
+        })
+    }
+
+    /// The regular indexes a read may go through.
+    pub fn readable_indexes(&self) -> Vec<Index> {
+        self.readable_index_meta()
+            .map(|m| m.indexes.clone())
+            .unwrap_or_default()
+    }
+
+    /// The geo indexes a read may go through.
+    pub fn readable_geo_indexes(&self) -> Vec<GeoIndex> {
+        self.readable_index_meta()
+            .map(|m| m.geo.clone())
+            .unwrap_or_default()
     }
 
     /// Whether `seen` is still this collection's index definitions: the

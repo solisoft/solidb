@@ -312,7 +312,7 @@ impl<'a> QueryExecutor<'a> {
         var_name: &str,
         ctx: &Context,
     ) -> bool {
-        let geo_indexes = collection.get_all_geo_indexes();
+        let geo_indexes = collection.readable_geo_indexes();
         if geo_indexes.is_empty() {
             return false;
         }
@@ -333,7 +333,7 @@ impl<'a> QueryExecutor<'a> {
         only_index: Option<&str>,
         limit: Option<usize>,
     ) -> Option<(Vec<Document>, String, String)> {
-        let geo_indexes = collection.get_all_geo_indexes();
+        let geo_indexes = collection.readable_geo_indexes();
         if geo_indexes.is_empty() {
             return None;
         }

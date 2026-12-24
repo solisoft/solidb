@@ -304,7 +304,7 @@ impl StorageEngine {
         for (record, name, indexes) in index_builds::interrupted(&self.db) {
             let started = crate::storage::Instant::now();
             let finished = match self.system_collection(&name) {
-                Ok(collection) => collection.finish_index_builds(&indexes),
+                Ok(collection) => collection.finish_index_builds(&record, &indexes),
                 // Dropped since.
                 Err(DbError::CollectionNotFound(_)) => Ok(0),
                 Err(e) => Err(e),
@@ -324,8 +324,8 @@ impl StorageEngine {
                     collection = %name,
                     indexes = ?indexes,
                     error = %e,
-                    "an interrupted index build could not be finished: queries through it miss \
-                     documents; drop the index and create it again"
+                    "an interrupted index build could not be finished: no query uses the \
+                     index; drop it and create it again"
                 ),
             }
         }

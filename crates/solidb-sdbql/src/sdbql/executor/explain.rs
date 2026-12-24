@@ -1421,7 +1421,7 @@ impl<'a> QueryExecutor<'a> {
         let field = args.get(3).and_then(|a| self.static_string(a));
         let index = match (&collection, &field) {
             (Some(coll), Some(field)) => self.get_collection(coll).ok().and_then(|c| {
-                c.get_all_geo_indexes()
+                c.readable_geo_indexes()
                     .into_iter()
                     .find(|g| g.field == *field)
                     .map(|g| g.name)

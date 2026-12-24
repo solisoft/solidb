@@ -170,7 +170,7 @@
                 <span class="px-2 py-1 bg-yellow-500/20 text-yellow-400 text-xs font-bold rounded">PUT</span>
                 <code class="text-gray-300">/_api/database/:db/index/:collection/rebuild</code>
               </div>
-               <p class="text-sm text-gray-400">Rebuild all indexes for a collection.</p>
+               <p class="text-sm text-gray-400">Rebuild all indexes for a collection. The missing entries are written, then those no document accounts for are removed: queries and writes can run meanwhile, and keep using the indexes.</p>
 
                <div class="mt-4 mb-4">
                  <h4 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-2">Response</h4>

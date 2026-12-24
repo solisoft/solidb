@@ -88,7 +88,7 @@ impl Collection {
         &self,
         search: &serde_json::Map<String, Value>,
     ) -> Option<(Index, Vec<Value>)> {
-        let meta = self.index_meta()?;
+        let meta = self.readable_index_meta()?;
         let index = meta.indexes.iter().find(|index| {
             index.unique
                 && matches!(index.index_type, IndexType::Hash | IndexType::Persistent)
@@ -397,28 +397,15 @@ impl Collection {
         let index_bytes = serde_json::to_vec(&index)?;
 
         // Store index metadata, and that its entries are to come
-        let build = {
-            let cf = self
-                .ks
-                .handle(&self.db)
-                .expect("Column family should exist");
-            let mut batch = KvBatch::default();
-            batch.put_ks(&cf, Self::idx_meta_key(&name), &index_bytes);
-            let build = self.begin_index_build(&[&name], &mut batch)?;
-            self.publish_index(batch)?;
-            build
-        };
-        self.invalidate_index_meta();
+        let build = self.publish_index(&name, Self::idx_meta_key(&name), &index_bytes)?;
         drop(catalog);
         // A write that read the definitions before this one was published
         // may still be under way: it lands before the backfill starts
         // (card #1230).
         self.wait_for_held_keys();
 
-        // The metadata above is already visible to readers, so a backfill that
-        // fails must not leave it behind: the index would be half-built,
-        // `get_index` would report it as ready, and every later lookup would
-        // silently return fewer documents than the collection holds.
+        // A backfill that fails must not leave the definition behind: the
+        // index would stay half-built, kept by every write and used by no read.
         let indexed_count = match self.backfill_index(&index) {
             Ok(count) => count,
             Err(e) => {
@@ -428,7 +415,7 @@ impl Collection {
                         index = %name,
                         error = %cleanup,
                         "index backfill failed and the partial index could not be dropped; \
-                         drop it by hand before querying the field"
+                         no read uses it, drop it by hand"
                     );
                 } else {
                     build.finish();
@@ -465,70 +452,11 @@ impl Collection {
     /// Returns the number of documents given an entry: for a sparse index,
     /// those with a non-null value for its fields — 0 means no document
     /// carries them, so the index cannot match anything as it stands.
-    /// The entries of `index` for every document (card #1230). Called once
-    /// its definition is published and the keys held then are released
-    /// (`wait_for_held_keys`): every write from then on keeps the index
-    /// itself. The keys are listed from a snapshot, a chunk at a time, and
-    /// each chunk is indexed under its keys' locks from the documents as
-    /// they are now: a document written meanwhile is indexed as its writer
-    /// left it, one removed is not indexed again, and one inserted after
-    /// the snapshot was indexed by its writer. Read from the snapshot
-    /// instead, an entry for a value updated or removed in between would
-    /// stay behind.
     pub(super) fn backfill_index(&self, index: &Index) -> DbResult<usize> {
-        const CHUNK: usize = 1_000;
-        let db = &self.db;
-        let cf = self
-            .ks
-            .handle(&self.db)
-            .ok_or_else(|| DbError::CollectionNotFound(self.name.clone()))?;
-        let prefix = DOC_PREFIX.as_bytes();
         let mut indexed_count = 0;
-        let mut keys: Vec<String> = Vec::with_capacity(CHUNK);
-        let mut listed = db.prefix_iterator_ks(&cf, prefix);
-        loop {
-            keys.clear();
-            for item in listed.by_ref() {
-                let (key, _) = item.map_err(|e| {
-                    DbError::InternalError(format!("Failed to read documents for index: {}", e))
-                })?;
-                if !key.starts_with(prefix) {
-                    break;
-                }
-                keys.push(String::from_utf8_lossy(&key[prefix.len()..]).into_owned());
-                if keys.len() == CHUNK {
-                    break;
-                }
-            }
-            if keys.is_empty() {
-                break;
-            }
-            let _held = self.lock_keys(keys.iter().map(String::as_str));
-            let doc_keys: Vec<Vec<u8>> = keys.iter().map(|k| Self::doc_key(k)).collect();
-            let mut batch = KvBatch::default();
-            for found in db.multi_get_ks(&cf, &doc_keys) {
-                let found = found.map_err(|e| {
-                    DbError::InternalError(format!("Failed to read documents for index: {}", e))
-                })?;
-                let Some(value) = found else {
-                    continue;
-                };
-                let Ok(doc) = deserialize_doc(&value) else {
-                    continue;
-                };
-                if self.stage_backfill(index, &cf, &mut batch, &doc) {
-                    indexed_count += 1;
-                }
-            }
-            if !batch.is_empty() {
-                db.write(batch).map_err(|e| {
-                    DbError::InternalError(format!("Failed to write index batch: {}", e))
-                })?;
-            }
-            if keys.len() < CHUNK {
-                break;
-            }
-        }
+        self.backfill_with(|cf, batch, doc| {
+            indexed_count += usize::from(self.stage_backfill(index, cf, batch, doc));
+        })?;
         Ok(indexed_count)
     }
 
@@ -795,268 +723,6 @@ impl Collection {
         }
 
         stats
-    }
-
-    /// Rebuild all indexes from existing documents
-    /// Call this after bulk imports using insert_no_index()
-    pub fn rebuild_all_indexes(&self) -> DbResult<usize> {
-        let total_start = crate::storage::Instant::now();
-        // Entries are cleared and rewritten: results cached against them, and
-        // completeness answers, must not outlive the rebuild.
-        let _invalidate = self.invalidate_cached_queries_on_exit();
-
-        let indexes = self.get_all_indexes();
-        let geo_indexes = self.get_all_geo_indexes();
-        let ft_indexes = self.get_all_fulltext_indexes();
-
-        tracing::info!(
-            "rebuild_all_indexes: {} regular, {} geo, {} fulltext indexes",
-            indexes.len(),
-            geo_indexes.len(),
-            ft_indexes.len()
-        );
-
-        if indexes.is_empty() && geo_indexes.is_empty() && ft_indexes.is_empty() {
-            return Ok(0);
-        }
-
-        // The entries go before they are written again: a server killed in
-        // between must not take what is left for whole indexes.
-        let build = {
-            let names: Vec<&str> = (indexes.iter().map(|i| i.name.as_str()))
-                .chain(geo_indexes.iter().map(|i| i.name.as_str()))
-                .chain(ft_indexes.iter().map(|i| i.name.as_str()))
-                .collect();
-            let mut batch = KvBatch::default();
-            let build = self.begin_index_build(&names, &mut batch)?;
-            self.db
-                .write(batch)
-                .map_err(|e| DbError::InternalError(format!("Failed to rebuild indexes: {e}")))?;
-            build
-        };
-
-        // Clear existing index entries using KvBatch
-        let clear_start = crate::storage::Instant::now();
-        {
-            let db = &self.db;
-            let cf = self
-                .ks
-                .handle(&self.db)
-                .expect("Column family should exist");
-            let mut batch = KvBatch::default();
-
-            // Clear regular indexes
-            for index in &indexes {
-                let prefix = format!("{}{}:", IDX_PREFIX, index.name);
-                let iter = db.prefix_iterator_ks(&cf, prefix.as_bytes());
-                for result in iter.flatten() {
-                    let (key, _) = result;
-                    if key.starts_with(prefix.as_bytes()) {
-                        batch.delete_ks(&cf, &key);
-                    } else {
-                        break;
-                    }
-                }
-            }
-
-            // Clear geo indexes
-            for geo_index in &geo_indexes {
-                let prefix = format!("{}{}:", GEO_PREFIX, geo_index.name);
-                let iter = db.prefix_iterator_ks(&cf, prefix.as_bytes());
-                for result in iter.flatten() {
-                    let (key, _) = result;
-                    if key.starts_with(prefix.as_bytes()) {
-                        batch.delete_ks(&cf, &key);
-                    } else {
-                        break;
-                    }
-                }
-            }
-
-            // Clear fulltext indexes. `ft:` n-gram entries are no longer
-            // written (audit P5: nothing read them); clearing them here drops
-            // what older versions left behind.
-            for ft_index in &ft_indexes {
-                let ngram_prefix = format!("{}{}:", FT_PREFIX, ft_index.name);
-                let iter = db.prefix_iterator_ks(&cf, ngram_prefix.as_bytes());
-                for result in iter.flatten() {
-                    let (key, _) = result;
-                    if key.starts_with(ngram_prefix.as_bytes()) {
-                        batch.delete_ks(&cf, &key);
-                    } else {
-                        break;
-                    }
-                }
-
-                let term_prefix = format!("{}{}:", FT_TERM_PREFIX, ft_index.name);
-                let iter = db.prefix_iterator_ks(&cf, term_prefix.as_bytes());
-                for result in iter.flatten() {
-                    let (key, _) = result;
-                    if key.starts_with(term_prefix.as_bytes()) {
-                        batch.delete_ks(&cf, &key);
-                    } else {
-                        break;
-                    }
-                }
-            }
-
-            let _ = db.write(batch);
-        }
-        tracing::info!(
-            "rebuild_all_indexes: Clear phase took {:?}",
-            clear_start.elapsed()
-        );
-
-        // Stream documents from storage instead of loading all into memory
-        // This allows handling collections with millions of documents without OOM
-        let stream_start = crate::storage::Instant::now();
-        let db = &self.db;
-        let cf = self
-            .ks
-            .handle(&self.db)
-            .expect("Column family should exist");
-
-        let prefix = DOC_PREFIX.as_bytes();
-        let iter = db.prefix_iterator_ks(&cf, prefix);
-
-        // Build all index types in a single pass with periodic batch flushing
-        // This reduces memory usage and I/O compared to loading all docs then multiple passes
-        const BATCH_SIZE_LIMIT: usize = 10000; // Flush every 10k entries per index type
-        let mut doc_count = 0;
-
-        // Initialize batches for each index type
-        let mut regular_batch = if !indexes.is_empty() {
-            Some(KvBatch::default())
-        } else {
-            None
-        };
-        let mut geo_batch = if !geo_indexes.is_empty() {
-            Some(KvBatch::default())
-        } else {
-            None
-        };
-        let mut ft_batch = if !ft_indexes.is_empty() {
-            Some(KvBatch::default())
-        } else {
-            None
-        };
-
-        // Counters for batch flushing
-        let mut regular_count = 0;
-        let mut geo_count = 0;
-        let mut ft_count = 0;
-
-        for result in iter.flatten() {
-            let (key, value) = result;
-            if !key.starts_with(prefix) {
-                break;
-            }
-
-            if let Ok(doc) = deserialize_doc(&value) {
-                doc_count += 1;
-                let doc_value = doc.to_value();
-
-                // Build regular indexes
-                if let Some(ref mut batch) = regular_batch {
-                    for index in &indexes {
-                        let field_values: Vec<Value> = index
-                            .fields
-                            .iter()
-                            .map(|f| extract_field_value(&doc_value, f))
-                            .collect();
-
-                        if index.holds(&field_values) {
-                            for entry_key in Self::index_entry_keys(index, &field_values, &doc.key)
-                            {
-                                batch.put_ks(&cf, entry_key, doc.key.as_bytes());
-                            }
-                            regular_count += 1;
-
-                            // Flush batch periodically
-                            if regular_count % BATCH_SIZE_LIMIT == 0 {
-                                let _ = db.write(std::mem::take(batch));
-                            }
-                        }
-                    }
-                }
-
-                // Build geo indexes
-                if let Some(ref mut batch) = geo_batch {
-                    for geo_index in &geo_indexes {
-                        let field_value = extract_field_value(&doc_value, &geo_index.field);
-                        if !field_value.is_null() {
-                            let entry_key = Self::geo_entry_key(&geo_index.name, &doc.key);
-                            if let Ok(geo_data) = serde_json::to_vec(&field_value) {
-                                batch.put_ks(&cf, entry_key, &geo_data);
-                                geo_count += 1;
-
-                                // Flush batch periodically
-                                if geo_count % BATCH_SIZE_LIMIT == 0 {
-                                    let _ = db.write(std::mem::take(batch));
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Build fulltext indexes
-                if let Some(ref mut batch) = ft_batch {
-                    for ft_index in &ft_indexes {
-                        for field in &ft_index.fields {
-                            let field_value = extract_field_value(&doc_value, field);
-                            if let Some(text) = field_value.as_str() {
-                                for term in &Self::ft_terms(ft_index, text) {
-                                    let term_key =
-                                        Self::ft_term_key(&ft_index.name, term, &doc.key);
-                                    batch.put_ks(&cf, term_key, doc.key.as_bytes());
-                                    ft_count += 1;
-                                }
-
-                                // Flush batch periodically (check after each field)
-                                if ft_count >= BATCH_SIZE_LIMIT {
-                                    let _ = db.write(std::mem::take(batch));
-                                    ft_count = 0;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Write any remaining entries in batches
-        if let Some(batch) = regular_batch {
-            if regular_count > 0 && regular_count % BATCH_SIZE_LIMIT != 0 {
-                let _ = db.write(batch);
-            }
-        }
-        if let Some(batch) = geo_batch {
-            if geo_count > 0 && geo_count % BATCH_SIZE_LIMIT != 0 {
-                let _ = db.write(batch);
-            }
-        }
-        if let Some(batch) = ft_batch {
-            if ft_count > 0 {
-                let _ = db.write(batch);
-            }
-        }
-
-        tracing::info!(
-            "rebuild_all_indexes: Streamed {} docs in {:?}",
-            doc_count,
-            stream_start.elapsed()
-        );
-
-        build.finish();
-
-        // Rebuild vector indexes
-        self.rebuild_vector_indexes();
-
-        tracing::info!(
-            "rebuild_all_indexes: Total time {:?}",
-            total_start.elapsed()
-        );
-        Ok(doc_count)
     }
 
     /// Index only the provided documents (for incremental indexing)
@@ -1685,7 +1351,7 @@ impl Collection {
 
     /// Get an index for a field
     pub fn get_index_for_field(&self, field: &str) -> Option<Index> {
-        self.index_meta()?
+        self.readable_index_meta()?
             .indexes
             .iter()
             // A trigram index holds trigrams, not the field's values.
@@ -1700,7 +1366,7 @@ impl Collection {
     /// so a prefix built from `<hex_a>` alone never matches its entries and
     /// silently returns no results.
     pub fn get_single_field_index_for_field(&self, field: &str) -> Option<Index> {
-        self.index_meta()?
+        self.readable_index_meta()?
             .indexes
             .iter()
             .find(|index| {
@@ -1912,7 +1578,7 @@ impl Collection {
     }
 
     fn pair_index_name(&self, first: &str, second: &str) -> Option<String> {
-        self.index_meta()?
+        self.readable_index_meta()?
             .indexes
             .iter()
             .find(|index| {
@@ -2149,7 +1815,7 @@ impl Collection {
         let n = conditions.len();
         // An index with exactly these fields first, else the shortest longer one.
         let Some(index) = self
-            .get_all_indexes()
+            .readable_indexes()
             .into_iter()
             .filter(|index| {
                 // One condition on a single-field index is

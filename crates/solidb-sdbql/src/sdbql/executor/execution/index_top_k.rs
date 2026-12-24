@@ -175,7 +175,7 @@ impl QueryExecutor<'_> {
             Some(hint) => {
                 let first = &hint.names[0];
                 let compound = collection
-                    .get_all_indexes()
+                    .readable_indexes()
                     .iter()
                     .any(|i| i.name == *first && i.fields.len() > 1);
                 if !compound {

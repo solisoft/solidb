@@ -164,66 +164,14 @@ impl Collection {
         let index_bytes = serde_json::to_vec(&index)?;
 
         // Store metadata, and that the entries are to come
-        let build = {
-            let cf = self
-                .ks
-                .handle(&self.db)
-                .expect("Column family should exist");
-            let mut batch = KvBatch::default();
-            batch.put_ks(&cf, Self::ft_meta_key(&name), &index_bytes);
-            let build = self.begin_index_build(&[&name], &mut batch)?;
-            self.publish_index(batch)?;
-            build
-        };
-        self.invalidate_index_meta();
-
-        self.backfill_fulltext_index(&index)?;
-        build.finish();
-        Ok(())
-    }
-
-    /// Write the entries of `index` for the documents already there.
-    pub(super) fn backfill_fulltext_index(&self, index: &FulltextIndex) -> DbResult<()> {
-        let docs = self.all();
-        let db = &self.db;
-        let cf = self
-            .ks
-            .handle(&self.db)
-            .expect("Column family should exist");
-
-        let mut batch = KvBatch::default();
-        let mut count = 0;
-
-        for doc in &docs {
-            let doc_value = doc.to_value();
-            for field in &index.fields {
-                let field_value = extract_field_value(&doc_value, field);
-                if let Some(text) = field_value.as_str() {
-                    for term in &Self::ft_terms(index, text) {
-                        let term_key = Self::ft_term_key(&index.name, term, &doc.key);
-                        batch.put_ks(&cf, term_key, doc.key.as_bytes());
-                    }
-                    // No `ft:` n-gram entries: nothing reads them (audit P5).
-                    count += 1;
-                }
-            }
-
-            if count > 1000 {
-                db.write(batch).map_err(|e| {
-                    DbError::InternalError(format!("Failed to build fulltext index: {}", e))
-                })?;
-                batch = KvBatch::default();
-                count = 0;
-            }
+        let build = self.publish_index(&name, Self::ft_meta_key(&name), &index_bytes)?;
+        self.wait_for_held_keys();
+        let built =
+            self.backfill_entries(&super::index_meta::IndexMetaSnapshot::of_fulltext(index));
+        if built.is_ok() || self.drop_fulltext_index(&name).is_ok() {
+            build.finish();
         }
-
-        if count > 0 {
-            db.write(batch).map_err(|e| {
-                DbError::InternalError(format!("Failed to build fulltext index: {}", e))
-            })?;
-        }
-
-        Ok(())
+        built.map(drop)
     }
 
     /// Drop a fulltext index
@@ -418,17 +366,23 @@ impl Collection {
         phrase_slop: Option<usize>,
     ) -> DbResult<Vec<FulltextMatch>> {
         // 1. Identify relevant indexes
-        let all_indexes = self.get_all_fulltext_indexes();
-        let indexes: Vec<&FulltextIndex> = if let Some(target_fields) = &fields {
-            all_indexes
-                .iter()
-                .filter(|idx| idx.fields.iter().any(|f| target_fields.contains(f)))
-                .collect()
-        } else {
-            all_indexes.iter().collect()
+        let serves = |idx: &&FulltextIndex| {
+            fields
+                .as_ref()
+                .is_none_or(|wanted| idx.fields.iter().any(|f| wanted.contains(f)))
         };
+        let readable = self.readable_index_meta().unwrap_or_default();
+        let indexes: Vec<&FulltextIndex> = readable.fulltext.iter().filter(serves).collect();
 
         if indexes.is_empty() {
+            // Nothing else answers a fulltext search: no rows would read as
+            // no match.
+            if let Some(index) = self.get_all_fulltext_indexes().iter().find(serves) {
+                return Err(DbError::Unavailable(format!(
+                    "fulltext index '{}' is being built: try again once it is",
+                    index.name
+                )));
+            }
             return Ok(Vec::new());
         }
 

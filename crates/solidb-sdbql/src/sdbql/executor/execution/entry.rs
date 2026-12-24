@@ -1565,7 +1565,7 @@ impl QueryExecutor<'_> {
                 Value::Number(n) if n.as_f64()?.abs() < (1u64 << 53) as f64 => {}
                 _ => return None,
             }
-            let index = collection.get_all_indexes().into_iter().find(|idx| {
+            let index = collection.readable_indexes().into_iter().find(|idx| {
                 matches!(idx.fields.as_slice(), [first, last] if first == &cond.field && last == field)
             })?;
             (index, Some(cond.value))

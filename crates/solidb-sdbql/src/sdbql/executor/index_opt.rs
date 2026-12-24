@@ -358,7 +358,7 @@ fn composite_plans(
         return Vec::new();
     }
     let mut plans: Vec<CompositePlan> = collection
-        .get_all_indexes()
+        .readable_indexes()
         .into_iter()
         .rev()
         .filter_map(|i| composite_plan(i, terms))
@@ -382,7 +382,7 @@ fn best_composite_plan(
         return None;
     }
     collection
-        .get_all_indexes()
+        .readable_indexes()
         .into_iter()
         .filter(|i| only.is_none_or(|name| i.name == name))
         .filter_map(|i| composite_plan(i, terms))
@@ -728,7 +728,7 @@ fn single_field_interval(
 
 /// Single-field index on `field` whose entries live in the `idx:` key space.
 fn regular_index_on(collection: &Collection, field: &str) -> Option<crate::storage::index::Index> {
-    collection.get_all_indexes().into_iter().find(|i| {
+    collection.readable_indexes().into_iter().find(|i| {
         i.fields.len() == 1
             && i.fields[0] == field
             && !matches!(
@@ -745,7 +745,7 @@ fn regular_index_on(collection: &Collection, field: &str) -> Option<crate::stora
 /// The trigram index on `field`, if there is one.
 fn trigram_index_on(collection: &Collection, field: &str) -> Option<crate::storage::index::Index> {
     collection
-        .get_all_indexes()
+        .readable_indexes()
         .into_iter()
         .find(|i| i.index_type == IndexType::Trigram && i.fields.len() == 1 && i.fields[0] == field)
 }
@@ -1245,7 +1245,7 @@ impl<'a> QueryExecutor<'a> {
         };
         fields.insert(0, scope);
         fields.push(sort);
-        let Some(meta) = collection.index_meta() else {
+        let Some(meta) = collection.readable_index_meta() else {
             return Ok(None);
         };
         let Some(index) = meta.indexes.iter().find(|i| {
@@ -1512,7 +1512,7 @@ impl<'a> QueryExecutor<'a> {
         }
         let mut conjuncts = Vec::new();
         push_conjuncts(filter, &mut conjuncts);
-        if let Some(meta) = collection.index_meta() {
+        if let Some(meta) = collection.readable_index_meta() {
             for index in &meta.indexes {
                 if let Some(values) = self.posting_values(index, &conjuncts, &terms, var_name) {
                     out.push(ReadPlan::Posting(index.clone(), values));
@@ -1544,7 +1544,7 @@ impl<'a> QueryExecutor<'a> {
         terms: &[(String, CompositeTerm)],
         out: &mut Vec<ReadPlan>,
     ) {
-        let indexes = collection.get_all_indexes();
+        let indexes = collection.readable_indexes();
         let mut seen: Vec<&str> = Vec::new();
         for (field, term) in terms {
             if !matches!(term, CompositeTerm::Range(..)) || seen.contains(&field.as_str()) {
@@ -1762,7 +1762,7 @@ impl<'a> QueryExecutor<'a> {
         };
         let bounds = range_bounds(sort_field, &terms);
         // From the cached definitions, and only the index chosen is copied.
-        let meta = collection.index_meta()?;
+        let meta = collection.readable_index_meta()?;
         // `SORT d._key`: the documents themselves, in key order, when no
         // index on `_key` is defined (one that is would be read the same
         // way). Every document has a key, so the walk holds them all.
@@ -2704,14 +2704,14 @@ impl<'a> QueryExecutor<'a> {
         ctx: &Context,
         hint: &IndexHint,
     ) -> Option<PlannedRead> {
-        let indexes = collection.get_all_indexes();
+        let indexes = collection.readable_indexes();
         let candidates = self.ordered_index_candidates(filter, var_name, ctx);
         let terms = self.composite_terms(filter, var_name, ctx);
         for name in &hint.names {
             let Some(index) = indexes.iter().find(|i| i.name == *name) else {
                 // Not a regular index: a geo one, which only the rows decide.
                 if collection
-                    .get_all_geo_indexes()
+                    .readable_geo_indexes()
                     .iter()
                     .any(|g| g.name == *name)
                     && self.geo_may_serve(collection, filter, var_name, ctx)
@@ -2761,7 +2761,7 @@ impl<'a> QueryExecutor<'a> {
         limit: Option<usize>,
         hint: &IndexHint,
     ) -> Option<(Vec<crate::storage::Document>, String, String)> {
-        let indexes = collection.get_all_indexes();
+        let indexes = collection.readable_indexes();
         let candidates = self.ordered_index_candidates(filter, var_name, ctx);
         let terms = self.composite_terms(filter, var_name, ctx);
         for name in &hint.names {
@@ -3399,6 +3399,7 @@ impl<'a> QueryExecutor<'a> {
         }
         let meta = collection.index_meta();
         let indexes = meta.as_deref().map_or(&[][..], |m| m.indexes.as_slice());
+        // One being built covers its field too.
         // A trigram index does not answer `==`, so it does not cover the field.
         if indexes
             .iter()
@@ -3663,7 +3664,7 @@ impl QueryExecutor<'_> {
         }
 
         let var = for_clause.variable.as_str();
-        let meta = collection.index_meta();
+        let meta = collection.readable_index_meta();
         let indexes = meta.as_deref().map_or(&[][..], |m| m.indexes.as_slice());
         let mut parts = Vec::new();
         for filter in filters {

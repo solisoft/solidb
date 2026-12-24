@@ -133,6 +133,9 @@ pub struct KsState {
     pub(crate) view_backing: std::sync::atomic::AtomicBool,
     // Shared by engine and database handles, retired with this keyspace.
     index_reads: parking_lot::RwLock<std::collections::BTreeMap<String, (AtomicU64, u64)>>,
+    /// Builds of new indexes under way: `(build, index name)`
+    /// (`collection::index_builds`). Reads leave these indexes out.
+    index_builds: parking_lot::Mutex<Vec<(String, String)>>,
     dead: AtomicBool,
     /// What every commit writes to, away from `dead`, which every read and
     /// write of the keyspace loads: on one cache line, each commit would
@@ -194,6 +197,22 @@ pub fn observe_advised_seek<T>(run: impl FnOnce() -> T) -> (T, Option<String>) {
 }
 
 impl KsState {
+    pub(crate) fn begin_index_build(&self, build: &str, index: &str) {
+        self.index_builds
+            .lock()
+            .push((build.to_owned(), index.to_owned()));
+    }
+
+    pub(crate) fn end_index_build(&self, build: &str) {
+        self.index_builds.lock().retain(|(b, _)| b != build);
+    }
+
+    /// The indexes that do not hold every document yet.
+    pub(crate) fn indexes_being_built(&self) -> Vec<String> {
+        let builds = self.index_builds.lock();
+        builds.iter().map(|(_, index)| index.clone()).collect()
+    }
+
     pub fn index_activity(&self, name: &str) -> (u64, u64) {
         let map = self.index_reads.read();
         let written = self.write_generation();

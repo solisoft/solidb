@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- A query run while an index is created or rebuilt returns every document that matches. It could use the unfinished index and return part of them, without an error. A new index now serves queries once it is complete, and a rebuild repairs indexes in place while they stay in use.
+- A fulltext search on an index still being created answers `503` and names the index. It returned part of the matches.
+- The cleanup of shards a node no longer holds covers shards 10 and up, which stayed on disk. It no longer removes a collection whose name only looks like a shard, such as `orders_s7` beside `orders` with 3 shards.
+- Playground snapshots carry geo and TTL indexes and every index option, and importing one names the indexes that could not be created.
+
 ## [3.11.0](https://github.com/solisoft/solidb/compare/v3.10.0...v3.11.0) (2026-12-24)
 
 Adds 22 web-development SDBQL functions in `solidb-sdbql` covering HTML escaping, Base64URL/JWT/constant-time comparison, email and URL normalization, validation, Markdown stripping, reading time, initials, privacy masking, and pluralization.

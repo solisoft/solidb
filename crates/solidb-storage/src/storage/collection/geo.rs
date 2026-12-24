@@ -44,63 +44,23 @@ impl Collection {
         };
         let index_bytes = serde_json::to_vec(&index)?;
 
-        // Store metadata, and that the entries are to come
-        let build = {
-            let cf = self
-                .ks
-                .handle(&self.db)
-                .expect("Column family should exist");
-            let mut batch = crate::storage::kv::KvBatch::default();
-            batch.put_ks(&cf, Self::geo_meta_key(&name), &index_bytes);
-            let build = self.begin_index_build(&[&name], &mut batch)?;
-            self.publish_index(batch)?;
-            build
-        };
-        self.invalidate_index_meta();
-
-        let count = self.backfill_geo_index(&index)?;
-        build.finish();
+        // Store metadata, and that the entries are to come. Same rule as the
+        // insert path: every non-null value at the (possibly nested) field
+        // path is indexed.
+        let build = self.publish_index(&name, Self::geo_meta_key(&name), &index_bytes)?;
+        self.wait_for_held_keys();
+        let built = self.backfill_entries(&super::index_meta::IndexMetaSnapshot::of_geo(index));
+        if built.is_ok() || self.drop_geo_index(&name).is_ok() {
+            build.finish();
+        }
 
         Ok(GeoIndexStats {
             name,
             field,
             precision: 6,
-            indexed_documents: count,
+            indexed_documents: built?,
             geohash_buckets: 0,
         })
-    }
-
-    /// Write the entries of `index` for the documents already there;
-    /// returns how many have one.
-    pub(super) fn backfill_geo_index(&self, index: &GeoIndex) -> DbResult<usize> {
-        // Build index from existing documents. Same rule as the insert path
-        // (`update_indexes_on_insert`): every non-null value at the (possibly
-        // nested) field path is indexed. The previous backfill read
-        // `doc[field]` — wrong for a nested path — and skipped anything that
-        // was not a `{lat, ...}` object, so documents inserted before the
-        // index existed were invisible to it while later ones were not.
-        let docs = self.all();
-        let db = &self.db;
-        let cf = self
-            .ks
-            .handle(&self.db)
-            .expect("Column family should exist");
-
-        let mut count = 0;
-        for doc in &docs {
-            let doc_value = doc.to_value();
-            let field_value = crate::storage::index::extract_field_value(&doc_value, &index.field);
-            if !field_value.is_null() {
-                let entry_key = Self::geo_entry_key(&index.name, &doc.key);
-                let geo_data = serde_json::to_vec(&field_value)?;
-                db.put_ks(&cf, entry_key, &geo_data).map_err(|e| {
-                    DbError::InternalError(format!("Failed to build geo index: {}", e))
-                })?;
-                count += 1;
-            }
-        }
-
-        Ok(count)
     }
 
     /// Drop a geo index
@@ -187,7 +147,7 @@ impl Collection {
         mut visit: impl FnMut(&str, &Value) -> bool,
     ) -> Option<String> {
         let index = self
-            .get_all_geo_indexes()
+            .readable_geo_indexes()
             .into_iter()
             .find(|idx| idx.field == field)?;
         let db = &self.db;

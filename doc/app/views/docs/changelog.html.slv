@@ -1,8 +1,10 @@
 <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
   <div class="mb-12">
     <h1 class="text-4xl font-bold tracking-tight text-white sm:text-5xl mb-6">Changelog</h1>
-    <p>Start with the <a href="#v3-11-0">v3.11.0 release notes</a> for web functions, cluster and count fixes, and the browser playground.</p>
+    <p>Start with the <a href="#v3-11-0">v3.11.0 release notes</a> for web functions, cluster and count fixes, and the browser playground.
+      The changes under <a href="#unreleased">Unreleased</a> are in development.</p>
     <nav aria-label="Recent releases" class="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+      <a href="#unreleased">Unreleased</a>
       <a href="#v3-11-0">v3.11.0</a>
       <a href="#v3-10-0">v3.10.0</a>
       <a href="#v3-9-1">v3.9.1</a>
@@ -19,6 +21,18 @@
       <a href="https://github.com/solisoft/solidb/blob/main/CHANGELOG.md">Repository changelog ↗</a>
     </nav>
   </div>
+
+  <!-- Unreleased -->
+  <section id="unreleased" class="mb-16 scroll-mt-24">
+    <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Fixed</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>A query run while an index is created or rebuilt returns every document that matches. It could use the unfinished index and return part of them, without an error. A new index now serves queries once it is complete, and a rebuild repairs indexes in place while they stay in use.</li>
+      <li>A fulltext search on an index still being created answers <code>503</code> and names the index. It returned part of the matches.</li>
+      <li>The cleanup of shards a node no longer holds covers shards 10 and up, which stayed on disk. It no longer removes a collection whose name only looks like a shard, such as <code>orders_s7</code> beside <code>orders</code> with 3 shards.</li>
+      <li>Playground snapshots carry geo and TTL indexes and every index option, and importing one names the indexes that could not be created.</li>
+    </ul>
+  </section>
 
   <!-- 3.11.0 -->
   <section id="v3-11-0" class="mb-16 scroll-mt-24">
