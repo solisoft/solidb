@@ -123,9 +123,9 @@ raw = r"Path: C:\Users\name";  # Raw string (no escape processing)
 poem = """The fog comes
 on little cat feet.""";
 
-story = [[Once upon
+story = """Once upon
 a time in
-the wild west.]];
+the wild west.""";
 
 # Command substitution - execute shell commands
 files = `ls *.sl`;        # Returns Future<{stdout, stderr, exit_code}>
@@ -1115,7 +1115,7 @@ You can call functions using named parameters with the colon syntax:
 
 ```soli
 fn configure(host: String = "localhost", port: Int = 8080, debug: Bool = false) -> Void
-  print("Connecting to \(host):\(port) with debug=\(debug)");
+  print("Connecting to #{host}:#{port} with debug=#{debug}");
 end
 
 configure();                              # Using all defaults
