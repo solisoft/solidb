@@ -10,11 +10,13 @@
 //!   collections (`_graph_communities`, `_community_summaries`, `_graph_runs`).
 
 pub mod analytics;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod build;
 pub mod community;
 pub mod louvain;
 pub mod model;
 pub mod pagerank;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod summarize;
 
 pub use community::{detect_communities, Community};

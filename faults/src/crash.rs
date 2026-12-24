@@ -210,9 +210,10 @@ pub async fn run(server: &mut Server, opts: Opts, out: &mut dyn std::io::Write) 
                         &token,
                         &mixed_history,
                         &mut stats,
-                        // Its statements and columnar calls commit like
-                        // transactions.
-                        opts.tx_may_be_lost,
+                        // Its statements and columnar calls run outside a
+                        // transaction: like a single insert, they are
+                        // fsynced behind their answer under `eventual`.
+                        opts.singles_may_be_lost || opts.tx_may_be_lost,
                     )
                     .await
                 }

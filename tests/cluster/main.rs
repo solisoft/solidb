@@ -17,3 +17,4 @@ mod sync_handlers_tests;
 mod sync_protocol_tests;
 mod sync_security_tests;
 mod versioning_replication_tests;
+mod writer_commit_tests;

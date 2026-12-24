@@ -58,6 +58,17 @@ type WriteLockMap = dashmap::DashMap<(usize, String), Arc<parking_lot::Mutex<()>
 static COLUMNAR_WRITE_LOCKS: once_cell::sync::Lazy<WriteLockMap> =
     once_cell::sync::Lazy::new(dashmap::DashMap::new);
 
+fn new_uuid_v7_string() -> String {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        uuid7::uuid7().to_string()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        uuid::Uuid::now_v7().to_string()
+    }
+}
+
 /// Column data types supported in columnar storage
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -191,6 +202,10 @@ pub struct ColumnarCollectionMeta {
     /// assignments name (`sharding::columnar`).
     #[serde(default)]
     pub sharding: Option<ColumnarShards>,
+    /// Set while a physical shard is being rebuilt from a remote holder:
+    /// local reads treat the shard as unavailable until cleared.
+    #[serde(default)]
+    pub recovering: bool,
 }
 
 /// An index build that was accepted and has not finished.
@@ -744,6 +759,20 @@ impl ColumnarCollection {
         columns: Vec<ColumnDef>,
         compression: CompressionType,
     ) -> DbResult<Self> {
+        Self::new_with_recovering(name, db_name, db, columns, compression, false)
+    }
+
+    /// Create a new columnar collection, optionally persisting `recovering = true`
+    /// in the initial metadata write so a crash before rows are loaded never
+    /// leaves an empty shard masquerading as complete.
+    pub fn new_with_recovering(
+        name: String,
+        db_name: &str,
+        db: Arc<DB>,
+        columns: Vec<ColumnDef>,
+        compression: CompressionType,
+        recovering: bool,
+    ) -> DbResult<Self> {
         // CF name follows the database collection naming pattern
         let cf_name = format!("{}:_columnar_{}", db_name, name);
         let now = chrono::Utc::now().timestamp();
@@ -764,6 +793,7 @@ impl ColumnarCollection {
             block_epoch: 0,
             parent: None,
             sharding: None,
+            recovering,
         };
 
         // Store metadata (lock-free, RocksDB is thread-safe)
@@ -1370,8 +1400,7 @@ impl ColumnarCollection {
 
         // A UUID v7 (time-ordered) for each row, under the lock: the ids of
         // one insert follow those of the one before it.
-        let inserted_ids: Vec<String> =
-            objects.iter().map(|_| uuid7::uuid7().to_string()).collect();
+        let inserted_ids: Vec<String> = objects.iter().map(|_| new_uuid_v7_string()).collect();
 
         let mut batch = KvBatch::default();
         let mut new_meta = meta.clone();
@@ -2610,7 +2639,7 @@ impl ColumnarCollection {
             )));
         }
         let pending = PendingBuild {
-            id: uuid7::uuid7().to_string(),
+            id: new_uuid_v7_string(),
             index_type,
             started_at: chrono::Utc::now().timestamp(),
         };
@@ -4615,6 +4644,45 @@ impl ColumnarCollection {
             .map_err(|e| DbError::InternalError(e.to_string()))?;
         let mut new_meta = meta.clone();
         new_meta.sharding = Some(shards);
+        let mut batch = KvBatch::default();
+        self.stage_meta(&cf, &mut batch, &new_meta)?;
+        self.db
+            .write(batch)
+            .map_err(|e| DbError::InternalError(e.to_string()))?;
+        *meta = new_meta;
+        Ok(())
+    }
+
+    /// True while this physical shard is being rebuilt from a peer.
+    pub fn is_recovering(&self) -> bool {
+        self.meta.read().map(|m| m.recovering).unwrap_or(false)
+    }
+
+    /// Persist whether this physical shard is currently rebuilding.
+    /// Reads disk metadata strictly so IO or deserialization failures never
+    /// cause stale in-memory metadata to overwrite newer fields.
+    pub fn set_recovering(&self, recovering: bool) -> DbResult<()> {
+        let shared = self.shared_write_lock();
+        let _shared_guard = shared.lock();
+        let cf = self.ks.handle(&self.db).ok_or_else(|| self.not_found())?;
+        let mut meta = self
+            .meta
+            .write()
+            .map_err(|e| DbError::InternalError(e.to_string()))?;
+        let meta_key = format!("{}{}", COL_META_PREFIX, self.name);
+        let bytes = self
+            .db
+            .get_ks(&cf, meta_key.as_bytes())
+            .map_err(|e| DbError::InternalError(format!("read columnar meta: {e}")))?
+            .ok_or_else(|| self.not_found())?;
+        let disk_meta: ColumnarCollectionMeta = serde_json::from_slice(&bytes)
+            .map_err(|e| DbError::InternalError(format!("decode columnar meta: {e}")))?;
+        *meta = disk_meta;
+        if meta.recovering == recovering {
+            return Ok(());
+        }
+        let mut new_meta = meta.clone();
+        new_meta.recovering = recovering;
         let mut batch = KvBatch::default();
         self.stage_meta(&cf, &mut batch, &new_meta)?;
         self.db

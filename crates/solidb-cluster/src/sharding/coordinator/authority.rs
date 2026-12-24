@@ -273,6 +273,16 @@ impl ShardCoordinator {
     /// writes allowed again. Moving documents between shards while they
     /// were written put keys in shards they do not route to and lost others.
     async fn reshard_as_authority(&self, table: ShardTable, new_shards: u16) -> Result<(), String> {
+        if let Ok(db) = self.storage.get_database(&table.database) {
+            if let Ok(coll) = db.get_collection(&table.collection) {
+                if coll.get_type() == "blob" {
+                    return Err(format!(
+                        "resharding blob collection {}.{} is not supported yet (chunk copy missing)",
+                        table.database, table.collection
+                    ));
+                }
+            }
+        }
         tracing::warn!(
             "PLACEMENT: {}.{} goes from {} to {} shards; writes refused meanwhile",
             table.database,
@@ -372,13 +382,17 @@ impl ShardCoordinator {
         let Ok(db) = self.storage.get_database(&table.database) else {
             return;
         };
+        let coll_type = db
+            .get_collection(&table.collection)
+            .ok()
+            .map(|c| c.get_type());
         for shard in 0..table.num_shards {
             if !table.holders(shard).contains(&me) {
                 continue;
             }
             let physical = format!("{}_s{}", table.collection, shard);
             if db.get_collection(&physical).is_err() {
-                let _ = db.create_collection(physical, None);
+                let _ = db.create_collection(physical, coll_type.clone());
             }
         }
     }
@@ -523,8 +537,9 @@ impl ShardCoordinator {
             })?;
         let physical = format!("{}_s{}", collection, shard);
         let db = self.storage.get_database(database)?;
+        let logical_type = db.get_collection(collection).ok().map(|c| c.get_type());
         if db.get_collection(&physical).is_err() {
-            db.create_collection(physical.clone(), None)?;
+            db.create_collection(physical.clone(), logical_type)?;
         }
         let local = db.get_collection(&physical)?;
         // What this copy held before: a document the source no longer has
@@ -546,6 +561,37 @@ impl ShardCoordinator {
             .await
             .map_err(|e| crate::error::DbError::InternalError(e.to_string()))??
         };
+        let is_blob = local.get_type() == "blob";
+        if is_blob {
+            // Blob shards must copy binary chunks as well as metadata; a
+            // cursor query only returns metadata documents.
+            let url = crate::cluster::http::peer_url(
+                &address,
+                &format!("/_api/database/{}/collection/{}/export", database, physical),
+            );
+            let resp = get_http_client()
+                .get(&url)
+                .header("X-Cluster-Secret", self.cluster_secret())
+                .header("X-Shard-Direct", "true")
+                .timeout(crate::cluster::http::stream_timeout())
+                .send()
+                .await
+                .map_err(|e| {
+                    crate::error::DbError::Unavailable(format!(
+                        "blob export of {physical} from {source}: {e}"
+                    ))
+                })?;
+            if !resp.status().is_success() {
+                return Err(crate::error::DbError::Unavailable(format!(
+                    "blob export of {physical} from {source}: HTTP {}",
+                    resp.status()
+                )));
+            }
+            let copied =
+                crate::sharding::export_stream::import_export_response(resp, &local).await?;
+            crate::storage::query_cache::get_query_cache().invalidate_collection(&physical);
+            return Ok(copied);
+        }
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let secret = self.cluster_secret();
         let client = get_http_client();
@@ -614,10 +660,30 @@ impl ShardCoordinator {
         // Held here, not at the source: deleted there. Not one written here
         // since the copy began (its revision changed): a write passed on
         // during the copy, after the source was read.
-        let gone: Vec<(String, String)> = held
-            .into_iter()
-            .filter(|(k, _)| !seen.contains(k))
-            .collect();
+        // Never wipe a populated replica from a completely empty source
+        // (e.g. a primary that lost its disk and restarted empty before
+        // catching up), and never delete blob docs here since this cursor
+        // copy does not carry binary chunks.
+        let is_blob = local.get_type() == "blob";
+        let skip_prune = (seen.is_empty() && !held.is_empty())
+            || is_blob
+            || self
+                .cluster_manager
+                .as_ref()
+                .is_some_and(|m| m.started_empty());
+        let gone: Vec<(String, String)> = if skip_prune {
+            if seen.is_empty() && !held.is_empty() {
+                tracing::warn!(
+                    "SHARD: {database}.{collection} s{shard}: refusing to delete {} local document(s) because source {source} is empty",
+                    held.len()
+                );
+            }
+            Vec::new()
+        } else {
+            held.into_iter()
+                .filter(|(k, _)| !seen.contains(k))
+                .collect()
+        };
         if !gone.is_empty() {
             let coll = local.clone();
             tokio::task::spawn_blocking(move || {
@@ -648,6 +714,13 @@ impl ShardCoordinator {
     /// promoted. Each tick, on every node.
     pub async fn catch_up_missed(&self) {
         self.refill_own_replicas().await;
+        if self
+            .cluster_manager
+            .as_ref()
+            .is_some_and(|m| m.started_empty())
+        {
+            return;
+        }
         let pending: Vec<(String, String, u16, String)> = self
             .missed
             .read()
@@ -716,6 +789,56 @@ impl ShardCoordinator {
                     continue;
                 }
                 if a.primary_node == local {
+                    let started_empty = self
+                        .cluster_manager
+                        .as_ref()
+                        .is_some_and(|m| m.started_empty());
+                    if started_empty {
+                        // This node started from an empty data directory and
+                        // remained primary (fast restart under the placement
+                        // eviction timeout): NEVER tell replicas to refill
+                        // from us. Refill ourselves from a surviving replica.
+                        let mut refilled_from = None;
+                        for replica in a.replica_nodes.iter().filter(|r| *r != &local) {
+                            match self
+                                .copy_shard_in(&table.database, &table.collection, *shard, replica)
+                                .await
+                            {
+                                Ok(n) => {
+                                    tracing::info!(
+                                        "SHARD: {}.{} s{}: empty restarted primary refilled from replica {replica} ({n} document(s) applied)",
+                                        table.database,
+                                        table.collection,
+                                        shard
+                                    );
+                                    refilled_from = Some(replica.clone());
+                                    break;
+                                }
+                                Err(e) => tracing::debug!(
+                                    "SHARD: {}.{} s{}: empty primary not refilled from replica {replica} yet: {e}",
+                                    table.database,
+                                    table.collection,
+                                    shard
+                                ),
+                            }
+                        }
+                        if refilled_from.is_some() || !a.replica_nodes.iter().any(|r| *r != local) {
+                            if refilled_from.is_some() {
+                                // Also queue our replicas to catch up any
+                                // writes that landed on us while starting.
+                                let mut missed =
+                                    self.missed.write().unwrap_or_else(|e| e.into_inner());
+                                for r in &a.replica_nodes {
+                                    missed.insert((id.0.clone(), id.1.clone(), *shard, r.clone()));
+                                }
+                            }
+                            self.refilled
+                                .write()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(id);
+                        }
+                        continue;
+                    }
                     // A primary that starts does not know what its replicas
                     // missed before (its list was in memory, or its release
                     // kept none): each is refilled from here once.
@@ -757,6 +880,46 @@ impl ShardCoordinator {
                         shard,
                         a.primary_node
                     ),
+                }
+            }
+        }
+        let tables = self.all_tables();
+        let joining = self
+            .cluster_manager
+            .as_ref()
+            .is_some_and(|m| m.is_joining());
+        let all_sharded_have_tables = self.storage.list_databases().into_iter().all(|db_name| {
+            let Ok(db) = self.storage.get_database(&db_name) else {
+                return true;
+            };
+            db.list_collections().into_iter().all(|coll_name| {
+                if coll_name.starts_with('_') {
+                    return true;
+                }
+                let Ok(coll) = db.get_collection(&coll_name) else {
+                    return true;
+                };
+                if coll.get_shard_config().is_some_and(|c| c.num_shards > 0) {
+                    self.get_shard_table(&db_name, &coll_name)
+                        .is_some_and(|t| t.version > 0)
+                } else {
+                    true
+                }
+            })
+        });
+        let all_done = !joining
+            && all_sharded_have_tables
+            && tables.iter().all(|t| {
+                let refilled = self.refilled.read().unwrap_or_else(|e| e.into_inner());
+                (0..t.num_shards)
+                    .filter(|s| t.holders(*s).contains(&local))
+                    .all(|s| refilled.contains(&(t.database.clone(), t.collection.clone(), s)))
+            });
+        if all_done {
+            if let Some(m) = &self.cluster_manager {
+                if m.started_empty() {
+                    m.clear_started_empty();
+                    tracing::info!("SHARD: initial recovery complete; clearing started_empty");
                 }
             }
         }

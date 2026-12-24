@@ -198,13 +198,20 @@ pub async fn import_export_response(
     let mut batch_docs: Vec<(String, Value)> = Vec::with_capacity(BATCH);
     let mut total_copied = 0usize;
 
-    fn apply(items: Vec<ExportItem>, coll: &Collection, batch_docs: &mut Vec<(String, Value)>) {
+    fn apply(
+        items: Vec<ExportItem>,
+        coll: &Collection,
+        batch_docs: &mut Vec<(String, Value)>,
+    ) -> Result<(), DbError> {
         for item in items {
             match item {
                 ExportItem::BlobChunk { key, index, data } => {
-                    if let Err(e) = coll.put_blob_chunk(&key, index, &data) {
-                        tracing::error!("HEAL: Failed to write chunk {} for {}: {}", index, key, e);
-                    }
+                    coll.put_blob_chunk(&key, index, &data).map_err(|e| {
+                        DbError::InternalError(format!(
+                            "HEAL: Failed to write chunk {} for {}: {}",
+                            index, key, e
+                        ))
+                    })?;
                 }
                 ExportItem::Doc(mut doc) => {
                     // Clean metadata (same as import)
@@ -224,20 +231,22 @@ pub async fn import_export_response(
                 }
             }
         }
+        Ok(())
     }
 
-    fn flush(coll: &Collection, batch_docs: &mut Vec<(String, Value)>, total: &mut usize) {
+    fn flush(
+        coll: &Collection,
+        batch_docs: &mut Vec<(String, Value)>,
+        total: &mut usize,
+    ) -> Result<(), DbError> {
         if batch_docs.is_empty() {
-            return;
+            return Ok(());
         }
         let count = batch_docs.len();
-        if let Err(e) =
-            crate::storage::change_hook::quietly(|| coll.upsert_batch(std::mem::take(batch_docs)))
-        {
-            tracing::error!("HEAL: Batch upsert failed: {}", e);
-        } else {
-            *total += count;
-        }
+        coll.upsert_replicated(std::mem::take(batch_docs))
+            .map_err(|e| DbError::InternalError(format!("HEAL: Batch upsert failed: {}", e)))?;
+        *total += count;
+        Ok(())
     }
 
     loop {
@@ -245,7 +254,7 @@ pub async fn import_export_response(
             Ok(Some(c)) => c,
             Ok(None) => break,
             Err(e) => {
-                flush(coll, &mut batch_docs, &mut total_copied);
+                let _ = flush(coll, &mut batch_docs, &mut total_copied);
                 return Err(DbError::InternalError(format!(
                     "Export stream failed after {} docs: {}",
                     total_copied, e
@@ -255,9 +264,9 @@ pub async fn import_export_response(
         let items = parser
             .feed(&chunk)
             .map_err(|e| DbError::InternalError(format!("Export stream rejected: {}", e)))?;
-        apply(items, coll, &mut batch_docs);
+        apply(items, coll, &mut batch_docs)?;
         if batch_docs.len() >= BATCH {
-            flush(coll, &mut batch_docs, &mut total_copied);
+            flush(coll, &mut batch_docs, &mut total_copied)?;
         }
     }
 
@@ -265,11 +274,14 @@ pub async fn import_export_response(
     let items = parser
         .finish()
         .map_err(|e| DbError::InternalError(format!("Export stream rejected: {}", e)))?;
-    apply(items, coll, &mut batch_docs);
-    flush(coll, &mut batch_docs, &mut total_copied);
+    apply(items, coll, &mut batch_docs)?;
+    flush(coll, &mut batch_docs, &mut total_copied)?;
 
     if malformed > 0 {
-        tracing::warn!("HEAL: skipped {} malformed export line(s)", malformed);
+        return Err(DbError::InternalError(format!(
+            "HEAL: export stream contained {} malformed line(s)",
+            malformed
+        )));
     }
     Ok(total_copied)
 }

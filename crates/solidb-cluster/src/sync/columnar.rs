@@ -194,6 +194,28 @@ pub fn create(
     Ok(col)
 }
 
+/// Create a local physical columnar shard with `recovering = true` persisted
+/// in its initial metadata write (not logged).
+pub fn create_recovering(
+    db: &Database,
+    name: &str,
+    columns: Vec<ColumnDef>,
+    compression: CompressionType,
+) -> DbResult<ColumnarCollection> {
+    if db.get_collection(name).is_ok() {
+        return Err(DbError::CollectionAlreadyExists(name.to_string()));
+    }
+    db.create_collection(backing(name), None)?;
+    ColumnarCollection::new_with_recovering(
+        name.to_string(),
+        &db.name,
+        db.db_arc(),
+        columns,
+        compression,
+        true,
+    )
+}
+
 /// Drop a columnar collection on this node and log it for the peers. A
 /// collection with branches is not dropped; a branch is, and its parent
 /// forgets it.
@@ -235,12 +257,24 @@ pub fn insert(
     name: &str,
     rows: Vec<Value>,
 ) -> DbResult<Vec<String>> {
+    insert_with_sequence(db, log, name, rows).map(|(ids, _)| ids)
+}
+
+/// Insert rows on this node and log each under its id. Returns the ids and
+/// the last log sequence written (if replicated).
+pub fn insert_with_sequence(
+    db: &Database,
+    log: Option<&SyncLog>,
+    name: &str,
+    rows: Vec<Value>,
+) -> DbResult<(Vec<String>, Option<u64>)> {
+    refuse_if_sharded(db, name, "direct columnar insert")?;
     let col = ColumnarCollection::load(name.to_string(), &db.name, db.db_arc())?;
     let Some(log) = writing_for(log, db, name) else {
         let ids = col.insert_rows(rows)?;
         col.refresh_stale_indexes();
         announce(db, name, ChangeType::Insert, ids.len(), &ids);
-        return Ok(ids);
+        return Ok((ids, None));
     };
     // Encoded before the insert, which takes the rows.
     let encoded: Vec<Option<Vec<u8>>> = rows.iter().map(|r| serde_json::to_vec(r).ok()).collect();
@@ -249,6 +283,7 @@ pub fn insert(
     // `?rebuild=true`, it is not logged: a peer rebuilds its own).
     col.refresh_stale_indexes();
     let mut entries = Vec::with_capacity(LOG_BATCH.min(ids.len()));
+    let mut last_seq = None;
     for (id, data) in ids.iter().zip(encoded) {
         entries.push(LogEntry::new_op(
             db.name.as_str(),
@@ -258,12 +293,14 @@ pub fn insert(
             data,
         ));
         if entries.len() == LOG_BATCH {
-            log.append_batch(std::mem::take(&mut entries));
+            last_seq = Some(log.append_batch(std::mem::take(&mut entries)));
         }
     }
-    log.append_batch(entries);
+    if !entries.is_empty() {
+        last_seq = Some(log.append_batch(entries));
+    }
     announce(db, name, ChangeType::Insert, ids.len(), &ids);
-    Ok(ids)
+    Ok((ids, last_seq))
 }
 
 /// Tell the subscribers of a columnar collection (a changefeed, a live
@@ -563,6 +600,13 @@ pub fn apply_truncate(db: &Database, name: &str) -> DbResult<()> {
 /// its start by a joining node, and creating it again would reset the row
 /// count of one that has rows.
 pub fn apply_create(db: &Database, name: &str, data: &[u8]) -> DbResult<()> {
+    apply_create_inner(db, name, data, false)
+}
+
+/// Same as [`apply_create`], persisting `recovering = true` when a new
+/// columnar collection is created so a mid-transfer disconnect during full
+/// sync never exposes a partial collection as complete.
+fn apply_create_inner(db: &Database, name: &str, data: &[u8], recovering: bool) -> DbResult<()> {
     let definition: Definition = serde_json::from_slice(data)?;
     if let Ok(col) = ColumnarCollection::load(name.to_string(), &db.name, db.db_arc()) {
         // What a full sync says of the retention holds for a collection
@@ -575,12 +619,13 @@ pub fn apply_create(db: &Database, name: &str, data: &[u8]) -> DbResult<()> {
     // The backing collection may be left from a create that stopped half
     // way; `new` says so if it is really missing.
     let _ = db.create_collection(backing(name), None);
-    let col = ColumnarCollection::new(
+    let col = ColumnarCollection::new_with_recovering(
         name.to_string(),
         &db.name,
         db.db_arc(),
         definition.columns,
         definition.compression,
+        recovering,
     )?;
     col.set_retention(definition.retention_secs)?;
     if let Some(sharding) = definition.sharding {
@@ -842,7 +887,7 @@ pub fn apply_full_sync_part(
 ) -> DbResult<()> {
     use super::protocol::ColumnarPart;
     match part {
-        ColumnarPart::Definition(data) => apply_create(db, name, &data),
+        ColumnarPart::Definition(data) => apply_create_inner(db, name, &data, true),
         ColumnarPart::Rows {
             data, compressed, ..
         } => {

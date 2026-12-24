@@ -1766,7 +1766,16 @@ impl ShardCoordinator {
 
         // Process local batches and forward to replicas
 
-        for (shard_id, physical_coll, batch) in local_batches {
+        for (_shard_id, physical_coll, batch) in local_batches {
+            if let Err(e) = self.check_primary(database, &physical_coll) {
+                tracing::warn!(
+                    "INSERT: refusing local batch for {} because placement changed: {}",
+                    physical_coll,
+                    e
+                );
+                total_fail += batch.len();
+                continue;
+            }
             let db = self.storage.get_database(database)?;
             let coll = db.get_collection(&physical_coll)?;
 
@@ -1784,67 +1793,54 @@ impl ShardCoordinator {
                 .filter(|(key, _)| !key.is_empty())
                 .collect();
 
-            match coll.upsert_batch(keyed_docs) {
+            let batch_keys: Vec<String> = keyed_docs.iter().map(|(k, _)| k.clone()).collect();
+            match coll.upsert_batch_primary(keyed_docs) {
                 Ok(count) => {
                     // NOTE: Do NOT log to replication log for sharded data!
                     // Shard data is partitioned - each node only stores its assigned shards.
-                    // Instead, forward to REPLICA nodes for fault tolerance.
-                    total_success += count;
-
-                    // Forward to replica nodes for fault tolerance
-                    if let Some(assignment) = table.assignments.get(&shard_id) {
-                        if !assignment.replica_nodes.is_empty() {
-                            if let Some(mgr) = &self.cluster_manager {
-                                for replica_node in &assignment.replica_nodes {
-                                    if let Some(addr) = mgr.get_node_api_address(replica_node) {
-                                        let url = crate::cluster::http::peer_url(
-                                            &addr,
-                                            &format!(
-                                                "/_api/database/{}/document/{}/_replica",
-                                                database, physical_coll
-                                            ),
-                                        );
-                                        tracing::debug!(
-                                            "REPLICA: Forwarding {} docs to replica {} at {}",
-                                            batch.len(),
-                                            physical_coll,
-                                            addr
-                                        );
-
-                                        let client = client.clone();
-                                        let secret = secret.clone();
-                                        let batch = batch.clone();
-                                        let replica = replica_node.clone();
-
-                                        let future = async move {
-                                            // Replica failures are logged but don't affect success count
-                                            match client
-                                                .post(&url)
-                                                .header("X-Shard-Direct", "true")
-                                                .header("X-Cluster-Secret", &secret)
-                                                .json(&batch)
-                                                .send()
-                                                .await
-                                            {
-                                                Ok(r) if r.status().is_success() => {}
-                                                Ok(r) => tracing::warn!(
-                                                    "REPLICA: forward of {} docs to {} failed: {}",
-                                                    batch.len(),
-                                                    replica,
-                                                    r.status()
-                                                ),
-                                                Err(e) => tracing::warn!(
-                                                    "REPLICA: forward of {} docs to {} failed: {}",
-                                                    batch.len(),
-                                                    replica,
-                                                    e
-                                                ),
-                                            }
-                                        };
-                                        spawn_replica_forward(future).await;
-                                    }
+                    // Forward the exact stored documents (with primary `_rev`/timestamps)
+                    // through `replicate_if_primary`, which covers `table.holders()`
+                    // (including syncing copies), sends the table version, and records `missed`.
+                    let stored_ops: Result<Vec<(String, Option<serde_json::Value>)>, _> =
+                        batch_keys
+                            .iter()
+                            .map(|k| match coll.get(k) {
+                                Ok(d) => Ok((k.clone(), Some(d.to_value()))),
+                                // Concurrent DELETE removed the key between upsert and read-back;
+                                // replicate the absence instead of failing the rest of the batch.
+                                Err(crate::error::DbError::DocumentNotFound(_)) => {
+                                    Ok((k.clone(), None))
                                 }
-                            }
+                                Err(e) => Err(e),
+                            })
+                            .collect();
+                    let stored_ops = match stored_ops {
+                        Ok(ops) => ops,
+                        Err(e) => {
+                            tracing::warn!(
+                                "REPLICA: failed to read back stored docs for {}: {}",
+                                physical_coll,
+                                e
+                            );
+                            total_fail += batch.len();
+                            continue;
+                        }
+                    };
+                    match self
+                        .replicate_if_primary(database, &physical_coll, stored_ops)
+                        .await
+                    {
+                        Ok(()) => {
+                            total_success += count;
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                "REPLICA: batch replication of {} docs for {} failed: {}",
+                                batch.len(),
+                                physical_coll,
+                                e
+                            );
+                            total_fail += batch.len();
                         }
                     }
                 }
@@ -1967,7 +1963,7 @@ impl ShardCoordinator {
                     }
                 };
 
-                match coll.upsert_batch(batch) {
+                match coll.upsert_replicated(batch) {
                     Ok(_) => {
                         // All docs in batch succeeded (local atomic batch)
                         successful_keys.extend(batch_keys);
@@ -2137,10 +2133,38 @@ impl ShardCoordinator {
         if ops.is_empty() {
             return Ok(());
         }
+        // Chunk large batches (max 500 ops / ~4 MiB serialized) so replicas
+        // never hit the 10 MiB body limit or single-POST 5 s timeout.
+        const MAX_CHUNK_OPS: usize = 500;
+        const MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
+        if ops.len() > MAX_CHUNK_OPS {
+            let mut first_err = None;
+            for chunk in ops.chunks(MAX_CHUNK_OPS) {
+                if let Err(e) =
+                    Box::pin(self.replicate_if_primary(database, physical, chunk.to_vec())).await
+                {
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+            }
+            return match first_err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            };
+        }
         let body: Vec<serde_json::Value> = ops
             .iter()
             .map(|(key, doc)| serde_json::json!({"key": key, "doc": doc}))
             .collect();
+        let body_bytes = serde_json::to_vec(&body).map(|b| b.len()).unwrap_or(0);
+        if body_bytes > MAX_CHUNK_BYTES && ops.len() > 1 {
+            let mid = ops.len() / 2;
+            let (left, right) = ops.split_at(mid);
+            let r1 = Box::pin(self.replicate_if_primary(database, physical, left.to_vec())).await;
+            let r2 = Box::pin(self.replicate_if_primary(database, physical, right.to_vec())).await;
+            return r1.and(r2);
+        }
         let secret = self.cluster_secret();
         let client = get_http_client();
         let local = self.my_node_id();
@@ -2150,12 +2174,23 @@ impl ShardCoordinator {
             let Some(table) = self.get_shard_table(database, logical) else {
                 return Ok(());
             };
+            if table.frozen {
+                return Err(crate::error::DbError::Unavailable(format!(
+                    "{logical} is being resharded; outcome unknown until checked"
+                )));
+            }
             let Some(assignment) = table.assignments.get(&shard) else {
                 return Ok(());
             };
             if assignment.primary_node != local && assignment.primary_node != "local" {
                 // The placement moved the shard while this write was made:
                 // nothing here says the new holders have it.
+                if table.version > 0 {
+                    return Err(crate::error::DbError::Unavailable(format!(
+                        "shard {physical}: placement moved primary from {local} to {}; outcome unknown until checked",
+                        assignment.primary_node
+                    )));
+                }
                 if attempt == 0 {
                     return Ok(());
                 }
@@ -2601,23 +2636,44 @@ impl ShardCoordinator {
                 .to_string()
         };
 
-        // 2. Route to Shard ID
-        let shard_id =
-            ShardRouter::route_zoned(&shard_key_value, config.num_shards, config.zones.as_ref());
-
-        // 3. Get Physical Collection Name
-        let physical_coll = format!("{}_s{}", collection, shard_id);
-
-        // 4. Find Primary Node
+        // 2. Get shard table first and route using the authoritative
+        // `table.num_shards` (never a config that may be mid-change).
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        let shard_id =
+            ShardRouter::route_zoned(&shard_key_value, table.num_shards, table.zones.as_ref());
+
+        // 3. Get Physical Collection Name
+        let physical_coll = format!("{}_s{}", collection, shard_id);
 
         let assignment = table.assignments.get(&shard_id).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard assignment not found".to_string())
         })?;
 
-        let primary_node = &assignment.primary_node;
+        if table.frozen {
+            return Err(crate::error::DbError::Unavailable(format!(
+                "shard {physical_coll}: collection {database}.{collection} is frozen during placement change; retry"
+            )));
+        }
+
+        let table_version = table.version;
+        let holders = table.holders(shard_id);
+        let primary_node = assignment.primary_node.clone();
+        let replica_nodes: Vec<String> =
+            holders.into_iter().filter(|n| n != &primary_node).collect();
+
+        // Enforce replication factor on degraded shards when the cluster has
+        // enough nodes to satisfy it: never ack RF >= 2 with a single copy.
+        if let Some(mgr) = &self.cluster_manager {
+            let required = config.replication_factor.min(mgr.cluster_size() as u16);
+            if required >= 2 && (1 + replica_nodes.len() as u16) < required {
+                return Err(crate::error::DbError::Unavailable(format!(
+                    "shard {physical_coll}: only {} healthy holder(s) for RF={required}; retry once placement recovers",
+                    1 + replica_nodes.len()
+                )));
+            }
+        }
 
         // 5. Check if Local
         let local_id = if let Some(mgr) = &self.cluster_manager {
@@ -2626,7 +2682,7 @@ impl ShardCoordinator {
             "local".to_string()
         };
 
-        if primary_node == &local_id || primary_node == "local" {
+        let result_doc = if primary_node == local_id || primary_node == "local" {
             // Write to LOCAL physical shard
             let db = self.storage.get_database(database)?;
             let coll = db.get_collection(&physical_coll)?;
@@ -2637,15 +2693,15 @@ impl ShardCoordinator {
             }
 
             // Store metadata document
-            let inserted = coll.insert(document)?;
+            let inserted = coll.insert(document.clone())?;
 
-            Ok(inserted.to_value())
+            inserted.to_value()
         } else {
             // A primary that is down takes no write until the writer node,
             // which decides placement (`placement_tick`), promotes a replica
             // and every node learns it from the table (card #1093).
             if let Some(mgr) = &self.cluster_manager {
-                if !mgr.is_node_healthy(primary_node) {
+                if !mgr.is_node_healthy(&primary_node) {
                     tracing::warn!(
                         "Primary {} is unhealthy for shard {}, waiting for a promotion",
                         primary_node,
@@ -2658,91 +2714,137 @@ impl ShardCoordinator {
                     )));
                 }
             }
-            let target_node = primary_node.clone();
-
             // FORWARD to Remote Primary
-            if let Some(mgr) = &self.cluster_manager {
-                if let Some(addr) = mgr.get_node_api_address(&target_node) {
-                    let client = get_http_client();
-                    let url = crate::cluster::http::peer_url(
-                        &addr,
-                        &format!("/_internal/blob/upload/{}/{}", database, physical_coll),
-                    );
+            let mgr = self.cluster_manager.as_ref().ok_or_else(|| {
+                crate::error::DbError::InternalError(
+                    "Cluster manager missing for remote blob upload".to_string(),
+                )
+            })?;
+            let addr = mgr.get_node_api_address(&primary_node).ok_or_else(|| {
+                crate::error::DbError::InternalError(format!(
+                    "Target node {} address unknown",
+                    primary_node
+                ))
+            })?;
+            self.send_blob_to_node(
+                &addr,
+                database,
+                &physical_coll,
+                &document,
+                &chunks,
+                table_version,
+            )
+            .await?
+        };
 
-                    // Create multipart form with metadata and chunks
-                    let mut form = reqwest::multipart::Form::new();
-
-                    // Add metadata
-                    let meta_json = serde_json::to_string(&document).map_err(|e| {
-                        crate::error::DbError::InternalError(format!(
-                            "Failed to serialize metadata: {}",
-                            e
-                        ))
-                    })?;
-                    let meta_part = reqwest::multipart::Part::text(meta_json)
-                        .mime_str("application/json")
-                        .map_err(|e| {
-                            crate::error::DbError::InternalError(format!("Invalid mime: {}", e))
-                        })?;
-                    form = form.part("metadata", meta_part);
-
-                    // Add chunks
+        // 6. Replicate to every replica of this shard (RF >= 2) before
+        // acknowledging, mirroring single-document sharded writes so a
+        // promoted replica or wiped primary never loses an acknowledged file.
+        if !replica_nodes.is_empty() {
+            for replica_node in &replica_nodes {
+                if replica_node == &primary_node {
+                    continue;
+                }
+                if replica_node == &local_id {
+                    let db = self.storage.get_database(database)?;
+                    let coll = match db.system_collection(&physical_coll) {
+                        Ok(c) => c,
+                        Err(_) => {
+                            db.create_collection(physical_coll.clone(), Some("blob".to_string()))?;
+                            db.system_collection(&physical_coll)?
+                        }
+                    };
                     for (chunk_index, chunk_data) in &chunks {
-                        let part = reqwest::multipart::Part::bytes(chunk_data.clone())
-                            .mime_str("application/octet-stream")
-                            .map_err(|e| {
-                                crate::error::DbError::InternalError(format!("Invalid mime: {}", e))
-                            })?;
-                        form = form.part(format!("chunk_{}", chunk_index), part);
+                        coll.put_blob_chunk(&key, *chunk_index, chunk_data)?;
                     }
-
-                    // Get Cluster Secret
-                    let secret = self.cluster_secret();
-
-                    let mut req_builder = client
-                        .post(&url)
-                        .header("X-Shard-Direct", "true")
-                        .header("X-Cluster-Secret", &secret)
-                        .timeout(std::time::Duration::from_secs(60));
-
-                    if let Some(trace_ctx) = crate::observability::get_current_trace_context() {
-                        req_builder = req_builder.header("traceparent", trace_ctx.to_header());
-                    }
-
-                    let res = req_builder.multipart(form).send().await.map_err(|e| {
-                        crate::error::DbError::InternalError(format!(
-                            "Blob upload forwarding failed: {}",
-                            e
+                    coll.insert_or_replace(document.clone())?;
+                } else if let Some(mgr) = &self.cluster_manager {
+                    let addr = mgr.get_node_api_address(replica_node).ok_or_else(|| {
+                        crate::error::DbError::Unavailable(format!(
+                            "shard {physical_coll}: replica {replica_node} address unknown"
                         ))
                     })?;
-
-                    let status = res.status();
-                    if status.is_success() {
-                        let val: serde_json::Value = res.json().await.map_err(|e| {
-                            crate::error::DbError::InternalError(format!(
-                                "Invalid blob upload response: {}",
-                                e
+                    self.send_blob_to_node(
+                        &addr,
+                        database,
+                        &physical_coll,
+                        &document,
+                        &chunks,
+                        table_version,
+                    )
+                    .await
+                    .map_err(|e| {
+                            crate::error::DbError::Unavailable(format!(
+                                "shard {physical_coll}: blob is on its primary but did not reach {replica_node}: {e}"
                             ))
                         })?;
-                        Ok(val)
-                    } else {
-                        let error_text = res.text().await.unwrap_or_default();
-                        Err(crate::error::DbError::InternalError(format!(
-                            "Remote blob upload failed: {} - {}",
-                            status, error_text
-                        )))
-                    }
-                } else {
-                    Err(crate::error::DbError::InternalError(format!(
-                        "Target node {} address unknown",
-                        target_node
-                    )))
                 }
-            } else {
-                Err(crate::error::DbError::InternalError(
-                    "Cluster manager missing for remote blob upload".to_string(),
-                ))
             }
+        }
+
+        Ok(result_doc)
+    }
+
+    async fn send_blob_to_node(
+        &self,
+        addr: &str,
+        database: &str,
+        physical_coll: &str,
+        document: &serde_json::Value,
+        chunks: &[(u32, Vec<u8>)],
+        table_version: u64,
+    ) -> Result<serde_json::Value, crate::error::DbError> {
+        let client = get_http_client();
+        let url = crate::cluster::http::peer_url(
+            addr,
+            &format!("/_internal/blob/upload/{}/{}", database, physical_coll),
+        );
+
+        let mut form = reqwest::multipart::Form::new();
+        let meta_json = serde_json::to_string(document).map_err(|e| {
+            crate::error::DbError::InternalError(format!("Failed to serialize metadata: {}", e))
+        })?;
+        let meta_part = reqwest::multipart::Part::text(meta_json)
+            .mime_str("application/json")
+            .map_err(|e| crate::error::DbError::InternalError(format!("Invalid mime: {}", e)))?;
+        form = form.part("metadata", meta_part);
+
+        for (chunk_index, chunk_data) in chunks {
+            let part = reqwest::multipart::Part::bytes(chunk_data.clone())
+                .mime_str("application/octet-stream")
+                .map_err(|e| {
+                    crate::error::DbError::InternalError(format!("Invalid mime: {}", e))
+                })?;
+            form = form.part(format!("chunk_{}", chunk_index), part);
+        }
+
+        let secret = self.cluster_secret();
+        let mut req_builder = client
+            .post(&url)
+            .header("X-Shard-Direct", "true")
+            .header("X-Shard-Table-Version", table_version.to_string())
+            .header("X-Cluster-Secret", &secret)
+            .timeout(std::time::Duration::from_secs(60));
+
+        if let Some(trace_ctx) = crate::observability::get_current_trace_context() {
+            req_builder = req_builder.header("traceparent", trace_ctx.to_header());
+        }
+
+        let res = req_builder.multipart(form).send().await.map_err(|e| {
+            crate::error::DbError::InternalError(format!("Blob upload forwarding failed: {}", e))
+        })?;
+
+        let status = res.status();
+        if status.is_success() {
+            res.json().await.map_err(|e| {
+                crate::error::DbError::InternalError(format!("Invalid blob upload response: {}", e))
+            })
+        } else {
+            let error_text = res.text().await.unwrap_or_default();
+            Err(crate::error::DbError::InternalError(format!(
+                "Remote blob upload failed: {} - {}",
+                status, error_text
+            )))
         }
     }
 
@@ -2751,182 +2853,231 @@ impl ShardCoordinator {
         &self,
         database: &str,
         collection: &str,
-        config: &CollectionShardConfig,
+        _config: &CollectionShardConfig,
         key: &str,
     ) -> Result<axum::response::Response, crate::error::DbError> {
         use crate::sharding::router::ShardRouter;
         use axum::response::Response;
 
-        // 1. Route to Shard ID using the blob key
-        let shard_id = ShardRouter::route_zoned(key, config.num_shards, config.zones.as_ref());
-
-        // 2. Get Physical Collection Name
-        let physical_coll = format!("{}_s{}", collection, shard_id);
-
-        // 3. Find Primary Node
+        // 1. Get shard table first and route using the authoritative
+        // `table.num_shards` (never a config that may be mid-change).
         let table = self.get_shard_table(database, collection).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard table not found".to_string())
         })?;
+        let shard_id = ShardRouter::route_zoned(key, table.num_shards, table.zones.as_ref());
+
+        // 2. Get Physical Collection Name
+        let physical_coll = format!("{}_s{}", collection, shard_id);
 
         let assignment = table.assignments.get(&shard_id).ok_or_else(|| {
             crate::error::DbError::InternalError("Shard assignment not found".to_string())
         })?;
 
-        let primary_node = &assignment.primary_node;
+        let primary_node = assignment.primary_node.clone();
+        let replica_nodes = assignment.replica_nodes.clone();
 
-        // 4. Check if Local
+        // 4. Try primary first, then fall back to replicas if the primary
+        // is missing the blob (e.g. wiped node restarted before catch-up).
         let local_id = if let Some(mgr) = &self.cluster_manager {
             mgr.local_node_id()
         } else {
             "local".to_string()
         };
 
-        if primary_node == &local_id || primary_node == "local" {
-            // Serve from LOCAL physical shard
-            let db = self.storage.get_database(database)?;
-            let coll = db.get_collection(&physical_coll)?;
+        let candidates: Vec<String> = std::iter::once(primary_node).chain(replica_nodes).collect();
+        let mut saw_non_404 = false;
+        let mut last_err = DbError::DocumentNotFound(format!("Blob not found: {}", key));
 
-            // Check if blob exists
-            if coll.get(key).is_err() {
-                return Err(DbError::DocumentNotFound(format!(
-                    "Blob not found: {}",
-                    key
-                )));
-            }
-
-            // Get content type and filename from metadata
-            let content_type = if let Ok(doc) = coll.get(key) {
-                if let Some(v) = doc.get("type") {
-                    if let Some(s) = v.as_str() {
-                        s.to_string()
-                    } else {
-                        "application/octet-stream".to_string()
-                    }
-                } else {
-                    "application/octet-stream".to_string()
-                }
-            } else {
-                "application/octet-stream".to_string()
-            };
-
-            let file_name = if let Ok(doc) = coll.get(key) {
-                doc.get("name")
-                    .and_then(|v| v.as_str().map(|s| s.to_string()))
-            } else {
-                None
-            };
-
-            // Create streaming response
-            let key = key.to_string();
-            let stream = async_stream::stream! {
-                let mut chunk_idx = 0;
-                loop {
-                    match coll.get_blob_chunk(&key, chunk_idx) {
-                        Ok(Some(data)) => {
-                            yield Ok::<_, std::io::Error>(axum::body::Bytes::from(data));
-                            chunk_idx += 1;
-                        }
-                        Ok(None) => break, // End of chunks
-                        Err(e) => {
-                            yield Err(std::io::Error::other(e.to_string()));
-                            break;
-                        }
+        for node in candidates {
+            if node == local_id || node == "local" {
+                match self.serve_local_blob(database, &physical_coll, key) {
+                    Ok(resp) => return Ok(resp),
+                    Err(DbError::DocumentNotFound(_)) => {}
+                    Err(e) => {
+                        saw_non_404 = true;
+                        tracing::warn!(
+                            "Local shard {} failed serving blob {}: {e}; trying next holder",
+                            physical_coll,
+                            key
+                        );
+                        last_err = e;
                     }
                 }
-            };
-
-            let body = axum::body::Body::from_stream(stream);
-
-            let mut builder =
-                axum::response::Response::builder().header("Content-Type", content_type);
-
-            if let Some(name) = file_name {
-                let disposition = format!("attachment; filename=\"{}\"", name);
-                builder = builder.header("Content-Disposition", disposition);
-            }
-
-            Ok(builder
-                .body(body)
-                .map_err(|e| DbError::InternalError(format!("Failed to build response: {}", e)))?)
-        } else {
-            // FORWARD to Remote Primary
-            if let Some(mgr) = &self.cluster_manager {
-                if let Some(addr) = mgr.get_node_api_address(primary_node) {
-                    let client = get_http_client();
-                    let url = crate::cluster::http::peer_url(
-                        &addr,
-                        &format!("/_api/blob/{}/{}/{}", database, physical_coll, key),
-                    );
-
-                    // Get Cluster Secret
-                    let secret = self.cluster_secret();
-
-                    // `X-Shard-Direct` with the secret is what makes the
-                    // peer take this as a node's request: the secret alone
-                    // goes on to user authentication, which refused it, and
-                    // a blob whose shard is on another node could not be
-                    // downloaded through this one.
-                    let res = client
-                        .get(&url)
-                        .header("X-Shard-Direct", "true")
-                        .header("X-Cluster-Secret", &secret)
-                        .timeout(std::time::Duration::from_secs(60))
-                        .send()
-                        .await
-                        .map_err(|e| {
-                            crate::error::DbError::InternalError(format!(
-                                "Blob download forwarding failed: {}",
-                                e
-                            ))
-                        })?;
-
-                    if res.status().is_success() {
-                        // Convert reqwest response to axum response
+            } else if let Some(mgr) = &self.cluster_manager {
+                let Some(addr) = mgr.get_node_api_address(&node) else {
+                    saw_non_404 = true;
+                    last_err = crate::error::DbError::Unavailable(format!(
+                        "shard {physical_coll}: holder {node} address unknown"
+                    ));
+                    continue;
+                };
+                let client = get_http_client();
+                let url = crate::cluster::http::peer_url(
+                    &addr,
+                    &format!("/_api/blob/{}/{}/{}", database, physical_coll, key),
+                );
+                let secret = self.cluster_secret();
+                let res = client
+                    .get(&url)
+                    .header("X-Shard-Direct", "true")
+                    .header("X-Cluster-Secret", &secret)
+                    .timeout(std::time::Duration::from_secs(60))
+                    .send()
+                    .await;
+                match res {
+                    Ok(res) if res.status().is_success() => {
                         let status = res.status();
                         let headers = res.headers().clone();
-                        let body = res.bytes().await.map_err(|e| {
-                            crate::error::DbError::InternalError(format!(
-                                "Failed to read response body: {}",
-                                e
-                            ))
-                        })?;
-
-                        let mut response = Response::builder().status(status);
-
-                        // Copy headers
-                        for (key, value) in headers.iter() {
-                            if let Ok(val_str) = value.to_str() {
-                                response = response.header(key, val_str);
+                        match res.bytes().await {
+                            Ok(body) => {
+                                let mut response = Response::builder().status(status);
+                                for (k, v) in headers.iter() {
+                                    if let Ok(val_str) = v.to_str() {
+                                        response = response.header(k, val_str);
+                                    }
+                                }
+                                return response.body(axum::body::Body::from(body)).map_err(|e| {
+                                    DbError::InternalError(format!(
+                                        "Failed to build response: {}",
+                                        e
+                                    ))
+                                });
+                            }
+                            Err(e) => {
+                                saw_non_404 = true;
+                                tracing::warn!(
+                                    "Failed reading blob {} body from {node}: {e}; trying next holder",
+                                    key
+                                );
+                                last_err = crate::error::DbError::Unavailable(format!(
+                                    "Failed to read response body from {node}: {e}"
+                                ));
                             }
                         }
-
-                        let axum_response =
-                            response.body(axum::body::Body::from(body)).map_err(|e| {
-                                crate::error::DbError::InternalError(format!(
-                                    "Failed to build response: {}",
-                                    e
-                                ))
-                            })?;
-
-                        Ok(axum_response)
-                    } else {
-                        Err(crate::error::DbError::InternalError(format!(
-                            "Remote blob download failed: {}",
-                            res.status()
-                        )))
                     }
-                } else {
-                    Err(crate::error::DbError::InternalError(format!(
-                        "Target node {} address unknown",
-                        primary_node
-                    )))
+                    Ok(res) if res.status() == reqwest::StatusCode::NOT_FOUND => {}
+                    Ok(res) => {
+                        saw_non_404 = true;
+                        last_err = crate::error::DbError::Unavailable(format!(
+                            "Remote blob download failed on {node}: {}",
+                            res.status()
+                        ));
+                    }
+                    Err(e) => {
+                        saw_non_404 = true;
+                        last_err = crate::error::DbError::Unavailable(format!(
+                            "Blob download forwarding failed to {node}: {e}"
+                        ));
+                    }
                 }
             } else {
-                Err(crate::error::DbError::InternalError(
+                saw_non_404 = true;
+                last_err = crate::error::DbError::Unavailable(
                     "Cluster manager missing for remote blob download".to_string(),
-                ))
+                );
             }
         }
+
+        if saw_non_404 {
+            Err(match last_err {
+                DbError::Unavailable(msg) => DbError::Unavailable(msg),
+                other => DbError::Unavailable(format!("blob {key} unavailable: {other}")),
+            })
+        } else {
+            Err(DbError::DocumentNotFound(format!(
+                "Blob not found: {}",
+                key
+            )))
+        }
+    }
+
+    fn serve_local_blob(
+        &self,
+        database: &str,
+        physical_coll: &str,
+        key: &str,
+    ) -> Result<axum::response::Response, crate::error::DbError> {
+        let db = self.storage.get_database(database)?;
+        let coll = db.get_collection(physical_coll)?;
+        let doc = coll
+            .get(key)
+            .map_err(|_| DbError::DocumentNotFound(format!("Blob not found: {}", key)))?;
+
+        let content_type = doc
+            .get("type")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .unwrap_or_else(|| "application/octet-stream".to_string());
+        let file_name = doc
+            .get("name")
+            .and_then(|v| v.as_str().map(|s| s.to_string()));
+        let expected_chunks = doc.get("chunks").and_then(|v| v.as_u64());
+        let expected_size = doc.get("size").and_then(|v| v.as_u64());
+
+        // Pass 1: verify every expected chunk exists and total byte size
+        // matches before returning 200 OK, dropping each chunk immediately
+        // so memory stays O(1 chunk) instead of O(entire blob).
+        let mut total_bytes = 0u64;
+        let mut chunk_count = 0u32;
+        loop {
+            match coll.get_blob_chunk(key, chunk_count) {
+                Ok(Some(data)) => {
+                    total_bytes += data.len() as u64;
+                    chunk_count += 1;
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    return Err(DbError::InternalError(format!(
+                        "Failed reading chunk {chunk_count} for blob {key}: {e}"
+                    )));
+                }
+            }
+        }
+        if let Some(exp) = expected_chunks {
+            if chunk_count as u64 != exp {
+                return Err(DbError::InternalError(format!(
+                    "Blob {key} missing chunks on local shard {physical_coll}: found {chunk_count}, expected {exp}"
+                )));
+            }
+        }
+        if let Some(exp) = expected_size {
+            if total_bytes != exp {
+                return Err(DbError::InternalError(format!(
+                    "Blob {key} size mismatch on local shard {physical_coll}: found {total_bytes} bytes, expected {exp}"
+                )));
+            }
+        }
+
+        // Pass 2: stream chunk-by-chunk once verified.
+        let key = key.to_string();
+        let stream = async_stream::stream! {
+            for chunk_idx in 0..chunk_count {
+                match coll.get_blob_chunk(&key, chunk_idx) {
+                    Ok(Some(data)) => yield Ok::<_, std::io::Error>(axum::body::Bytes::from(data)),
+                    Ok(None) => {
+                        yield Err(std::io::Error::new(
+                            std::io::ErrorKind::UnexpectedEof,
+                            format!("chunk {chunk_idx} vanished while streaming blob {key}"),
+                        ));
+                        break;
+                    }
+                    Err(e) => {
+                        yield Err(std::io::Error::other(e.to_string()));
+                        break;
+                    }
+                }
+            }
+        };
+
+        let mut builder = axum::response::Response::builder().header("Content-Type", content_type);
+        if let Some(name) = file_name {
+            builder = builder.header(
+                "Content-Disposition",
+                format!("attachment; filename=\"{}\"", name),
+            );
+        }
+        builder
+            .body(axum::body::Body::from_stream(stream))
+            .map_err(|e| DbError::InternalError(format!("Failed to build response: {}", e)))
     }
 
     /// Get a document with shard awareness

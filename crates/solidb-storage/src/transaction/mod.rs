@@ -22,8 +22,8 @@ impl TransactionId {
         use std::sync::atomic::{AtomicU64, Ordering};
         static LAST: AtomicU64 = AtomicU64::new(0);
 
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = crate::storage::SystemTime::now()
+            .duration_since(crate::storage::UNIX_EPOCH)
             .unwrap()
             .as_nanos() as u64;
 

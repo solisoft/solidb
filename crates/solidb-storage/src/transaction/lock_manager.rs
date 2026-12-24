@@ -1,8 +1,9 @@
 use super::TransactionId;
 use crate::error::{DbError, DbResult};
+use crate::storage::Instant;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LockType {
@@ -363,11 +364,18 @@ impl LockManager {
                 .wait_timeout(state, timeout)
                 .map_or_else(|p| p.into_inner().0, |(state, _)| state)
         };
-        let on_worker = tokio::runtime::Handle::try_current()
-            .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
-        if on_worker {
-            tokio::task::block_in_place(sleep)
-        } else {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let on_worker = tokio::runtime::Handle::try_current()
+                .is_ok_and(|h| h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+            if on_worker {
+                tokio::task::block_in_place(sleep)
+            } else {
+                sleep()
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
             sleep()
         }
     }

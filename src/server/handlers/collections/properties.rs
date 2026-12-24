@@ -183,6 +183,14 @@ pub async fn update_collection_properties(
     // collection) left a config of 0 shards behind, which made the database
     // refuse a rename as "sharded".
     if payload.num_shards.is_some() || payload.replication_factor.is_some() {
+        if let Some(new_shards) = payload.num_shards {
+            if collection.get_type() == "blob" && new_shards != old_num_shards {
+                return Err(DbError::BadRequest(format!(
+                    "resharding blob collection {}/{} is not supported yet (chunk copy missing)",
+                    db_name, coll_name
+                )));
+            }
+        }
         tracing::info!("Saving config: {:?}", config);
         database.configure_shards(&coll_name, &config)?;
     }

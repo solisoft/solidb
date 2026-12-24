@@ -497,6 +497,12 @@ const GLOBAL: &[(&str, &str, Level, &str)] = &[
         Level::Cluster,
         r#"{"term":1,"node":"n","candidate":"n","renew":false}"#,
     ),
+    (
+        "POST",
+        "/_api/cluster/writer-release",
+        Level::Cluster,
+        r#"{"term":1,"candidate":"n"}"#,
+    ),
     ("DELETE", "/_api/cursor/{id}", Level::Read, r#"{}"#),
     ("PUT", "/_api/cursor/{id}", Level::Read, r#"{}"#),
     ("POST", "/_api/database", Level::Admin, r#"{"name":"zz"}"#),

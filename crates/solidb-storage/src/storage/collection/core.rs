@@ -22,9 +22,14 @@ static CLOSING: Lazy<parking_lot::Mutex<std::collections::HashMap<usize, bool>>>
     Lazy::new(Default::default);
 
 /// A shutdown of `db` begins: from now on a count that changes in it
-/// clears the clean-shutdown marker, so that the next start recounts.
+/// clears the clean-shutdown marker, so that the next start recounts. A
+/// second shutdown path that begins closing keeps what the first saw: it
+/// used to forget it, and vouched for counts a late write had changed.
 pub fn begin_closing(db: &Arc<DB>) {
-    CLOSING.lock().insert(Arc::as_ptr(db) as usize, false);
+    CLOSING
+        .lock()
+        .entry(Arc::as_ptr(db) as usize)
+        .or_insert(false);
     CLOSING_ANY.store(true, Ordering::SeqCst);
 }
 
@@ -37,18 +42,25 @@ pub fn forget_closing(db: &Arc<DB>) {
     }
 }
 
-/// Whether a count of `db` changed since [`begin_closing`].
-pub fn changed_while_closing(db: &Arc<DB>) -> bool {
-    CLOSING
-        .lock()
+/// Run `vouch`, which writes the clean-shutdown marker, unless a count of
+/// `db` changed since [`begin_closing`]; whether it ran. A change that comes
+/// while it runs waits, then clears the marker it wrote: at no instant does
+/// the marker stand over a changed count, whenever the process exits.
+pub fn vouch_if_unchanged(db: &Arc<DB>, vouch: impl FnOnce()) -> bool {
+    let closing = CLOSING.lock();
+    let changed = closing
         .get(&(Arc::as_ptr(db) as usize))
         .copied()
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if !changed {
+        vouch();
+    }
+    !changed
 }
 
 fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
+    crate::storage::SystemTime::now()
+        .duration_since(crate::storage::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
 }
@@ -199,6 +211,7 @@ impl Collection {
             db,
             ks,
             doc_count: Arc::new(AtomicUsize::new(count)),
+            recounts: Arc::default(),
             chunk_count: Arc::new(AtomicUsize::new(0)),
             chunk_count_ready: Arc::new(AtomicBool::new(false)),
             count_dirty: Arc::new(AtomicBool::new(false)),
@@ -222,8 +235,19 @@ impl Collection {
     /// there (`doc:ttl_exp::…`) with an empty value; a serialized document is
     /// never empty, so skipping empty values excludes exactly those.
     pub fn count_doc_entries(db: &DB, cf: &KsCf) -> usize {
+        Self::count_doc_entries_at(db, cf, None)
+    }
+
+    /// [`Self::count_doc_entries`] as `snapshot` sees them.
+    pub(crate) fn count_doc_entries_at(
+        db: &DB,
+        cf: &KsCf,
+        snapshot: Option<&crate::storage::kv::KvSnapshot<'_>>,
+    ) -> usize {
         let prefix = DOC_PREFIX.as_bytes();
-        db.prefix_iterator_ks(cf, prefix)
+        let from =
+            crate::storage::kv::IterMode::From(prefix, crate::storage::kv::Direction::Forward);
+        db.iterator_ks_bounded_at(cf, from, None, None, snapshot)
             .take_while(|r| r.as_ref().is_ok_and(|(k, _)| k.starts_with(prefix)))
             .filter(|r| r.as_ref().is_ok_and(|(_, v)| !v.is_empty()))
             .count()
@@ -365,10 +389,7 @@ impl Collection {
                 );
             }
             // Update last flush time
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_secs();
+            let now = now_secs();
             self.last_flush_time.store(now, Ordering::Relaxed);
         }
     }
@@ -380,10 +401,7 @@ impl Collection {
             return; // Nothing to flush
         }
 
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let now = now_secs();
         let last = self.last_flush_time.load(Ordering::Relaxed);
 
         // Only flush if at least 1 second has passed
@@ -409,10 +427,7 @@ impl Collection {
         if !self.vec_dirty.load(Ordering::Relaxed) {
             return; // Nothing to persist
         }
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let now = now_secs();
         // Persist at most once per VEC_PERSIST_THROTTLE_SECS. This interval is
         // deliberately larger than one second: a single write batch against a
         // big index can itself take >1s (full-index re-serialize), so a 1s

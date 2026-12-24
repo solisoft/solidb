@@ -47,6 +47,17 @@ pub async fn upload_blob(
             coll
         }
         Err(DbError::CollectionNotFound(_)) => {
+            // Never auto-create a non-sharded blob collection when a shard
+            // table already exists for this name (the shard config may still
+            // be arriving via the sync log).
+            if let Some(ref coordinator) = state.shard_coordinator {
+                if coordinator.get_shard_table(&db_name, &coll_name).is_some() {
+                    return Err(DbError::Unavailable(format!(
+                        "Sharded blob collection {}/{} is still initializing on this node; retry",
+                        db_name, coll_name
+                    )));
+                }
+            }
             // Auto-create blob collection
             tracing::info!("Auto-creating blob collection {}/{}", db_name, coll_name);
             database.create_collection(coll_name.clone(), Some("blob".to_string()))?;
@@ -207,11 +218,13 @@ pub async fn upload_blob(
                     coll_name,
                     replication_factor
                 );
+                let mut replicated_chunks = 0usize;
                 for (chunk_idx, chunk_data) in &chunks_buffer {
                     let start_node = (*chunk_idx as usize) % peer_addresses.len();
+                    let mut chunk_ok = false;
                     for i in 0..replication_factor {
                         let node_addr = &peer_addresses[(start_node + i) % peer_addresses.len()];
-                        if let Err(e) = replicate_blob_to_node(
+                        match replicate_blob_to_node(
                             node_addr,
                             &db_name,
                             &coll_name,
@@ -222,14 +235,27 @@ pub async fn upload_blob(
                         )
                         .await
                         {
-                            tracing::warn!(
-                                "Failed to replicate chunk {} to {}: {} (chunk is safe locally)",
-                                chunk_idx,
-                                node_addr,
-                                e
-                            );
+                            Ok(()) => chunk_ok = true,
+                            Err(e) => {
+                                tracing::warn!(
+                                    "Failed to replicate chunk {} to {}: {} (chunk is safe locally)",
+                                    chunk_idx,
+                                    node_addr,
+                                    e
+                                );
+                            }
                         }
                     }
+                    if chunk_ok {
+                        replicated_chunks += 1;
+                    }
+                }
+                if replicated_chunks < chunks_buffer.len() {
+                    return Err(DbError::Unavailable(format!(
+                        "Blob chunks only reached {}/{} replicated copies; retry",
+                        replicated_chunks,
+                        chunks_buffer.len()
+                    )));
                 }
             }
         }
@@ -248,7 +274,27 @@ pub async fn upload_blob(
             timestamp: chrono::Utc::now().timestamp_millis() as u64,
             origin_sequence: None,
         };
-        let _ = log.append(entry);
+        let position = log.append(entry);
+        // Wait until a majority holds the metadata log entry before
+        // acknowledging (without triggering a writer step_down).
+        if let Some(ref mgr) = state.cluster_manager {
+            if mgr.cluster_size() > 1 {
+                let secret = state.cluster_secret();
+                if !mgr
+                    .await_majority(
+                        position,
+                        &secret,
+                        crate::server::writer_election::AWAIT_MAJORITY,
+                    )
+                    .await
+                {
+                    return Err(DbError::Unavailable(
+                        "Blob metadata did not reach a majority of the cluster yet; retry"
+                            .to_string(),
+                    ));
+                }
+            }
+        }
     }
 
     // Invalidate cached listings so the new file is immediately visible.

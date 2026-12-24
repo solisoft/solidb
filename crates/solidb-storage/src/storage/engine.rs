@@ -296,7 +296,7 @@ impl StorageEngine {
     /// that fails is logged and left as it was: its indexes still answer as
     /// they did, and the next start tries again.
     fn upgrade_index_codecs(&self) {
-        let started = std::time::Instant::now();
+        let started = crate::storage::Instant::now();
         let mut rebuilt = 0;
         for db_name in self.list_databases() {
             let Ok(db) = self.get_database(&db_name) else {
@@ -349,7 +349,7 @@ impl StorageEngine {
     }
 
     fn rebuild_all_vector_indexes(&self) {
-        let started = std::time::Instant::now();
+        let started = crate::storage::Instant::now();
         let mut rebuilt = 0;
         for db_name in self.list_databases() {
             let Ok(db) = self.get_database(&db_name) else {
@@ -460,13 +460,11 @@ impl StorageEngine {
         // Every cached count is now on disk, so the next startup can trust
         // them instead of walking every `doc:` key. Written *after* the flush
         // so the marker can never outrank the data it vouches for.
-        self.set_clean_shutdown_marker();
-        // A write counted between the flush above and the marker: the
-        // marker would vouch for a count without it.
-        if super::collection::core::changed_while_closing(&self.db) {
-            if let Some(meta_cf) = self.db.cf_handle(META_CF) {
-                let _ = self.db.delete_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes());
-            }
+        // Not when a write was counted since this began: the marker would
+        // vouch for a count without it.
+        if !super::collection::core::vouch_if_unchanged(&self.db, || {
+            self.set_clean_shutdown_marker()
+        }) {
             tracing::info!("Writes landed during the shutdown: the next start recounts");
         }
 
@@ -1300,7 +1298,7 @@ impl StorageEngine {
         operations: Vec<crate::transaction::Operation>,
         sync: bool,
     ) -> DbResult<()> {
-        self.apply_operations_checking_reads(operations, sync, &[])
+        self.apply_operations_checking_reads(operations, sync, &[], None)
     }
 
     /// [`Self::apply_operations_atomically`] for a transaction that tracked
@@ -1315,8 +1313,10 @@ impl StorageEngine {
         operations: Vec<crate::transaction::Operation>,
         sync: bool,
         reads: &[(String, Arc<super::keyspace::ReadTracker>)],
+        term: Option<u64>,
     ) -> DbResult<()> {
         let mut prepared = self.prepare_commit(operations, reads)?;
+        prepared.commit_under(&self.db, term)?;
         // A transaction that only read has nothing to write, or to sync.
         if !prepared.staged.is_empty() {
             let mut write_opts = crate::storage::kv::KvWriteOptions::default();
@@ -1352,9 +1352,15 @@ impl StorageEngine {
     /// Have `observer` told of every write a delete cascades into through a
     /// foreign key, once it is stored (`storage::foreign_keys`). The server
     /// uses it to put those writes in the replication log.
+    ///
+    /// Its second argument is the commit, when a cluster's writer made it
+    /// ([`Self::commit_transaction_under`]).
     pub fn observe_cascades(
         &self,
-        observer: impl Fn(Vec<super::foreign_keys::Cascaded>) + Send + Sync + 'static,
+        observer: impl Fn(Vec<super::foreign_keys::Cascaded>, Option<super::group_commit::Commit>)
+            + Send
+            + Sync
+            + 'static,
     ) {
         super::foreign_keys::observe_cascades(&self.db, Arc::new(observer));
     }
@@ -1364,6 +1370,18 @@ impl StorageEngine {
     /// it). Writes applied from another node are not told.
     pub fn set_change_hook(&self, hook: Arc<dyn super::change_hook::ChangeHook>) {
         super::change_hook::set(&self.db, hook);
+    }
+
+    /// The commits a previous run stored and may not have logged. Each is
+    /// to be logged, unless it is in the log, then forgotten
+    /// ([`Self::forget_unlogged`]).
+    pub fn unlogged_commits(&self) -> Vec<super::group_commit::UnloggedCommit> {
+        super::group_commit::unlogged_commits(&self.db, &|name| self.get_collection(name))
+    }
+
+    /// See [`Self::unlogged_commits`].
+    pub fn forget_unlogged(&self, commit: &super::group_commit::Commit) {
+        super::group_commit::forget_unlogged(&self.db, commit)
     }
 
     /// Say when the observer of [`Self::observe_cascades`] wants the writes
@@ -1390,7 +1408,14 @@ impl StorageEngine {
     /// Whether commits can be handed to the group committer: the engine
     /// must be able to write several commits' batches as one.
     pub fn groups_commits(&self) -> bool {
-        self.db.engine_kind() == super::kv::EngineKind::Solistore
+        #[cfg(feature = "engine-solistore")]
+        {
+            self.db.engine_kind() == super::kv::EngineKind::Solistore
+        }
+        #[cfg(not(feature = "engine-solistore"))]
+        {
+            false
+        }
     }
 
     /// [`Self::commit_transaction`] without a thread waiting for the fsync:
@@ -1402,10 +1427,26 @@ impl StorageEngine {
         &self,
         tx_id: crate::transaction::TransactionId,
     ) -> DbResult<()> {
+        self.commit_transaction_grouped_under(tx_id, None).await
+    }
+
+    /// [`Self::commit_transaction_grouped`], by a cluster's writer under
+    /// the term it checked (see [`Self::commit_transaction_under`]).
+    pub async fn commit_transaction_grouped_under(
+        &self,
+        tx_id: crate::transaction::TransactionId,
+        term: Option<u64>,
+    ) -> DbResult<()> {
         let manager = self.initialized_transaction_manager()?;
         let (operations, sync, reads) = manager.prepare_commit_with_reads(tx_id)?;
         let reads = reads.map(|reads| reads.trackers()).unwrap_or_default();
-        let prepared = match self.prepare_commit(operations, &reads) {
+        let prepared = self
+            .prepare_commit(operations, &reads)
+            .and_then(|mut prepared| {
+                prepared.commit_under(&self.db, term)?;
+                Ok(prepared)
+            });
+        let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(e) => {
                 manager.abort(tx_id);
@@ -1437,6 +1478,19 @@ impl StorageEngine {
     /// one batch, write once. Any failure writes nothing, and the transaction
     /// is removed and its locks released before the error is returned.
     pub fn commit_transaction(&self, tx_id: crate::transaction::TransactionId) -> DbResult<()> {
+        self.commit_transaction_under(tx_id, None)
+    }
+
+    /// [`Self::commit_transaction`], by a cluster's writer under `term`: the
+    /// term its lease was checked for, which the observer of the commit is
+    /// told. Read again once the write is stored, it could be gone (a
+    /// process paused in between), and the commit then went into the log as
+    /// one no later writer could set aside.
+    pub fn commit_transaction_under(
+        &self,
+        tx_id: crate::transaction::TransactionId,
+        term: Option<u64>,
+    ) -> DbResult<()> {
         let manager = self.initialized_transaction_manager()?;
 
         // Freezes the transaction and validates it; aborts it on failure.
@@ -1447,7 +1501,7 @@ impl StorageEngine {
         // Staging re-reads every touched document while this transaction
         // still holds its exclusive locks, so the conflict checks see the
         // state the write will land on.
-        if let Err(e) = self.apply_operations_checking_reads(operations, sync, &reads) {
+        if let Err(e) = self.apply_operations_checking_reads(operations, sync, &reads, term) {
             manager.abort(tx_id);
             return Err(e);
         }

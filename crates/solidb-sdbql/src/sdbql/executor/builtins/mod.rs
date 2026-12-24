@@ -45,6 +45,7 @@ pub mod type_check;
 pub mod useragent;
 pub mod validators;
 pub mod vector;
+pub mod web;
 
 use crate::error::DbResult;
 use once_cell::sync::Lazy;
@@ -84,6 +85,7 @@ pub enum Route {
     Validators,
     Calendar,
     Vector,
+    Web,
     Str,
     Array,
     Misc,
@@ -655,6 +657,7 @@ static ROUTES: Lazy<HashMap<&'static str, Route>> = Lazy::new(|| {
         (VALIDATORS, Route::Validators),
         (CALENDAR, Route::Calendar),
         (VECTOR, Route::Vector),
+        (web::NAMES, Route::Web),
         // builtins cascade
         (STRING, Route::Str),
         (ARRAY, Route::Array),
@@ -700,6 +703,7 @@ pub fn call_route(route: Route, name: &str, args: &[Value]) -> DbResult<Option<V
         Route::Validators => validators::evaluate(name, args),
         Route::Calendar => calendar::evaluate(name, args),
         Route::Vector => vector::evaluate(name, args),
+        Route::Web => web::evaluate(name, args),
         Route::Str => string::evaluate(name, args),
         Route::Array => array::evaluate(name, args),
         Route::Misc => misc::evaluate(name, args),

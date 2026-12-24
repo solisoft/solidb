@@ -900,7 +900,7 @@ impl<'a> QueryExecutor<'a> {
 
                     if bulk_mode {
                         // Evaluate all documents first
-                        let eval_start = std::time::Instant::now();
+                        let eval_start = crate::Instant::now();
                         let mut documents = Vec::with_capacity(rows.len());
                         for ctx in &rows {
                             let doc_value =
@@ -911,7 +911,7 @@ impl<'a> QueryExecutor<'a> {
                         tracing::debug!("INSERT: Document evaluation took {:?}", eval_time);
 
                         // Batch insert all documents at once (one storage batch)
-                        let insert_start = std::time::Instant::now();
+                        let insert_start = crate::Instant::now();
                         let inserted_docs = collection.insert_batch(documents)?;
                         let insert_time = insert_start.elapsed();
                         stats.documents_inserted += inserted_docs.len();
@@ -949,7 +949,7 @@ impl<'a> QueryExecutor<'a> {
                         // updated or removed in between.
                     } else {
                         // Small inserts - use normal path with indexes
-                        let insert_start = std::time::Instant::now();
+                        let insert_start = crate::Instant::now();
                         let insert_count = rows.len();
                         for ctx in &mut rows {
                             let doc_value =
@@ -1106,7 +1106,7 @@ impl<'a> QueryExecutor<'a> {
                         tracing::debug!("UPDATE: batch of {} rows", rows.len());
 
                         // Evaluate all updates first
-                        let eval_start = std::time::Instant::now();
+                        let eval_start = crate::Instant::now();
                         let mut updates: Vec<(String, Value)> = Vec::with_capacity(rows.len());
                         // The revision each update was computed from, when
                         // it names a document the query read.
@@ -1159,7 +1159,7 @@ impl<'a> QueryExecutor<'a> {
                         tracing::debug!("UPDATE: Evaluation took {:?}", eval_time);
 
                         // Batch update all documents at once (one storage batch)
-                        let update_start = std::time::Instant::now();
+                        let update_start = crate::Instant::now();
                         let guarded: Vec<(&str, &Value, Option<&str>)> = updates
                             .iter()
                             .zip(&guards)
@@ -1371,7 +1371,7 @@ impl<'a> QueryExecutor<'a> {
                         tracing::debug!("REMOVE: batch of {} rows", rows.len());
 
                         // Evaluate all keys first
-                        let eval_start = std::time::Instant::now();
+                        let eval_start = crate::Instant::now();
                         let mut keys: Vec<String> = Vec::with_capacity(rows.len());
 
                         for ctx in &rows {
@@ -1401,7 +1401,7 @@ impl<'a> QueryExecutor<'a> {
                         tracing::debug!("REMOVE: Evaluation took {:?}", eval_time);
 
                         // Batch delete all documents at once (one storage batch)
-                        let delete_start = std::time::Instant::now();
+                        let delete_start = crate::Instant::now();
                         let deleted_count = collection.delete_batch_strict(keys.clone())?;
                         let delete_time = delete_start.elapsed();
                         stats.documents_removed += deleted_count;

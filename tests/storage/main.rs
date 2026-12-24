@@ -32,6 +32,7 @@ mod materialized_views_tests;
 mod patch_document_tests;
 mod planted_keys_tests;
 mod replace_header_tests;
+mod replicated_writes_tests;
 mod reproduce_document_issue;
 mod schema_persistence_tests;
 mod schema_validation_tests;

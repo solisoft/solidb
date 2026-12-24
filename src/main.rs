@@ -946,9 +946,12 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         Some(Arc::new(storage.clone())),
     ));
     cluster_manager.set_configured_peers(args.peers.len());
-    // Empty and with peers: no client write until the first full sync has
-    // brought the data and its indexes (see `ClusterManager::set_joining`).
-    if fresh_log && !args.peers.is_empty() {
+    cluster_manager
+        .set_started_empty_marker(std::path::Path::new(&args.data_dir).join(".started_empty"));
+    // Empty (or interrupted mid-recovery on a previous boot) and with peers:
+    // no client write until full sync and shard recovery complete (see
+    // `ClusterManager::set_joining` and `started_empty`).
+    if (fresh_log || cluster_manager.started_empty()) && !args.peers.is_empty() {
         cluster_manager.set_joining(true);
         let joining = cluster_manager.clone();
         tokio::spawn(async move {

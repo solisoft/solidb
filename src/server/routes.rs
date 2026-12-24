@@ -119,6 +119,98 @@ use crate::server::cursor_store::CursorStore;
 use crate::server::upload_session::UploadSessionStore;
 use crate::storage::StorageEngine;
 
+/// The log entries of writes stored as one, under the writer's `term`.
+fn commit_entries(
+    writes: Vec<crate::storage::foreign_keys::Cascaded>,
+    term: Option<u64>,
+    commit: Option<&crate::storage::group_commit::Commit>,
+) -> Vec<crate::sync::log::LogEntry> {
+    use crate::sync::log::LogEntry;
+    use crate::sync::protocol::Operation;
+    let entries = writes
+        .into_iter()
+        .map(|write| match write.document {
+            Some(document) => LogEntry::new_op(
+                write.database,
+                write.collection,
+                Operation::Update,
+                write.key,
+                serde_json::to_vec(&document).ok(),
+            ),
+            None => LogEntry::new_op(
+                write.database,
+                write.collection,
+                Operation::Delete,
+                write.key,
+                None,
+            ),
+        })
+        .collect::<Vec<_>>();
+    // Several writes stored as one (a transaction's commit, or what one
+    // delete cascaded into) are announced as such: a peer then applies them
+    // as one write too (card #1076).
+    // On the writer, every commit carries its election term, one write or
+    // several: the next writer can then set aside those no majority had
+    // (card #1086).
+    match entries.first() {
+        Some(first) if entries.len() > 1 || term.is_some() => {
+            let mut payload = serde_json::json!({"writes": entries.len()});
+            if let Some(term) = term {
+                payload["term"] = serde_json::json!(term);
+            }
+            if let Some(commit) = commit {
+                payload["commit"] = serde_json::json!(commit.id);
+            }
+            let marker = LogEntry::new_op(
+                first.database.clone(),
+                String::new(),
+                Operation::TransactionBegin,
+                String::new(),
+                serde_json::to_vec(&payload).ok(),
+            );
+            std::iter::once(marker).chain(entries).collect()
+        }
+        _ => entries,
+    }
+}
+
+/// Put in the replication log the commits this node stored as the writer
+/// and was stopped before logging (`group_commit::unlogged_commits`). They
+/// were acknowledged to nobody: the others apply them, or, when another
+/// writer was elected since, they are past its fence and taken back.
+pub fn log_unlogged_commits(storage: &StorageEngine, log: &crate::sync::log::SyncLog) {
+    if !log.is_active() {
+        return;
+    }
+    let unlogged = storage.unlogged_commits();
+    if unlogged.is_empty() {
+        return;
+    }
+    // A record outlives its log entry only by the instant it takes to
+    // remove it: such a commit is among the last entries.
+    let logged: std::collections::HashSet<String> = log
+        .tail(20_000)
+        .iter()
+        .filter_map(|e| crate::sync::protocol::transaction_commit(e.operation, e.data.as_deref()))
+        .collect();
+    for found in unlogged {
+        if !logged.contains(&found.commit.id) && !found.writes.is_empty() {
+            tracing::warn!(
+                "a commit of term {} was stored and not logged before the last stop: logging its \
+                 {} write(s)",
+                found.commit.term,
+                found.writes.len()
+            );
+            log.append_batch(commit_entries(
+                found.writes,
+                Some(found.commit.term),
+                Some(&found.commit),
+            ));
+        }
+        storage.forget_unlogged(&found.commit);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn create_router(
     storage: StorageEngine,
@@ -145,54 +237,26 @@ pub fn create_router(
         let listening = log.clone();
         storage.observe_commits_when(move || listening.is_active());
         let writer = cluster_manager.clone();
-        storage.observe_cascades(move |writes| {
-            use crate::sync::log::LogEntry;
-            use crate::sync::protocol::Operation;
-            let entries = writes
-                .into_iter()
-                .map(|write| match write.document {
-                    Some(document) => LogEntry::new_op(
-                        write.database,
-                        write.collection,
-                        Operation::Update,
-                        write.key,
-                        serde_json::to_vec(&document).ok(),
-                    ),
-                    None => LogEntry::new_op(
-                        write.database,
-                        write.collection,
-                        Operation::Delete,
-                        write.key,
-                        None,
-                    ),
-                })
-                .collect::<Vec<_>>();
-            // Several writes stored as one (a transaction's commit, or what
-            // one delete cascaded into) are announced as such: a peer then
-            // applies them as one write too (card #1076).
-            // On the writer, every commit carries its election term, one
-            // write or several: the next writer can then set aside those no
-            // majority had (card #1086).
-            let term = writer.as_ref().and_then(|m| m.term_if_writer());
-            let entries = match entries.first() {
-                Some(first) if entries.len() > 1 || term.is_some() => {
-                    let mut payload = serde_json::json!({"writes": entries.len()});
-                    if let Some(term) = term {
-                        payload["term"] = serde_json::json!(term);
-                    }
-                    let marker = LogEntry::new_op(
-                        first.database.clone(),
-                        String::new(),
-                        Operation::TransactionBegin,
-                        String::new(),
-                        serde_json::to_vec(&payload).ok(),
-                    );
-                    std::iter::once(marker).chain(entries).collect()
-                }
-                _ => entries,
+        storage.observe_cascades(move |writes, commit| {
+            // The term the commit was checked under, not the one of now: a
+            // writer paused between the two has none left, and its commit,
+            // logged without a term, was applied by the others over the next
+            // writer's (a ledger line without its accounts, `faults
+            // cluster` writer-freeze, 2026-12-17).
+            let term = match &commit {
+                Some(commit) => Some(commit.term),
+                None => writer.as_ref().and_then(|m| m.term_if_writer()),
             };
-            log.append_batch(entries);
+            log.append_batch(commit_entries(writes, term, commit.as_ref()));
+            if let (Some(manager), Some(commit)) = (writer.as_ref(), commit) {
+                manager.note_late_commit(commit.term);
+            }
         });
+    }
+    // Before this node takes part in an election: a commit it lost its
+    // place with has to be in the log to be taken back.
+    if let Some(log) = replication_log.as_ref() {
+        log_unlogged_commits(&storage, log);
     }
 
     // On a cluster, a unique value is claimed on the writer node, not only
@@ -1031,6 +1095,10 @@ pub fn create_router(
         .route(
             "/_api/cluster/writer-lease",
             post(crate::server::writer_election::writer_lease),
+        )
+        .route(
+            "/_api/cluster/writer-release",
+            post(crate::server::writer_election::writer_release),
         )
         .route(
             "/_api/cluster/sync-now",

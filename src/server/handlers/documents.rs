@@ -343,7 +343,24 @@ pub async fn insert_document(
                 timestamp: chrono::Utc::now().timestamp_millis() as u64,
                 origin_sequence: None,
             };
-            let _ = log.append(entry);
+            let position = log.append(entry);
+            if let Some(ref mgr) = state.cluster_manager {
+                if mgr.cluster_size() > 1 {
+                    let secret = state.cluster_secret();
+                    if !mgr
+                        .await_majority(
+                            position,
+                            &secret,
+                            crate::server::writer_election::AWAIT_MAJORITY,
+                        )
+                        .await
+                    {
+                        return Err(DbError::Timeout(
+                            "the document insert is stored locally, but no majority of the cluster had it yet; read before retrying".to_string(),
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -378,8 +395,15 @@ pub async fn insert_documents_batch(
     // Use upsert for physical shard collections (prevents duplicates during resharding)
     // Physical shards have names like "users_s0", "users_s1", etc.
     let is_physical_shard = solidb_types::shard::physical_shard_name(&coll_name);
+    let is_migration = headers.contains_key("X-Migration");
 
-    let insert_count = if is_physical_shard {
+    if is_physical_shard && !is_migration {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator.check_primary(&db_name, &coll_name)?;
+        }
+    }
+
+    let (insert_count, stored_ops) = if is_physical_shard {
         // Convert documents to (key, doc) pairs for upsert
         let keyed_docs: Vec<(String, Value)> = documents
             .iter()
@@ -393,10 +417,24 @@ pub async fn insert_documents_batch(
             })
             .filter(|(key, _)| !key.is_empty())
             .collect();
-
-        collection.upsert_batch(keyed_docs)?
+        let keys: Vec<String> = keyed_docs.iter().map(|(k, _)| k.clone()).collect();
+        let count = collection.upsert_batch_primary(keyed_docs)?;
+        let ops: Vec<(String, Option<Value>)> = keys
+            .iter()
+            .map(|k| match collection.get(k) {
+                Ok(d) => Ok((k.clone(), Some(d.to_value()))),
+                // Concurrent DELETE removed the key between upsert and read-back;
+                // replicate the absence instead of failing the rest of the batch.
+                Err(DbError::DocumentNotFound(_)) => Ok((k.clone(), None)),
+                Err(e) => Err(e),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        (count, ops)
     } else {
-        collection.insert_batch(documents.clone())?.len()
+        (
+            collection.insert_batch(documents.clone())?.len(),
+            Vec::new(),
+        )
     };
 
     // Invalidate query cache for this collection
@@ -406,85 +444,19 @@ pub async fn insert_documents_batch(
     // This endpoint is for internal shard operations (X-Shard-Direct).
     // Each node only stores its assigned shards - data is partitioned across the cluster.
 
-    // Forward to replica nodes if this is a primary shard
-    // Parse shard ID from collection name (e.g., "users_s0" -> shard 0)
-    // IMPORTANT: Skip replica forwarding during migrations to prevent duplication
-    let is_migration = headers.contains_key("X-Migration");
+    // Forward stored docs (with primary `_rev`/timestamps) to all holders
+    // (including syncing copies) via `replicate_if_primary`. Skip only for migrations.
     if is_migration {
         tracing::debug!(
             "BATCH: Skipping replica forwarding - migration operation for {}/{}",
             db_name,
             coll_name
         );
-    } else if let Some(ref coordinator) = state.shard_coordinator {
-        // Check if coordinator is currently rebalancing - skip replica forwarding during resharding
-        // to prevent timeouts and deadlocks
-        let is_rebalancing = coordinator.is_rebalancing();
-        if is_rebalancing {
-            tracing::debug!(
-                "BATCH: Skipping replica forwarding during rebalancing for {}/{}",
-                db_name,
-                coll_name
-            );
-        } else {
-            // Extract base collection name and shard ID
-            if let Some(idx) = coll_name.rfind("_s") {
-                let base_coll = &coll_name[..idx];
-                if let Ok(shard_id) = coll_name[idx + 2..].parse::<u16>() {
-                    // Get shard table to find replica nodes
-                    if let Some(table) = coordinator.get_shard_table(&db_name, base_coll) {
-                        if let Some(assignment) = table.assignments.get(&shard_id) {
-                            if !assignment.replica_nodes.is_empty() {
-                                // Forward to replicas in parallel
-                                let client = get_http_client();
-                                let secret = state.cluster_secret();
-
-                                if let Some(ref cluster_manager) = state.cluster_manager {
-                                    let mut futures = Vec::new();
-
-                                    for replica_node in &assignment.replica_nodes {
-                                        if let Some(addr) =
-                                            cluster_manager.get_node_api_address(replica_node)
-                                        {
-                                            let url = format!(
-                                                "{}://{}/_api/database/{}/document/{}/_replica",
-                                                crate::cluster::http::cluster_scheme(),
-                                                addr,
-                                                db_name,
-                                                coll_name
-                                            );
-                                            tracing::debug!("REPLICA FWD: Forwarding {} docs to replica {} at {}", documents.len(), replica_node, addr);
-
-                                            let client = client.clone();
-                                            let secret = secret.clone();
-                                            let docs = documents.clone();
-
-                                            let future = async move {
-                                                let _ = tokio::time::timeout(
-                                                    std::time::Duration::from_secs(10), // 10 second timeout for replicas
-                                                    client
-                                                        .post(&url)
-                                                        .header("X-Shard-Direct", "true")
-                                                        .header("X-Cluster-Secret", &secret)
-                                                        .json(&docs)
-                                                        .send(),
-                                                )
-                                                .await;
-                                            };
-                                            futures.push(future);
-                                        }
-                                    }
-
-                                    // Fire and forget - don't wait for replicas
-                                    tokio::spawn(async move {
-                                        futures::future::join_all(futures).await;
-                                    });
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+    } else if is_physical_shard {
+        if let Some(ref coordinator) = state.shard_coordinator {
+            coordinator
+                .replicate_if_primary(&db_name, &coll_name, stored_ops)
+                .await?;
         }
     }
 
@@ -603,7 +575,7 @@ pub async fn insert_documents_replica(
         .filter(|(key, _)| !key.is_empty())
         .collect();
 
-    let insert_count = collection.upsert_batch(keyed_docs)?;
+    let insert_count = collection.upsert_replicated(keyed_docs)?;
 
     // Invalidate query cache for this collection
     query_cache::get_query_cache().invalidate_collection(&coll_name);
@@ -808,31 +780,77 @@ pub async fn copy_shard_data(
         )));
     }
 
-    let body: serde_json::Value = res
+    let mut body: serde_json::Value = res
         .json()
         .await
         .map_err(|e| DbError::InternalError(format!("Parse failed: {}", e)))?;
 
-    let docs = body
-        .get("result")
-        .and_then(|r| r.as_array())
-        .ok_or_else(|| DbError::InternalError("No result array".to_string()))?;
+    let mut count = 0usize;
+    loop {
+        let docs = body
+            .get("result")
+            .and_then(|r| r.as_array())
+            .ok_or_else(|| DbError::InternalError("No result array".to_string()))?;
 
-    // Use upsert to prevent duplicates (shard may already have some data)
-    let keyed_docs: Vec<(String, serde_json::Value)> = docs
-        .iter()
-        .map(|doc| {
-            let key = doc
-                .get("_key")
-                .and_then(|k| k.as_str())
-                .unwrap_or("")
-                .to_string();
-            (key, doc.clone())
-        })
-        .filter(|(key, _)| !key.is_empty())
-        .collect();
-    let count = keyed_docs.len();
-    collection.upsert_batch(keyed_docs)?;
+        // Use upsert to prevent duplicates (shard may already have some data)
+        let keyed_docs: Vec<(String, serde_json::Value)> = docs
+            .iter()
+            .map(|doc| {
+                let key = doc
+                    .get("_key")
+                    .and_then(|k| k.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                (key, doc.clone())
+            })
+            .filter(|(key, _)| !key.is_empty())
+            .collect();
+        count += keyed_docs.len();
+        if !keyed_docs.is_empty() {
+            collection.upsert_replicated(keyed_docs)?;
+        }
+
+        let has_more = body
+            .get("has_more")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let cursor_id = body.get("id").and_then(|v| v.as_str()).map(String::from);
+        if !has_more {
+            break;
+        }
+        let Some(cursor_id) = cursor_id else {
+            return Err(DbError::InternalError(
+                "COPY_SHARD: source indicated has_more without a cursor id".to_string(),
+            ));
+        };
+        let next_url = crate::cluster::http::peer_url(
+            &request.source_address,
+            &format!("/_api/cursor/{cursor_id}"),
+        );
+        let next_res = client
+            .put(&next_url)
+            .header("X-Cluster-Secret", &secret)
+            .header("X-Shard-Direct", "true")
+            .timeout(std::time::Duration::from_secs(120))
+            .send()
+            .await
+            .map_err(|e| DbError::InternalError(format!("Next batch request failed: {}", e)))?;
+        if !next_res.status().is_success() {
+            let status = next_res.status();
+            let body_text = next_res
+                .text()
+                .await
+                .unwrap_or_else(|_| "Could not read error body".to_string());
+            return Err(DbError::InternalError(format!(
+                "COPY_SHARD: next batch failed: {}. Body: {}",
+                status, body_text
+            )));
+        }
+        body = next_res
+            .json()
+            .await
+            .map_err(|e| DbError::InternalError(format!("Next batch parse failed: {}", e)))?;
+    }
 
     tracing::info!(
         "COPY_SHARD: Copied {} docs to {}/{}",
@@ -1055,7 +1073,24 @@ pub async fn update_document(
                 timestamp: chrono::Utc::now().timestamp_millis() as u64,
                 origin_sequence: None,
             };
-            let _ = log.append(entry);
+            let position = log.append(entry);
+            if let Some(ref mgr) = state.cluster_manager {
+                if mgr.cluster_size() > 1 {
+                    let secret = state.cluster_secret();
+                    if !mgr
+                        .await_majority(
+                            position,
+                            &secret,
+                            crate::server::writer_election::AWAIT_MAJORITY,
+                        )
+                        .await
+                    {
+                        return Err(DbError::Timeout(
+                            "the document update is stored locally, but no majority of the cluster had it yet; read before retrying".to_string(),
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -1156,7 +1191,24 @@ pub async fn delete_document(
                 timestamp: chrono::Utc::now().timestamp_millis() as u64,
                 origin_sequence: None,
             };
-            let _ = log.append(entry);
+            let position = log.append(entry);
+            if let Some(ref mgr) = state.cluster_manager {
+                if mgr.cluster_size() > 1 {
+                    let secret = state.cluster_secret();
+                    if !mgr
+                        .await_majority(
+                            position,
+                            &secret,
+                            crate::server::writer_election::AWAIT_MAJORITY,
+                        )
+                        .await
+                    {
+                        return Err(DbError::Timeout(
+                            "the document delete is stored locally, but no majority of the cluster had it yet; read before retrying".to_string(),
+                        ));
+                    }
+                }
+            }
         }
     }
 

@@ -13,6 +13,7 @@ use super::types::Context;
 use super::{to_bool, QueryExecutor};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::{ForClause, GraphTraversalClause};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::storage::http_client::get_blocking_http_client;
 
 /// A collection's row policy compiled for one principal (see
@@ -944,6 +945,12 @@ impl<'a> QueryExecutor<'a> {
 
         // Execute remote queries in parallel using rayon
         // Clone client for each parallel task since reqwest::blocking::Client is not Sync
+        #[cfg(target_arch = "wasm32")]
+        let remote_results: Vec<Vec<Value>> = {
+            let _ = &remote_queries;
+            Vec::new()
+        };
+        #[cfg(not(target_arch = "wasm32"))]
         let remote_results: Vec<Vec<Value>> = if remote_queries.is_empty() {
             Vec::new()
         } else {
@@ -1275,6 +1282,19 @@ impl QueryExecutor<'_> {
 /// raced against the flag and the deadline; dropped, it closes its
 /// connection, and the node answering it stops the sub-query as one whose
 /// client went away (card #1228).
+#[cfg(target_arch = "wasm32")]
+fn fetch_all_rows_or_stop(
+    _stop: Option<&RemoteStop>,
+    _scheme: &str,
+    _addr: &str,
+    _db_name: &str,
+    _secret: &str,
+    _query: &str,
+) -> Result<Vec<Value>, String> {
+    Err("remote shard queries are disabled on wasm32".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn fetch_all_rows_or_stop(
     stop: Option<&RemoteStop>,
     scheme: &str,
@@ -1352,6 +1372,7 @@ fn fetch_all_rows_or_stop(
 /// #1096). A shard's sub-query read only the first batch (1,000 rows by
 /// default) and ignored `has_more`: a shard held elsewhere lost every row
 /// past it, and a full scan of 30,000 documents returned 22,000.
+#[cfg(not(target_arch = "wasm32"))]
 fn fetch_all_rows(
     client: &reqwest::blocking::Client,
     scheme: &str,

@@ -2094,22 +2094,38 @@ impl<'a> QueryExecutor<'a> {
             .and_then(Value::as_str)
             .map(|s| s.to_string());
         let db = self.database.as_deref().unwrap_or("_system");
-        let client =
-            crate::storage::llm_client::LLMClient::from_storage(self.storage, db, provider, model)?;
-        if let Some(arr) = text_or_arr.as_array() {
-            let texts: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
-            let vecs = client.embed_batch_blocking(&texts)?;
-            return Ok(Value::Array(
-                vecs.into_iter()
-                    .map(|v| Value::Array(v.into_iter().map(|f| json!(f)).collect()))
-                    .collect(),
-            ));
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let client = crate::storage::llm_client::LLMClient::from_storage(
+                self.storage,
+                db,
+                provider,
+                model,
+            )?;
+            if let Some(arr) = text_or_arr.as_array() {
+                let texts: Vec<&str> = arr.iter().filter_map(Value::as_str).collect();
+                let vecs = client.embed_batch_blocking(&texts)?;
+                return Ok(Value::Array(
+                    vecs.into_iter()
+                        .map(|v| Value::Array(v.into_iter().map(|f| json!(f)).collect()))
+                        .collect(),
+                ));
+            }
+            let text = text_or_arr.as_str().ok_or_else(|| {
+                DbError::ExecutionError(
+                    "EMBED: text must be a string or array of strings".to_string(),
+                )
+            })?;
+            let v = client.embed_blocking(text)?;
+            Ok(Value::Array(v.into_iter().map(|f| json!(f)).collect()))
         }
-        let text = text_or_arr.as_str().ok_or_else(|| {
-            DbError::ExecutionError("EMBED: text must be a string or array of strings".to_string())
-        })?;
-        let v = client.embed_blocking(text)?;
-        Ok(Value::Array(v.into_iter().map(|f| json!(f)).collect()))
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (text_or_arr, db, provider, model);
+            Err(DbError::OperationNotSupported(
+                "EMBED is not available on wasm32".to_string(),
+            ))
+        }
     }
 
     fn eval_extract(&self, args: &[Value]) -> DbResult<Value> {
@@ -2121,6 +2137,7 @@ impl<'a> QueryExecutor<'a> {
         let text = args[0].as_str().unwrap_or("");
         let schema = &args[1];
         let db = self.database.as_deref().unwrap_or("_system");
+        #[cfg(not(target_arch = "wasm32"))]
         if let Ok(client) =
             crate::storage::llm_client::LLMClient::from_storage(self.storage, db, None, None)
         {
@@ -2144,6 +2161,8 @@ impl<'a> QueryExecutor<'a> {
                 }
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        let _ = (text, schema, db);
         Ok(Value::Null)
     }
 
@@ -2171,6 +2190,7 @@ impl<'a> QueryExecutor<'a> {
                     }
                 }
                 // A misspelt provider is said, not taken for a missing key.
+                #[cfg(not(target_arch = "wasm32"))]
                 if let Some(provider) = o.get("provider").and_then(Value::as_str) {
                     crate::storage::llm_client::LLMProvider::from_str(provider).map_err(|_| {
                         DbError::ExecutionError(format!(
@@ -2190,15 +2210,27 @@ impl<'a> QueryExecutor<'a> {
     /// One question to the configured LLM; `None` when no provider is set
     /// up or it does not answer, as EXTRACT does.
     fn ask_llm(&self, provider: Option<&str>, system: &str, user: &str) -> Option<String> {
-        let db = self.database.as_deref().unwrap_or("_system");
-        let client =
-            crate::storage::llm_client::LLMClient::from_storage(self.storage, db, provider, None)
-                .ok()?;
-        let messages = vec![
-            crate::storage::llm_client::Message::system(system),
-            crate::storage::llm_client::Message::user(user),
-        ];
-        client.chat_blocking(messages).ok()
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let db = self.database.as_deref().unwrap_or("_system");
+            let client = crate::storage::llm_client::LLMClient::from_storage(
+                self.storage,
+                db,
+                provider,
+                None,
+            )
+            .ok()?;
+            let messages = vec![
+                crate::storage::llm_client::Message::system(system),
+                crate::storage::llm_client::Message::user(user),
+            ];
+            client.chat_blocking(messages).ok()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (provider, system, user);
+            None
+        }
     }
 
     /// `LLM(prompt, [options])`: the answer of the configured LLM to a

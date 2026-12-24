@@ -8,6 +8,8 @@
 use crate::mini_cluster::{self, config, key_with_primary, physical, shard, TestNode, SECRET};
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use solidb::sync::state::SyncState;
+use std::sync::Arc;
 use std::time::Duration;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -224,6 +226,18 @@ async fn a_changefeed_on_one_node_follows_the_shards_of_the_other() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_uploaded_blob_is_given_to_the_peers() {
     let nodes = mini_cluster::start(2).await;
+    // An upload is answered once a majority has pulled its metadata, and no
+    // sync worker runs here: the peers have pulled everything.
+    let mut commands = Vec::new();
+    for n in &nodes {
+        let state = Arc::new(SyncState::new(n.storage.clone(), n.id.clone()));
+        for peer in nodes.iter().filter(|p| p.id != n.id) {
+            state.update_sent_sequence(&peer.id, u64::MAX);
+        }
+        let (send, receive) = tokio::sync::mpsc::channel(16);
+        n.manager.attach_sync(state, send);
+        commands.push(receive);
+    }
     let (a, b) = (&nodes[0], &nodes[1]);
     let token = admin(&nodes);
     for n in &nodes {

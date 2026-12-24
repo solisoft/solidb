@@ -108,6 +108,8 @@ pub const SCENARIOS: &[&str] = &[
     "replica-cut",
     "slow-links",
     "flapping",
+    "partition-all",
+    "majority-loss",
     "rolling-upgrade",
 ];
 
@@ -117,7 +119,17 @@ pub const NOT_IN_ALL: &[&str] = &["rolling-upgrade"];
 
 /// The scenarios whose nodes talk to each other through relays the
 /// harness cuts or slows (`netproxy`, card #1181).
-const RELAYED: &[&str] = &["writer-cut", "replica-cut", "slow-links", "flapping"];
+const RELAYED: &[&str] = &[
+    "writer-cut",
+    "replica-cut",
+    "slow-links",
+    "flapping",
+    "partition-all",
+];
+
+/// Scenarios where the cluster has no majority on purpose, so commits are
+/// expected to pause until quorum returns.
+const NO_QUORUM_ALLOWED: &[&str] = &["partition-all", "majority-loss"];
 
 pub struct Opts {
     pub nodes: usize,
@@ -454,6 +466,26 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts, bin: &Path) ->
                 tokio::time::sleep(Duration::from_millis(1500)).await;
             }
         }
+        // Total network partition: every node stays alive and receives
+        // client requests, but no node can reach any peer for 20 s.
+        "partition-all" => {
+            for relay in &cluster.relays {
+                relay.cut();
+            }
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            for relay in &cluster.relays {
+                relay.heal();
+            }
+        }
+        // Temporary loss of majority: kill the writer and one replica,
+        // leaving a lone survivor for 15 s, then bring both back.
+        "majority-loss" => {
+            cluster.nodes[writer].kill().await?;
+            cluster.nodes[last].kill().await?;
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            cluster.start(writer, &http).await?;
+            cluster.start(last, &http).await?;
+        }
         _ => unreachable!(),
     }
     let recovered_at = load.now();
@@ -469,12 +501,14 @@ async fn scenario(cluster: &mut Cluster, name: &str, opts: &Opts, bin: &Path) ->
     // Not unavailable for long: a writer lost or paused is replaced within
     // a few seconds (card #1088: 16 s after a crash and 40 s after a pause
     // before).
-    if let Some(gap) = report.stats["longest_without_commit_s"].as_f64() {
-        if gap > MAX_WITHOUT_COMMIT_S {
-            report.violations.push(format!(
-                "{gap:.1} s without a committed transfer (from {:.1} s): more than {MAX_WITHOUT_COMMIT_S} s",
-                report.stats["longest_without_commit_from_s"].as_f64().unwrap_or(0.0)
-            ));
+    if !NO_QUORUM_ALLOWED.contains(&name) {
+        if let Some(gap) = report.stats["longest_without_commit_s"].as_f64() {
+            if gap > MAX_WITHOUT_COMMIT_S {
+                report.violations.push(format!(
+                    "{gap:.1} s without a committed transfer (from {:.1} s): more than {MAX_WITHOUT_COMMIT_S} s",
+                    report.stats["longest_without_commit_from_s"].as_f64().unwrap_or(0.0)
+                ));
+            }
         }
     }
     report.stats["writer_at_fault"] = json!(report.stats_writer);
@@ -831,14 +865,22 @@ impl Load {
     fn spawn(self: Arc<Self>, opts: &Opts) -> Vec<tokio::task::JoinHandle<()>> {
         let mut tasks = Vec::new();
         let n = self.urls.len();
-        for c in 0..opts.clients {
+        // Then one that stays on each node. The others go round the nodes,
+        // and one that hangs (paused, cut off) holds them all for
+        // `REQUEST_TIMEOUT` at a time: a writer elected after 9 s was seen
+        // to commit after 16 (writer-freeze, 2026-12-13 and 12-22).
+        let roaming = opts.clients;
+        for c in 0..roaming + n as u32 {
             let load = self.clone();
             let seed = opts.seed.wrapping_mul(1000) + c as u64;
             tasks.push(tokio::spawn(async move {
                 let mut rng = Rng::new(seed);
                 let mut seq = 0u64;
                 while !load.stopped() {
-                    let node = (c as usize + seq as usize) % n;
+                    let node = match c.checked_sub(roaming) {
+                        Some(own) => own as usize,
+                        None => (c as usize + seq as usize) % n,
+                    };
                     let key = format!("t{c}-{seq}");
                     let outcome = load.transfer(node, &key, &mut rng).await;
                     let at = load.now();
@@ -898,18 +940,29 @@ impl Load {
             }));
             // The same few documents replaced through every node at once,
             // outside any transaction: whatever wins, every node must end
-            // with the same version (card #1078).
+            // with the same version (card #1078). Each replace has a field
+            // the one before had not, and lacks that one's: a copy that
+            // merges what it receives keeps both.
             let load = self.clone();
             tasks.push(tokio::spawn(async move {
                 let mut seq = 0u64;
                 while !load.stopped() {
                     let key = format!("h{}", seq % HOT_KEYS);
+                    // A replace does not create: the first round does.
+                    let replace = seq >= HOT_KEYS;
                     let _ = load
                         .call(
                             node,
                             "PUT",
-                            &db_path(&format!("/document/hot/{key}?upsert=true")),
-                            Some(json!({"by": node + 1, "n": seq})),
+                            &db_path(&format!(
+                                "/document/hot/{key}?upsert={}&replace={replace}",
+                                !replace
+                            )),
+                            Some(json!({
+                                "by": node + 1,
+                                "n": seq,
+                                format!("f{}", seq / HOT_KEYS % 7): true,
+                            })),
                         )
                         .await;
                     seq += 1;
@@ -1197,8 +1250,8 @@ struct Snapshot {
     events: BTreeSet<String>,
     /// key -> email
     users: BTreeMap<String, String>,
-    /// key -> (by, n) of the hot documents.
-    hot: BTreeMap<String, (i64, i64)>,
+    /// key -> the whole hot document, `_rev` included.
+    hot: BTreeMap<String, Value>,
     /// COLLECTION_COUNT of the four, in that order.
     counts: Vec<u64>,
 }
@@ -1232,15 +1285,10 @@ async fn snapshot(load: &Load, node: usize) -> Result<Snapshot, String> {
         .map(|r| (s(&r[0]), s(&r[1])))
         .collect();
     let hot = load
-        .query(node, "FOR d IN hot RETURN [d._key, d.by, d.n]")
+        .query(node, "FOR d IN hot RETURN d")
         .await?
         .into_iter()
-        .map(|r| {
-            (
-                s(&r[0]),
-                (r[1].as_i64().unwrap_or(-1), r[2].as_i64().unwrap_or(-1)),
-            )
-        })
+        .map(|d| (s(&d["_key"]), d))
         .collect();
     let counts = load
         .query(
@@ -1293,6 +1341,12 @@ async fn converge(load: &Load, report: &mut Report) -> Vec<Option<Snapshot>> {
                     && s.hot == first.hot
             })
         };
+        // Compared empty, they would agree whatever a replica does.
+        if same && snaps[0].as_ref().unwrap().hot.len() as u64 != HOT_KEYS {
+            report.violations.push(format!(
+                "the hot collection does not hold its {HOT_KEYS} documents"
+            ));
+        }
         if same {
             report.stats["converged_after_s"] = json!(round(started.elapsed().as_secs_f64()));
             return snaps.into_iter().map(Result::ok).collect();

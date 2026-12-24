@@ -19,8 +19,9 @@
 //!   the restart; either way the index checker must find `bulk` whole, so
 //!   a build the kill cut leaves nothing behind.
 //!
-//! Under a power loss with commits that are not fsynced before their
-//! answer (`--tx-may-be-lost`), the newest acknowledged writes of each
+//! None of these writes is a transaction, so under a power loss they are
+//! held to what single inserts are: where those are not fsynced before
+//! their answer (`--singles-may-be-lost`), the newest acknowledged writes of each
 //! kind may be gone: counted, not a violation. One gone before one kept
 //! still is, and every batch present must still be whole.
 
@@ -52,6 +53,12 @@ pub struct Mixed {
     pub remove_unknown: Option<u64>,
     pub rows_acked: Vec<u64>,
     pub rows_unknown: Option<u64>,
+    /// Binary blobs uploaded to the `blobs` collection: `(key, seq)`.
+    pub blobs_acked: Vec<(String, u64)>,
+    pub blobs_unknown: Option<u64>,
+    /// Time-series batches inserted into `ts` (with column blocks).
+    pub ts_acked: Vec<u64>,
+    pub ts_unknown: Option<u64>,
     /// The index built this cycle, and whether its creation was answered.
     pub index: Option<(String, bool)>,
     pub stopped_before_kill: Option<String>,
@@ -101,7 +108,52 @@ pub async fn setup(addr: &str, http: &reqwest::Client, url: &str, token: &str) -
     if !r.status().is_success() {
         return Err(format!("columnar create: {}", r.text().await.unwrap_or_default()).into());
     }
+    let r = http
+        .post(format!("{url}/_api/database/{DB}/collection"))
+        .bearer_auth(token)
+        .json(&json!({"name": "blobs", "type": "blob"}))
+        .send()
+        .await?;
+    if !r.status().is_success() {
+        return Err(format!("blob create: {}", r.text().await.unwrap_or_default()).into());
+    }
+    let r = http
+        .post(format!("{url}/_api/database/{DB}/collection"))
+        .bearer_auth(token)
+        .json(&json!({"name": "ts", "type": "timeseries"}))
+        .send()
+        .await?;
+    if !r.status().is_success() {
+        return Err(format!("ts create: {}", r.text().await.unwrap_or_default()).into());
+    }
+    let r = http
+        .put(format!("{url}/_api/database/{DB}/collection/ts/blocks"))
+        .bearer_auth(token)
+        .json(&json!({"time": "ts", "fields": ["sensor", "value"]}))
+        .send()
+        .await?;
+    if !r.status().is_success() {
+        return Err(format!(
+            "column blocks setup: {}",
+            r.text().await.unwrap_or_default()
+        )
+        .into());
+    }
     Ok(())
+}
+
+/// Deterministic 16 KiB payload for `(writer_id, seq)` so truncation or
+/// flipped/swapped bytes are caught immediately on download.
+fn blob_bytes(id: &str, seq: u64) -> Vec<u8> {
+    let seed = format!("{id}:{seq}:");
+    let mut out = Vec::with_capacity(16 * 1024);
+    let mut i = 0u64;
+    while out.len() < 16 * 1024 {
+        let b = seed.as_bytes()[i as usize % seed.len()];
+        out.push(b.wrapping_add((i.wrapping_mul(31) ^ seq) as u8));
+        i += 1;
+    }
+    out
 }
 
 pub async fn writer(
@@ -236,6 +288,71 @@ pub async fn writer(
                 }
                 break;
             }
+        }
+        // Upload a deterministic 16 KiB binary blob.
+        let part = reqwest::multipart::Part::bytes(blob_bytes(&id, seq))
+            .file_name(format!("{id}-{seq}.bin"))
+            .mime_str("application/octet-stream")
+            .unwrap();
+        let form = reqwest::multipart::Form::new().part("file", part);
+        let sent = http
+            .post(format!("{url}/_api/blob/{DB}/blobs"))
+            .bearer_auth(&token)
+            .multipart(form)
+            .send()
+            .await;
+        match sent {
+            Ok(r) if r.status().is_success() => {
+                if let Ok(body) = r.json::<Value>().await {
+                    if let Some(key) = body["_key"].as_str() {
+                        w.blobs_acked.push((key.to_string(), seq));
+                    }
+                }
+            }
+            Ok(r) => {
+                w.stopped_before_kill = killed
+                    .get()
+                    .is_none()
+                    .then(|| format!("blob {seq}: HTTP {}", r.status()));
+                break;
+            }
+            Err(e) => {
+                w.blobs_unknown = Some(seq);
+                if killed.get().is_none() {
+                    w.stopped_before_kill = Some(format!("blob {seq}: {e}"));
+                }
+                break;
+            }
+        }
+        // Insert a batch of 20 time-series points into `ts` and seal
+        // periodically so kills also land around column-block sealing.
+        let ts_base = 1_700_000_000_000i64 + (seq as i64) * 1_000;
+        let ts_q = "FOR i IN 0..19 INSERT {_key: CONCAT(@w, '-', @b, '-', i), \
+                    w: @w, b: @b, ts: @ts + i, sensor: @sensor, value: @b * 100 + i} INTO ts";
+        let ts_vars = std::collections::HashMap::from([
+            ("w".into(), json!(id)),
+            ("b".into(), json!(seq)),
+            ("ts".into(), json!(ts_base)),
+            ("sensor".into(), json!(format!("s{}", seq % 4))),
+        ]);
+        match c.query_with_cache(DB, ts_q, Some(ts_vars), false).await {
+            Ok(_) => w.ts_acked.push(seq),
+            Err(e) => {
+                w.ts_unknown = Some(seq);
+                if killed.get().is_none() {
+                    w.stopped_before_kill = Some(format!("ts {seq}: {e}"));
+                }
+                break;
+            }
+        }
+        if seq % 4 == 3 {
+            let _ = http
+                .post(format!(
+                    "{url}/_api/database/{DB}/collection/ts/blocks/seal"
+                ))
+                .bearer_auth(&token)
+                .send()
+                .await;
         }
         seq += 1;
         // A bounded pace, so a long run stays checkable.
@@ -527,6 +644,104 @@ pub async fn check(
     stats["bulk_batches_present"] = json!(bulk_batches);
     stats["columnar_batches_present"] = json!(row_batches);
     stats["bulk_indexes"] = json!(names.len());
+
+    // Blobs: every acknowledged blob must download with exact bytes.
+    let mut blobs_present = 0u64;
+    for w in history {
+        let mut present = std::collections::HashSet::new();
+        for (key, seq) in &w.blobs_acked {
+            let r = http
+                .get(format!("{url}/_api/blob/{DB}/blobs/{key}"))
+                .bearer_auth(token)
+                .send()
+                .await;
+            if let Ok(resp) = r {
+                if resp.status().is_success() {
+                    let bytes = resp.bytes().await.unwrap_or_default();
+                    let expected = blob_bytes(&w.id, *seq);
+                    if bytes.as_ref() != expected.as_slice() {
+                        v.push(format!(
+                            "{}: blob {seq} ({key}) bytes mismatch ({} vs {} bytes)",
+                            w.id,
+                            bytes.len(),
+                            expected.len()
+                        ));
+                    } else {
+                        present.insert(*seq);
+                        blobs_present += 1;
+                    }
+                }
+            }
+        }
+        let seqs: Vec<u64> = w.blobs_acked.iter().map(|(_, s)| *s).collect();
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            &seqs,
+            |s| present.contains(&s),
+            |s| format!("{}: acknowledged blob {s} is gone", w.id),
+        );
+    }
+    stats["blobs_present"] = json!(blobs_present);
+
+    // Time-series collection (`column_blocks`): every batch whole or absent.
+    let mut ts_batches = 0u64;
+    for w in history {
+        let rows = c
+            .query_with_cache(
+                DB,
+                "FOR d IN ts FILTER d.w == @w COLLECT b = d.b WITH COUNT INTO n RETURN [b, n]",
+                Some(std::collections::HashMap::from([("w".into(), json!(w.id))])),
+                false,
+            )
+            .await?;
+        let mut present = std::collections::BTreeMap::new();
+        for r in rows {
+            if let (Some(b), Some(n)) = (r[0].as_u64(), r[1].as_u64()) {
+                if n != ROWS {
+                    v.push(format!(
+                        "{}: timeseries batch {b} holds {n} of its {ROWS} points",
+                        w.id
+                    ));
+                }
+                if !w.ts_acked.contains(&b) && w.ts_unknown != Some(b) {
+                    v.push(format!(
+                        "{}: timeseries batch {b} is there but was never sent",
+                        w.id
+                    ));
+                }
+                present.insert(b, n);
+            }
+        }
+        ts_batches += present.len() as u64;
+        judge(
+            &mut v,
+            &mut lost,
+            may_be_lost,
+            &w.ts_acked,
+            |b| present.contains_key(&b),
+            |b| format!("{}: acknowledged timeseries batch {b} is gone", w.id),
+        );
+    }
+    let blocks_r = http
+        .get(format!("{url}/_api/database/{DB}/collection/ts/blocks"))
+        .bearer_auth(token)
+        .send()
+        .await;
+    match blocks_r {
+        Ok(r) if r.status().is_success() => {
+            if let Ok(status) = r.json::<Value>().await {
+                stats["ts_blocks_sealed"] = status["blocks"].clone();
+            }
+        }
+        Ok(r) => v.push(format!(
+            "ts: column blocks status returned HTTP {}",
+            r.status()
+        )),
+        Err(e) => v.push(format!("ts: column blocks status failed: {e}")),
+    }
+    stats["ts_batches_present"] = json!(ts_batches);
     Ok(v)
 }
 

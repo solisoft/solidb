@@ -467,6 +467,28 @@ fn a_write_after_the_shutdown_flush_is_counted_at_the_next_start() {
     assert_eq!(col.count(), 7);
 }
 
+/// The server has two shutdown paths, and both flush the counts. A write
+/// that landed after the first must not be forgotten by the second, which
+/// vouched for the counts again and could be cut by the exit before it took
+/// that back: the next start trusted a count without the write (nightly,
+/// `rolling-upgrade`, 2026-12-15).
+#[test]
+fn a_second_shutdown_flush_does_not_vouch_again_after_a_late_write() {
+    use solidb::storage::collection::core::{begin_closing, vouch_if_unchanged};
+    let (engine, _tmp) = create_test_engine();
+    engine.create_collection("late".to_string(), None).unwrap();
+    let col = engine.get_collection("late").unwrap();
+    begin_closing(&col.db);
+    let mut vouched = false;
+    assert!(vouch_if_unchanged(&col.db, || vouched = true));
+    assert!(vouched);
+    col.insert(json!({"num": 1})).unwrap();
+    begin_closing(&col.db);
+    assert!(!vouch_if_unchanged(&col.db, || panic!(
+        "a count changed since the shutdown began"
+    )));
+}
+
 // ============================================================================
 // Edge Cases Tests
 // ============================================================================

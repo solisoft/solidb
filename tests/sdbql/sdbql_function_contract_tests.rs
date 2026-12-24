@@ -1371,7 +1371,6 @@ fn window_and_sequence_functions_answer_their_contract() {
 /// answers, not the text of the translation.
 #[test]
 fn sql_queries_answer_once_translated() {
-    let (engine, _tmp) = engine();
     let rows: &[(&str, Expect)] = &[
         ("SELECT name FROM people WHERE age > 30 ORDER BY age DESC", ok(json!({"name": "Dee"}))),
         ("SELECT name FROM people WHERE age >= 30 AND city <> 'Nice' ORDER BY name", ok(json!({"name": "Ann"}))),
@@ -1404,6 +1403,11 @@ fn sql_queries_answer_once_translated() {
         ("CREATE TABLE t (a INT)", err("")),
         ("SELECT FROM", err("")),
     ];
+    check_sql(rows);
+}
+
+fn check_sql(rows: &[(&str, Expect)]) {
+    let (engine, _tmp) = engine();
     let mut translated: Vec<(String, Expect)> = Vec::new();
     let mut wrong = Vec::new();
     for (sql, expect) in rows {
@@ -1778,4 +1782,316 @@ fn traversals_over_unindexed_and_single_indexed_edges() {
         e.contains("has more than 2 edges and no _from/_to index"),
         "{e}"
     );
+}
+
+/// Every word of SDBQL called as a SQL function: either refused by the
+/// translator or read back by the parser, never handed over broken.
+#[test]
+fn a_reserved_word_called_from_sql_is_refused_or_parses() {
+    let words = "FOR IN FILTER SORT ORDER LIMIT RETURN LET ASC DESC AND OR NOT LIKE TRUE FALSE \
+        NULL INSERT INTO UPDATE UPSERT WITH RECURSIVE REMOVE REPLACE OUTBOUND INBOUND ANY \
+        SHORTEST_PATH GRAPH TO OVER PARTITION CASE WHEN THEN ELSE END COLLECT AGGREGATE \
+        SATISFIES CREATE STREAM AS WINDOW TUMBLING SLIDING SIZE MATERIALIZED VIEW REFRESH JOIN \
+        LEFT RIGHT FULL OUTER ON DISTINCT KEEP NEW OLD CURRENT OPTIONS QUALIFY SEARCH PRUNE ALL \
+        NONE EXPLAIN ROLLUP CUBE BY SAMPLE MATCH BETWEEN IS NULLS PIVOT UNPIVOT GROUPING \
+        RETURNING PAGINATE FACETS SETS";
+    let mut broken = Vec::new();
+    for word in words.split_whitespace() {
+        for call in ["", "1", "a, 2"] {
+            let sql = format!("SELECT \"{word}\"({call}) AS x FROM t WHERE \"{word}\"({call}) = 1");
+            if let Ok(sdbql) = solidb::sql::translate_sql_to_sdbql(&sql) {
+                if let Err(e) = solidb::sdbql::parser::parse(&sdbql) {
+                    broken.push(format!("{word}({call}): {e}"));
+                }
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{}", broken.join("\n"));
+}
+
+/// One SQL expression a row, against the value PostgreSQL gives it.
+#[test]
+fn sql_expressions_answer_as_in_postgresql() {
+    let rows: Vec<(&str, serde_json::Value)> = vec![
+        ("CAST('12' AS INTEGER) + 1", json!(13)),
+        ("CAST('1.5' AS DOUBLE PRECISION)", json!(1.5)),
+        ("CAST(12 AS TEXT)", json!("12")),
+        ("CAST('yes' AS BOOLEAN)", json!(true)),
+        ("CAST('off' AS BOOLEAN)", json!(false)),
+        ("CAST('2026-03-04T05:06:07Z' AS DATE)", json!("2026-03-04")),
+        ("'7'::int", json!(7)),
+        ("CAST(NULL AS INTEGER)", json!(null)),
+        (
+            "(CAST('{\"a\":{\"b\":[1,2]}}' AS JSONB)->'a')->'b'",
+            json!([1, 2]),
+        ),
+        ("CAST('{\"a\":1}' AS JSON)->>'a'", json!("1")),
+        ("CAST('{\"a\":\"x\"}' AS JSON)->>'a'", json!("x")),
+        ("CAST('[5,6]' AS JSON)->1", json!(6)),
+        ("TRIM('  x  ')", json!("x")),
+        ("TRIM(LEADING 'x' FROM 'xxaxx')", json!("axx")),
+        ("TRIM(TRAILING 'x' FROM 'xxaxx')", json!("xxa")),
+        ("TRIM(BOTH 'x' FROM 'xxaxx')", json!("a")),
+        ("BTRIM('xxaxx', 'x')", json!("a")),
+        ("SUBSTRING('hello', 2, 3)", json!("ell")),
+        ("SUBSTRING('hello' FROM 2)", json!("ello")),
+        ("SUBSTRING('hello', 0, 2)", json!("h")),
+        ("SUBSTR('hello', 1 + 1, 2)", json!("el")),
+        ("SUBSTRING(NULL, 1, 2)", json!(null)),
+        ("POSITION('l' IN 'hello')", json!(3)),
+        ("STRPOS('hello', 'z')", json!(0)),
+        ("STRPOS(NULL, 'z')", json!(null)),
+        ("LENGTH('héllo')", json!(5)),
+        ("OCTET_LENGTH('héllo')", json!(6)),
+        ("CHAR_LENGTH(NULL)", json!(null)),
+        ("LPAD('7', 3, '0')", json!("007")),
+        ("RPAD('7', 3, '0')", json!("700")),
+        ("LPAD('7', 3)", json!("  7")),
+        ("INITCAP('ann lee')", json!("Ann Lee")),
+        ("CONCAT_WS('-', 'a', 'b')", json!("a-b")),
+        ("'a' || 'b'", json!("ab")),
+        ("'a' || NULL", json!(null)),
+        ("MOD(7, 3)", json!(1)),
+        ("POWER(2, 10)", json!(1024)),
+        ("CEILING(1.2)", json!(2)),
+        ("CEIL(1.2)", json!(2)),
+        ("FLOOR(-1.2)", json!(-2)),
+        ("ROUND(LN(1), 3)", json!(0)),
+        ("ROUND(LOG(1000), 6)", json!(3)),
+        ("ROUND(LOG(2, 8), 6)", json!(3)),
+        ("MOD(NULL, 3)", json!(null)),
+        ("IFNULL(NULL, 4)", json!(4)),
+        ("NVL(5, 4)", json!(5)),
+        ("NULLIF(3, 3)", json!(null)),
+        ("COALESCE(NULL, NULL, 9)", json!(9)),
+        ("+5", json!(5)),
+        ("-(-5)", json!(5)),
+        (".5 + 1.", json!(1.5)),
+        ("EXTRACT(YEAR FROM '2026-03-01T05:06:07Z')", json!(2026)),
+        ("EXTRACT(MONTH FROM '2026-03-01T05:06:07Z')", json!(3)),
+        ("EXTRACT(DAY FROM '2026-03-01T05:06:07Z')", json!(1)),
+        ("EXTRACT(HOUR FROM '2026-03-01T05:06:07Z')", json!(5)),
+        ("EXTRACT(MINUTE FROM '2026-03-01T05:06:07Z')", json!(6)),
+        ("EXTRACT(SECOND FROM '2026-03-01T05:06:07Z')", json!(7)),
+        ("EXTRACT(DOW FROM '2026-03-01T05:06:07Z')", json!(0)),
+        ("EXTRACT(ISODOW FROM '2026-03-01T05:06:07Z')", json!(7)),
+        ("EXTRACT(DOY FROM '2026-03-01T05:06:07Z')", json!(60)),
+        ("EXTRACT(QUARTER FROM '2026-03-01T05:06:07Z')", json!(1)),
+        ("EXTRACT(WEEK FROM '2026-03-01T05:06:07Z')", json!(9)),
+        ("EXTRACT(EPOCH FROM '1970-01-02T00:00:00Z')", json!(86400)),
+        ("DATE_PART('year', '2026-03-01T05:06:07Z')", json!(2026)),
+        ("EXTRACT(YEAR FROM NULL)", json!(null)),
+        (
+            "LEFT(CAST('2026-01-31T00:00:00Z' AS TIMESTAMP) + INTERVAL '2 days', 10)",
+            json!("2026-02-02"),
+        ),
+        (
+            "LEFT(CAST('2026-03-31T00:00:00Z' AS TIMESTAMP) - INTERVAL '1' MONTH, 10)",
+            json!("2026-02-28"),
+        ),
+        (
+            "LEFT(DATE_TRUNC('month', '2026-03-17T05:06:07Z'), 10)",
+            json!("2026-03-01"),
+        ),
+        ("(1 = 1) IS TRUE", json!(true)),
+        ("NULL IS TRUE", json!(false)),
+        ("NULL IS NOT TRUE", json!(true)),
+        ("(1 = 2) IS FALSE", json!(true)),
+        ("(1 = 2) IS NOT FALSE", json!(false)),
+        ("1 IS DISTINCT FROM NULL", json!(true)),
+        ("NULL IS NOT DISTINCT FROM NULL", json!(true)),
+        ("CASE 2 WHEN 1 THEN 'a' WHEN 2 THEN 'b' END", json!("b")),
+        ("CASE WHEN 1 = 2 THEN 'a' END", json!(null)),
+        ("CASE NULL WHEN NULL THEN 'a' ELSE 'b' END", json!("b")),
+        ("ARRAY[10, 20, 30][2]", json!(20)),
+        ("3 = ANY(ARRAY[1, 3])", json!(true)),
+        ("3 <> ALL(ARRAY[1, 3])", json!(false)),
+        ("3 IN (1, NULL, 3)", json!(true)),
+        ("'abc' ~ '^a'", json!(true)),
+        ("'abc' ~* '^A'", json!(true)),
+        ("'abc' !~ '^a'", json!(false)),
+        ("'Abc' ILIKE 'a%'", json!(true)),
+        ("'a%c' LIKE 'a\\%c' ESCAPE '\\'", json!(true)),
+        ("'abc' LIKE 'a_c'", json!(true)),
+        ("NOT (1 < 2)", json!(false)),
+        ("NOT (2 <= 1)", json!(true)),
+        ("NOT (1 > 2)", json!(true)),
+        ("NOT (1 >= 2)", json!(true)),
+        ("NOT TRUE", json!(false)),
+    ];
+    let queries: Vec<String> = rows
+        .iter()
+        .map(|(sql, _)| format!("SELECT {sql} AS v"))
+        .collect();
+    let checks: Vec<(&str, Expect)> = queries
+        .iter()
+        .zip(&rows)
+        .map(|(sql, (_, v))| (sql.as_str(), ok(json!({ "v": v }))))
+        .collect();
+    check_sql(&checks);
+}
+
+/// What the translator does not support is refused by an error that names
+/// it, never translated into something else.
+#[test]
+fn unsupported_sql_is_refused_by_name() {
+    check_sql(&[
+        (
+            "SELECT name FROM people LIMIT 1 + 1",
+            err("number or a parameter"),
+        ),
+        ("SELECT name FROM people LIMIT 1.5", err("whole number")),
+        ("SELECT name FROM people WHERE SUM(age) > 1", err("HAVING")),
+        (
+            "SELECT LOWER(DISTINCT name) FROM people",
+            err("are for aggregates"),
+        ),
+        ("SELECT LOWER(*) FROM people", err("means nothing")),
+        (
+            "SELECT LOWER(name) FILTER (WHERE age > 1) FROM people",
+            err("applies to aggregates"),
+        ),
+        (
+            "SELECT SUM(DISTINCT age) FROM people",
+            err("only COUNT(DISTINCT"),
+        ),
+        ("SELECT MOD(1) FROM people", err("argument(s)")),
+        (
+            "SELECT LOWER(name) OVER () FROM people",
+            err("not a window function"),
+        ),
+        (
+            "SELECT EXTRACT(CENTURY FROM name) FROM people",
+            err("not supported"),
+        ),
+        (
+            "SELECT name FROM people WHERE name SIMILAR TO 'a'",
+            err("SIMILAR TO"),
+        ),
+        (
+            "SELECT name FROM people WHERE name LIKE 'a' ESCAPE 'x'",
+            err("ESCAPE"),
+        ),
+        (
+            "SELECT name FROM people WHERE age > ANY(ARRAY[1])",
+            err("= ANY"),
+        ),
+        ("SELECT INTERVAL '2 days'", err("INTERVAL")),
+        ("SELECT CAST(name AS BYTEA) FROM people", err("CAST to")),
+        ("SELECT name FROM people FOR UPDATE", err("FOR UPDATE")),
+        ("SELECT 1; SELECT 2", err("one statement at a time")),
+        ("", err("no SQL statement")),
+        ("EXPLAIN ANALYZE SELECT 1", err("EXPLAIN takes no option")),
+        (
+            "INSERT INTO people (name, name) VALUES ('a', 'b')",
+            err("given twice"),
+        ),
+        ("INSERT INTO app.people (name) VALUES ('a')", err("alone")),
+        (
+            "INSERT INTO people (name) VALUES ('a') ON DUPLICATE KEY UPDATE name = 'b'",
+            err("ON DUPLICATE KEY"),
+        ),
+        ("DELETE FROM people WHERE COUNT(*) > 1", err("aggregate")),
+    ]);
+}
+
+/// Window frames, and queries over the sample people.
+#[test]
+fn sql_windows_and_shapes_answer_once_translated() {
+    check_sql(&[
+        ("SELECT name, ROW_NUMBER() OVER (ORDER BY age DESC) AS n FROM people ORDER BY n", ok(json!({"name": "Dee", "n": 1}))),
+        ("SELECT name, SUM(age) OVER (ORDER BY age ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s FROM people ORDER BY age DESC", ok(json!({"name": "Dee", "s": 75}))),
+        ("SELECT name, SUM(age) OVER (ORDER BY age ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING) AS s FROM people ORDER BY age", ok(json!({"name": "Bob", "s": 55}))),
+        ("SELECT name, SUM(age) OVER (ORDER BY age ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS s FROM people ORDER BY age", ok(json!({"name": "Bob", "s": 130}))),
+        ("SELECT name, LAG(name) OVER (ORDER BY age) AS p FROM people ORDER BY age DESC", ok(json!({"name": "Dee", "p": "Cid"}))),
+        ("SELECT COUNT(DISTINCT city) AS n FROM people", ok(json!({"n": 3}))),
+        ("SELECT COUNT(*) FILTER (WHERE age > 30) AS n FROM people", ok(json!({"n": 2}))),
+        ("SELECT SUM(age) FILTER (WHERE age > 99) AS n FROM people", ok(json!({"n": null}))),
+        ("SELECT COUNT(*) AS n, SUM(age) AS s FROM people WHERE age > 99", ok(json!({"n": 0, "s": null}))),
+        ("SELECT name FROM people ORDER BY 1 DESC FETCH FIRST 1 ROW ONLY", ok(json!({"name": "Dee"}))),
+        ("SELECT name FROM people ORDER BY name LIMIT ALL OFFSET 3", ok(json!({"name": "Dee"}))),
+        ("WITH old AS (SELECT name, age FROM people WHERE age > 30) SELECT COUNT(*) AS n FROM old", ok(json!({"n": 2}))),
+        ("SELECT name FROM people WHERE age = (SELECT MAX(age) FROM people)", ok(json!({"name": "Dee"}))),
+        ("SELECT name FROM people p WHERE EXISTS (SELECT 1 FROM people q WHERE q.city = p.city AND q._key <> p._key) ORDER BY name", ok(json!({"name": "Ann"}))),
+        ("SELECT name FROM people WHERE city IN (SELECT city FROM people WHERE age = 25)", ok(json!({"name": "Bob"}))),
+        ("SELECT city FROM people WHERE age = 25 UNION SELECT city FROM people WHERE age = 25", ok(json!({"city": "Lyon"}))),
+        ("SELECT CASE WHEN age > 30 THEN 'old' ELSE 'young' END AS k, COUNT(*) AS n FROM people GROUP BY 1 ORDER BY 1", ok(json!({"k": "old", "n": 2}))),
+    ]);
+}
+
+/// Nested SQL at every depth: translated into what the SDBQL parser reads,
+/// or refused, and not refused long before it has to be (fuzz find,
+/// sql_translate, 2026-12-22: `NOT` and `-` take a level too).
+#[test]
+fn nested_sql_is_refused_or_parses_at_every_depth() {
+    let wrap = |open: &str, close: &str, n: usize| {
+        format!("SELECT {}1{} AS x FROM t", open.repeat(n), close.repeat(n))
+    };
+    type Nested = Box<dyn Fn(usize) -> String>;
+    let kinds: Vec<(&str, Nested)> = vec![
+        (
+            "chain of ~",
+            Box::new(|n| format!("SELECT 1{} AS x", " ~ 1".repeat(n))),
+        ),
+        (
+            "chain of !~",
+            Box::new(|n| format!("SELECT 1{} AS x", " !~ 1".repeat(n))),
+        ),
+        (
+            "chain of !~~",
+            Box::new(|n| format!("SELECT a{} AS x FROM t", " !~~ 1".repeat(n))),
+        ),
+        (
+            "ending in a sign",
+            Box::new(|n| {
+                format!(
+                    "SELECT a FROM t WHERE a{} !~~* -3 - 9e-8",
+                    " !~~ 1".repeat(n)
+                )
+            }),
+        ),
+        ("calls", Box::new(move |n| wrap("ABS(", ")", n))),
+        ("signs", Box::new(move |n| wrap("-ABS(", ")", n))),
+        (
+            "subtractions",
+            Box::new(move |n| wrap("(2 - ABS(", "))", n)),
+        ),
+        (
+            "NOT",
+            Box::new(|n| {
+                format!(
+                    "SELECT a FROM t WHERE {}a = 1{}",
+                    "NOT (b = 2 OR ".repeat(n),
+                    ")".repeat(n)
+                )
+            }),
+        ),
+        (
+            "subqueries",
+            Box::new(|n| {
+                format!(
+                    "SELECT a FROM t WHERE {}a = 1{}",
+                    "a IN (SELECT a FROM t WHERE ".repeat(n),
+                    ")".repeat(n)
+                )
+            }),
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (kind, sql) in &kinds {
+        let mut deepest = 0;
+        for n in 1..70 {
+            let Ok(sdbql) = solidb::sql::translate_sql_to_sdbql(&sql(n)) else {
+                continue;
+            };
+            deepest = n;
+            if let Err(e) = solidb::sdbql::parser::parse(&sdbql) {
+                wrong.push(format!("{kind}, {n} deep: {e}"));
+            }
+        }
+        if deepest < 5 {
+            wrong.push(format!("{kind}: refused past {deepest}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

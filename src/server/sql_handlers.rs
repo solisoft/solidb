@@ -218,6 +218,12 @@ pub async fn execute_sql_handler(
         crate::server::handlers::query::principal_for_writes(&state, &claims, &db, mutates).await;
     let db_name = db;
 
+    let repl_seq_before = if mutates {
+        replication_log.as_ref().map(|l| l.current_sequence())
+    } else {
+        None
+    };
+
     let mut task = tokio::task::spawn_blocking(move || {
         let mut executor =
             crate::sdbql::QueryExecutor::with_database_and_bind_vars(&storage, db_name, bind_vars)
@@ -270,11 +276,44 @@ pub async fn execute_sql_handler(
     }
 
     match outcome {
-        Ok(results) => Ok(Json(SqlResponse {
-            result: Value::Array(results),
-            sdbql: Some(sdbql),
-            error: None,
-        })),
+        Ok(results) => {
+            if let (Some(before), Some(ref log), Some(ref mgr)) = (
+                repl_seq_before,
+                &state.replication_log,
+                &state.cluster_manager,
+            ) {
+                if mgr.cluster_size() > 1 {
+                    let position = log.current_sequence();
+                    if position > before {
+                        let secret = state.cluster_secret();
+                        if !mgr
+                            .await_majority(
+                                position,
+                                &secret,
+                                crate::server::writer_election::AWAIT_MAJORITY,
+                            )
+                            .await
+                        {
+                            return Err((
+                                StatusCode::GATEWAY_TIMEOUT,
+                                Json(SqlResponse {
+                                    result: Value::Null,
+                                    sdbql: Some(sdbql),
+                                    error: Some(
+                                        "the SQL write is stored locally, but no majority of the cluster had it yet; read before retrying".to_string(),
+                                    ),
+                                }),
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(Json(SqlResponse {
+                result: Value::Array(results),
+                sdbql: Some(sdbql),
+                error: None,
+            }))
+        }
         Err(error) => Err((
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(SqlResponse {

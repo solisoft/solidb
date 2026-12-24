@@ -604,6 +604,21 @@ impl SyncLog {
         entries
     }
 
+    /// The last `count` entries. [`Self::get_entries_after`] answers a run
+    /// at a time: on a reopened log, first the oldest entries it caches.
+    pub fn tail(&self, count: u64) -> Vec<LogEntry> {
+        let end = self.current_sequence();
+        let mut at = end.saturating_sub(count);
+        let mut entries: Vec<LogEntry> = Vec::new();
+        while at < end {
+            let run = self.get_entries_after(at, count as usize);
+            let Some(last) = run.last() else { break };
+            at = last.sequence;
+            entries.extend(run);
+        }
+        entries
+    }
+
     /// The first sequence whose entry is stamped at or after `at_ms`
     /// (milliseconds since the epoch): every entry below it is older.
     /// `current_sequence() + 1` when no entry is that recent. Entries are

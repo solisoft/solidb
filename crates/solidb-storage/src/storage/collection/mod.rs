@@ -176,6 +176,10 @@ pub struct Collection {
     pub ks: Keyspace,
     /// Cached document count (atomic for lock-free updates)
     pub doc_count: Arc<AtomicUsize>,
+    /// Held by a recount, one at a time: how many times `doc_count` was set
+    /// outright (a truncate, a refresh). A recount that finds it moved has
+    /// nothing left to correct.
+    pub(crate) recounts: Arc<(parking_lot::Mutex<()>, std::sync::atomic::AtomicU64)>,
     /// Cached blob chunk count (atomic for lock-free updates).
     ///
     /// Only meaningful once `chunk_count_ready` is set — see
@@ -222,6 +226,7 @@ impl Clone for Collection {
             db: self.db.clone(),
             ks: self.ks.clone(),
             doc_count: self.doc_count.clone(),
+            recounts: self.recounts.clone(),
             chunk_count: self.chunk_count.clone(),
             chunk_count_ready: self.chunk_count_ready.clone(),
             count_dirty: self.count_dirty.clone(),

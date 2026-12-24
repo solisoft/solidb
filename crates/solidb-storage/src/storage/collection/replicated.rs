@@ -91,7 +91,13 @@ impl Collection {
                             continue;
                         }
                         Some(mut existing) => {
-                            existing.update(data);
+                            // With its origin's revision, the whole
+                            // document: what it lacks was removed.
+                            if origin.is_some() {
+                                existing.take_body(data);
+                            } else {
+                                existing.update(data);
+                            }
                             existing
                         }
                         None => Document::with_key(&self.name, key.clone(), data),

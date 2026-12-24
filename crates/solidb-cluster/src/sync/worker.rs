@@ -1209,6 +1209,12 @@ impl SyncWorker {
                                     "apply_batch: upsert failed for {}.{}: {}",
                                     database, collection, e
                                 );
+                                return Err(TransportError::IoError(std::io::Error::other(
+                                    format!(
+                                        "apply_batch: upsert failed for {}.{}: {}",
+                                        database, collection, e
+                                    ),
+                                )));
                             } else {
                                 for doc in &api_key_docs {
                                     notify_api_key_upsert(doc);
@@ -1250,14 +1256,26 @@ impl SyncWorker {
                                     notify_api_key_delete(key);
                                 }
                             }
-                            let _ =
+                            if let Err(e) =
                                 crate::storage::collection::versioning::at_origin(stamps, || {
                                     crate::storage::foreign_keys::unchecked(|| {
                                         crate::storage::change_hook::quietly(|| {
                                             coll.delete_batch(keys_to_delete)
                                         })
                                     })
-                                });
+                                })
+                            {
+                                warn!(
+                                    "apply_batch: delete failed for {}.{}: {}",
+                                    database, collection, e
+                                );
+                                return Err(TransportError::IoError(std::io::Error::other(
+                                    format!(
+                                        "apply_batch: delete failed for {}.{}: {}",
+                                        database, collection, e
+                                    ),
+                                )));
+                            }
                         }
                     }
                 }
@@ -1590,30 +1608,61 @@ impl SyncWorker {
                         let _ = self.storage.create_database(entry.database.clone());
                     }
 
-                    if let Ok(db) = self.storage.get_database(&entry.database) {
-                        if let Err(e) = super::columnar::apply_insert(
-                            &db,
-                            &entry.collection,
-                            &entry.document_key,
-                            data,
-                        ) {
+                    let db = self.storage.get_database(&entry.database).map_err(|e| {
+                        TransportError::IoError(std::io::Error::other(format!(
+                            "apply_entry: database '{}' unavailable for columnar insert: {}",
+                            entry.database, e
+                        )))
+                    })?;
+                    match super::columnar::apply_insert(
+                        &db,
+                        &entry.collection,
+                        &entry.document_key,
+                        data,
+                    ) {
+                        Ok(()) => {}
+                        Err(crate::error::DbError::CollectionNotFound(_)) => {
+                            // A concurrent drop may have removed the collection before this
+                            // insert arrived; never stall replication for the rest of the stream.
                             warn!(
-                                "apply_entry: columnar insert failed for {}/{}: {}",
-                                entry.collection, entry.document_key, e
+                                "apply_entry: skipping columnar insert for missing/dropped {}.{}/{}",
+                                entry.database, entry.collection, entry.document_key
                             );
+                        }
+                        Err(e) => {
+                            warn!(
+                                "apply_entry: columnar insert failed for {}.{}/{}: {}",
+                                entry.database, entry.collection, entry.document_key, e
+                            );
+                            return Err(TransportError::IoError(std::io::Error::other(format!(
+                                "columnar insert failed for {}.{}/{}: {}",
+                                entry.database, entry.collection, entry.document_key, e
+                            ))));
                         }
                     }
                 }
             }
             Operation::ColumnarDelete => {
                 if let Ok(db) = self.storage.get_database(&entry.database) {
-                    if let Err(e) =
-                        super::columnar::apply_delete(&db, &entry.collection, &entry.document_key)
+                    match super::columnar::apply_delete(&db, &entry.collection, &entry.document_key)
                     {
-                        warn!(
-                            "apply_entry: columnar delete failed for {}/{}: {}",
-                            entry.collection, entry.document_key, e
-                        );
+                        Ok(()) => {}
+                        Err(crate::error::DbError::CollectionNotFound(_)) => {
+                            warn!(
+                                "apply_entry: skipping columnar delete for missing/dropped {}.{}/{}",
+                                entry.database, entry.collection, entry.document_key
+                            );
+                        }
+                        Err(e) => {
+                            warn!(
+                                "apply_entry: columnar delete failed for {}.{}/{}: {}",
+                                entry.database, entry.collection, entry.document_key, e
+                            );
+                            return Err(TransportError::IoError(std::io::Error::other(format!(
+                                "columnar delete failed for {}.{}/{}: {}",
+                                entry.database, entry.collection, entry.document_key, e
+                            ))));
+                        }
                     }
                 }
             }
@@ -1623,15 +1672,22 @@ impl SyncWorker {
                     let _ = self.storage.create_database(entry.database.clone());
                 }
 
-                if let (Ok(db), Some(data)) = (
-                    self.storage.get_database(&entry.database),
-                    entry.document_data.as_ref(),
-                ) {
+                if let Some(data) = entry.document_data.as_ref() {
+                    let db = self.storage.get_database(&entry.database).map_err(|e| {
+                        TransportError::IoError(std::io::Error::other(format!(
+                            "apply_entry: database '{}' unavailable for columnar create: {}",
+                            entry.database, e
+                        )))
+                    })?;
                     if let Err(e) = super::columnar::apply_create(&db, &entry.collection, data) {
                         warn!(
-                            "apply_entry: columnar create failed for {}: {}",
-                            entry.collection, e
+                            "apply_entry: columnar create failed for {}.{}: {}",
+                            entry.database, entry.collection, e
                         );
+                        return Err(TransportError::IoError(std::io::Error::other(format!(
+                            "columnar create failed for {}.{}: {}",
+                            entry.database, entry.collection, e
+                        ))));
                     }
                 }
             }
@@ -1639,9 +1695,13 @@ impl SyncWorker {
                 if let Ok(db) = self.storage.get_database(&entry.database) {
                     if let Err(e) = super::columnar::apply_drop(&db, &entry.collection) {
                         warn!(
-                            "apply_entry: columnar drop failed for {}: {}",
-                            entry.collection, e
+                            "apply_entry: columnar drop failed for {}.{}: {}",
+                            entry.database, entry.collection, e
                         );
+                        return Err(TransportError::IoError(std::io::Error::other(format!(
+                            "columnar drop failed for {}.{}: {}",
+                            entry.database, entry.collection, e
+                        ))));
                     }
                 }
             }
@@ -1663,21 +1723,57 @@ impl SyncWorker {
                             &entry.document_key,
                         ),
                     };
-                    if let Err(e) = applied {
-                        warn!(
-                            "apply_entry: columnar index on {}.{} failed: {}",
-                            entry.collection, entry.document_key, e
-                        );
+                    match applied {
+                        Ok(()) => {}
+                        Err(crate::error::DbError::CollectionNotFound(_)) => {
+                            warn!(
+                                "apply_entry: skipping columnar index op for missing/dropped {}.{}.{}",
+                                entry.database, entry.collection, entry.document_key
+                            );
+                        }
+                        Err(crate::error::DbError::BadRequest(ref msg))
+                            if msg.contains("not found") || msg.contains("does not exist") =>
+                        {
+                            // Permanent replay case (e.g. CreateIndex -> DropIndex -> DropColumn):
+                            // never deadlock replication for the rest of the stream.
+                            warn!(
+                                "apply_entry: skipping permanent columnar index op error for {}.{}.{}: {}",
+                                entry.database, entry.collection, entry.document_key, msg
+                            );
+                        }
+                        Err(e) => {
+                            warn!(
+                                "apply_entry: columnar index on {}.{}.{} failed: {}",
+                                entry.database, entry.collection, entry.document_key, e
+                            );
+                            return Err(TransportError::IoError(std::io::Error::other(format!(
+                                "columnar index on {}.{}.{} failed: {}",
+                                entry.database, entry.collection, entry.document_key, e
+                            ))));
+                        }
                     }
                 }
             }
             Operation::ColumnarTruncate => {
                 if let Ok(db) = self.storage.get_database(&entry.database) {
-                    if let Err(e) = super::columnar::apply_truncate(&db, &entry.collection) {
-                        warn!(
-                            "apply_entry: columnar truncate failed for {}: {}",
-                            entry.collection, e
-                        );
+                    match super::columnar::apply_truncate(&db, &entry.collection) {
+                        Ok(()) => {}
+                        Err(crate::error::DbError::CollectionNotFound(_)) => {
+                            warn!(
+                                "apply_entry: skipping columnar truncate for missing/dropped {}.{}",
+                                entry.database, entry.collection
+                            );
+                        }
+                        Err(e) => {
+                            warn!(
+                                "apply_entry: columnar truncate failed for {}.{}: {}",
+                                entry.database, entry.collection, e
+                            );
+                            return Err(TransportError::IoError(std::io::Error::other(format!(
+                                "columnar truncate failed for {}.{}: {}",
+                                entry.database, entry.collection, e
+                            ))));
+                        }
                     }
                 }
             }
@@ -1685,17 +1781,42 @@ impl SyncWorker {
             | Operation::ColumnarDropColumn
             | Operation::ColumnarRenameColumn => {
                 if let Ok(db) = self.storage.get_database(&entry.database) {
-                    if let Err(e) = super::columnar::apply_column_change(
+                    match super::columnar::apply_column_change(
                         &db,
                         &entry.collection,
                         entry.operation,
                         &entry.document_key,
                         entry.document_data.as_deref(),
                     ) {
-                        warn!(
-                            "apply_entry: column '{}' of columnar {} not changed: {}",
-                            entry.document_key, entry.collection, e
-                        );
+                        Ok(()) => {}
+                        Err(crate::error::DbError::CollectionNotFound(_)) => {
+                            warn!(
+                                "apply_entry: skipping column '{}' change for missing/dropped {}.{}",
+                                entry.document_key, entry.database, entry.collection
+                            );
+                        }
+                        Err(crate::error::DbError::BadRequest(ref msg))
+                            if msg.contains("not found")
+                                || msg.contains("only column")
+                                || msg.contains("already exists") =>
+                        {
+                            // Permanent schema replay error (e.g. concurrent column drops
+                            // leaving only the last column): skip rather than stalling the stream.
+                            warn!(
+                                "apply_entry: skipping permanent column '{}' change error for {}.{}: {}",
+                                entry.document_key, entry.database, entry.collection, msg
+                            );
+                        }
+                        Err(e) => {
+                            warn!(
+                                "apply_entry: column '{}' of columnar {}.{} not changed: {}",
+                                entry.document_key, entry.database, entry.collection, e
+                            );
+                            return Err(TransportError::IoError(std::io::Error::other(format!(
+                                "column '{}' of columnar {}.{} not changed: {}",
+                                entry.document_key, entry.database, entry.collection, e
+                            ))));
+                        }
                     }
                 }
             }
@@ -1704,13 +1825,24 @@ impl SyncWorker {
                     self.storage.get_database(&entry.database),
                     entry.document_data.as_deref(),
                 ) {
-                    if let Err(e) =
-                        super::columnar::apply_set_retention(&db, &entry.collection, data)
-                    {
-                        warn!(
-                            "apply_entry: columnar retention not set for {}: {}",
-                            entry.collection, e
-                        );
+                    match super::columnar::apply_set_retention(&db, &entry.collection, data) {
+                        Ok(()) => {}
+                        Err(crate::error::DbError::CollectionNotFound(_)) => {
+                            warn!(
+                                "apply_entry: skipping columnar retention for missing/dropped {}.{}",
+                                entry.database, entry.collection
+                            );
+                        }
+                        Err(e) => {
+                            warn!(
+                                "apply_entry: columnar retention not set for {}.{}: {}",
+                                entry.database, entry.collection, e
+                            );
+                            return Err(TransportError::IoError(std::io::Error::other(format!(
+                                "columnar retention not set for {}.{}: {}",
+                                entry.database, entry.collection, e
+                            ))));
+                        }
                     }
                 }
             }
@@ -1737,6 +1869,7 @@ impl SyncWorker {
 
         // Whether the serving node sends its columnar collections.
         let mut columnar_included = false;
+        let mut full_sync_columnar_defs: Vec<(String, String)> = Vec::new();
         let mut view_defs = std::collections::HashMap::<(String, String), serde_json::Value>::new();
 
         // A refresh is one replacement even when it spans several wire batches.
@@ -2022,18 +2155,51 @@ impl SyncWorker {
                     collection,
                     part,
                 } => {
-                    if let Ok(db) = self.storage.get_database(&database) {
-                        if let Err(e) =
-                            super::columnar::apply_full_sync_part(&db, &collection, part)
-                        {
-                            warn!(
-                                "Full sync: columnar collection {}.{}: {}",
-                                database, collection, e
-                            );
-                        }
+                    let is_def = matches!(part, super::protocol::ColumnarPart::Definition(_));
+                    let db = self.storage.get_database(&database).map_err(|e| {
+                        TransportError::IoError(std::io::Error::other(format!(
+                            "Full sync: database '{}' unavailable for columnar {}: {}",
+                            database, collection, e
+                        )))
+                    })?;
+                    if let Err(e) = super::columnar::apply_full_sync_part(&db, &collection, part) {
+                        warn!(
+                            "Full sync: columnar collection {}.{}: {}",
+                            database, collection, e
+                        );
+                        return Err(TransportError::IoError(std::io::Error::other(format!(
+                            "Full sync: columnar collection {}.{}: {}",
+                            database, collection, e
+                        ))));
+                    }
+                    if is_def {
+                        full_sync_columnar_defs.push((database, collection));
                     }
                 }
                 SyncMessage::FullSyncOrigins { origins } => {
+                    // Only clear `recovering` once every columnar part in the
+                    // full sync has been received and applied.
+                    for (database, collection) in full_sync_columnar_defs.drain(..) {
+                        if let Ok(db) = self.storage.get_database(&database) {
+                            let col = crate::storage::columnar::ColumnarCollection::load(
+                                collection.clone(),
+                                &db.name,
+                                db.db_arc(),
+                            )
+                            .map_err(|e| {
+                                TransportError::IoError(std::io::Error::other(format!(
+                                    "Full sync: load columnar {}.{}: {}",
+                                    database, collection, e
+                                )))
+                            })?;
+                            col.set_recovering(false).map_err(|e| {
+                                TransportError::IoError(std::io::Error::other(format!(
+                                    "Full sync: clear recovering on {}.{}: {}",
+                                    database, collection, e
+                                )))
+                            })?;
+                        }
+                    }
                     for (origin, seq) in &origins {
                         self.state.raise_snapshot_floor(origin, *seq);
                         if columnar_included {
@@ -2238,6 +2404,7 @@ impl SyncWorker {
         storage: &StorageEngine,
         sync_log: &super::log::SyncLog,
         state: &SyncState,
+        target_node: Option<&str>,
     ) -> Result<(), TransportError>
     where
         W: tokio::io::AsyncWrite + Unpin,
@@ -2304,6 +2471,50 @@ impl SyncWorker {
                     ),
                     Err(_) => (None, None),
                 };
+                // Do not send a physical columnar shard to a node that does not
+                // hold it in the logical collection's placement table: it would
+                // become a stale orphan copy because future shard writes only
+                // go to assigned holders.
+                if let (Some(target), Some(columnar)) =
+                    (target_node, coll_name.strip_prefix("_columnar_"))
+                {
+                    if let Some((logical_name, shard_id)) =
+                        crate::sharding::columnar::parse_physical_shard(columnar)
+                    {
+                        if let Ok(logical) = crate::storage::columnar::ColumnarCollection::load(
+                            logical_name.to_string(),
+                            db_name,
+                            db.db_arc(),
+                        ) {
+                            if let Some(sharding) = logical.sharding() {
+                                let is_holder =
+                                    sharding.assignments.get(&shard_id).is_some_and(|a| {
+                                        a.primary_node == target
+                                            || a.replica_nodes.iter().any(|r| r == target)
+                                    });
+                                if !is_holder {
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if crate::storage::columnar::ColumnarCollection::load(
+                        columnar.to_string(),
+                        db_name,
+                        db.db_arc(),
+                    )
+                    .is_ok_and(|c| c.is_recovering())
+                    {
+                        warn!(
+                            "Full sync: aborting because columnar collection {}.{} is recovering",
+                            db_name, columnar
+                        );
+                        return Err(TransportError::IoError(std::io::Error::other(format!(
+                            "Full sync: columnar collection {}.{} is recovering",
+                            db_name, columnar
+                        ))));
+                    }
+                }
                 let coll_msg = SyncMessage::FullSyncCollection {
                     database: db_name.clone(),
                     name: coll_name.clone(),
@@ -2318,14 +2529,30 @@ impl SyncWorker {
                 // The collection behind a columnar one holds no document:
                 // its rows are sent as such.
                 if let Some(columnar) = coll_name.strip_prefix("_columnar_") {
-                    if let Ok(col) = crate::storage::columnar::ColumnarCollection::load(
+                    let col = match crate::storage::columnar::ColumnarCollection::load(
                         columnar.to_string(),
                         db_name,
                         db.db_arc(),
                     ) {
-                        stream_columnar_collection(stream, db_name, columnar, &col).await?;
-                        continue;
-                    }
+                        Ok(c) => c,
+                        Err(crate::error::DbError::CollectionNotFound(_)) => {
+                            // Leftover backing collection from a create that crashed
+                            // before writing metadata; skip it rather than poisoning full sync.
+                            warn!(
+                                "Full sync: skipping backing collection {}.{} with no metadata",
+                                db_name, coll_name
+                            );
+                            continue;
+                        }
+                        Err(e) => {
+                            return Err(TransportError::IoError(std::io::Error::other(format!(
+                                "Full sync: failed to load columnar collection {}.{}: {}",
+                                db_name, columnar, e
+                            ))));
+                        }
+                    };
+                    stream_columnar_collection(stream, db_name, columnar, &col).await?;
+                    continue;
                 }
                 if let Ok(coll) = db.system_collection(&coll_name) {
                     let indexes: Vec<Vec<u8>> = coll
@@ -2613,8 +2840,14 @@ impl SyncWorker {
                 }
                 SyncMessage::FullSyncRequest { from_node } => {
                     info!("Full sync request from {}", from_node);
-                    if let Err(e) =
-                        Self::serve_full_sync(&mut stream, &storage, &sync_log, &state).await
+                    if let Err(e) = Self::serve_full_sync(
+                        &mut stream,
+                        &storage,
+                        &sync_log,
+                        &state,
+                        Some(&from_node),
+                    )
+                    .await
                     {
                         warn!("Full sync to {} aborted: {}", from_node, e);
                         break;
@@ -2807,8 +3040,8 @@ fn complete_last_transaction(log: &super::log::SyncLog, entries: &mut Vec<super:
 }
 
 /// Send a columnar collection: its definition, its rows in byte-bounded
-/// batches, then its indexes. One that cannot be read is reported and left
-/// out; the rest of the full sync goes on.
+/// batches, then its indexes. One that cannot be read aborts the full sync
+/// so `FullSyncOrigins` never advances past an incomplete snapshot.
 async fn stream_columnar_collection<W>(
     stream: &mut W,
     db_name: &str,
@@ -2840,9 +3073,22 @@ where
         (Ok(definition), Ok(batches), Ok(indexes)) => (definition, batches, indexes),
         (Err(e), ..) | (_, Err(e), _) | (.., Err(e)) => {
             unreadable(e);
-            return Ok(());
+            return Err(TransportError::IoError(std::io::Error::other(format!(
+                "Full sync: failed to read columnar collection {}.{}",
+                db_name, name
+            ))));
         }
     };
+    if col.is_recovering() {
+        warn!(
+            "Full sync: aborting because columnar collection {}.{} is recovering",
+            db_name, name
+        );
+        return Err(TransportError::IoError(std::io::Error::other(format!(
+            "Full sync: columnar collection {}.{} is recovering",
+            db_name, name
+        ))));
+    }
     ConnectionPool::write_message(stream, &message(ColumnarPart::Definition(definition))).await?;
     loop {
         let (data, row_count) = match batches.next_batch(BATCH_BYTE_BUDGET) {
@@ -2850,7 +3096,10 @@ where
             Ok(None) => break,
             Err(e) => {
                 unreadable(e);
-                return Ok(());
+                return Err(TransportError::IoError(std::io::Error::other(format!(
+                    "Full sync: failed to read batch of columnar collection {}.{}",
+                    db_name, name
+                ))));
             }
         };
         let compressed = data.len() > 10 * 1024;
@@ -3226,7 +3475,7 @@ mod tests {
         let log = SyncLog::new("n1".to_string(), log_dir.to_str().unwrap(), 64).unwrap();
         let state = SyncState::new(Arc::new(a.clone()), "n1".to_string());
         let (mut tx, mut rx) = tokio::io::duplex(1 << 22);
-        SyncWorker::serve_full_sync(&mut tx, &a, &log, &state)
+        SyncWorker::serve_full_sync(&mut tx, &a, &log, &state, None)
             .await
             .unwrap();
         drop(tx);
@@ -3411,7 +3660,7 @@ mod tests {
         state.update_origin_sequence("n2", 7);
 
         let (mut tx, mut rx) = tokio::io::duplex(1 << 20);
-        SyncWorker::serve_full_sync(&mut tx, &storage, &log, &state)
+        SyncWorker::serve_full_sync(&mut tx, &storage, &log, &state, None)
             .await
             .unwrap();
         drop(tx);

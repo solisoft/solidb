@@ -56,7 +56,7 @@ impl Kv {
         project: Project,
     ) -> Arc<Tally> {
         let tally = Arc::new(Tally {
-            cf: cf.0.name().to_owned(),
+            cf: cf.name().to_owned(),
             prefix,
             end,
             field,
@@ -82,7 +82,7 @@ impl Changes {
     pub fn record(&mut self, cf: &KvCf<'_>, key: &[u8], end: Option<&[u8]>) {
         let Some(registry) = cf.1.get() else { return };
         for tally in registry.read().unwrap().iter().filter_map(Weak::upgrade) {
-            if tally.cf != cf.0.name()
+            if tally.cf != cf.name()
                 || end.map_or_else(
                     || !key.starts_with(&tally.prefix),
                     |hi| hi <= tally.prefix.as_slice() || key >= tally.end.as_slice(),

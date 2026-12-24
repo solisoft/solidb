@@ -15,6 +15,7 @@ use super::graph::{EdgeExpander, Reached};
 use crate::error::{DbError, DbResult};
 use crate::sdbql::ast::EdgeDirection;
 use crate::storage::index::extract_field_value;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::storage::llm_client::{LLMClient, Message};
 use crate::storage::{Collection, VectorMetric};
 use serde_json::{json, Map, Value};
@@ -551,26 +552,36 @@ impl<'a> QueryExecutor<'a> {
         provider: Option<&str>,
         model: Option<&str>,
     ) -> DbResult<Vec<usize>> {
-        let db = self.database.as_deref().unwrap_or("_system");
-        let client =
-            LLMClient::from_storage(self.storage, db, provider, model.map(|s| s.to_string()))?;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let db = self.database.as_deref().unwrap_or("_system");
+            let client =
+                LLMClient::from_storage(self.storage, db, provider, model.map(|s| s.to_string()))?;
 
-        let mut listing = String::new();
-        for (i, t) in texts.iter().enumerate() {
-            let snippet: String = t.chars().take(500).collect();
-            listing.push_str(&format!("[{}] {}\n", i, snippet.replace('\n', " ")));
+            let mut listing = String::new();
+            for (i, t) in texts.iter().enumerate() {
+                let snippet: String = t.chars().take(500).collect();
+                listing.push_str(&format!("[{}] {}\n", i, snippet.replace('\n', " ")));
+            }
+            let sys = Message::system(
+                "You are a search result re-ranker. Given a query and numbered documents, \
+                 respond with ONLY a JSON array of the document indices ordered from most to \
+                 least relevant, e.g. [2,0,1]. No prose, no code fences.",
+            );
+            let user = Message::user(&format!(
+                "Query: {}\n\nDocuments:\n{}\nReturn the JSON array of indices, most relevant first.",
+                query, listing
+            ));
+            let resp = client.chat_blocking(vec![sys, user])?;
+            parse_index_list(&resp, texts.len())
         }
-        let sys = Message::system(
-            "You are a search result re-ranker. Given a query and numbered documents, \
-             respond with ONLY a JSON array of the document indices ordered from most to \
-             least relevant, e.g. [2,0,1]. No prose, no code fences.",
-        );
-        let user = Message::user(&format!(
-            "Query: {}\n\nDocuments:\n{}\nReturn the JSON array of indices, most relevant first.",
-            query, listing
-        ));
-        let resp = client.chat_blocking(vec![sys, user])?;
-        parse_index_list(&resp, texts.len())
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (query, texts, provider, model);
+            Err(DbError::OperationNotSupported(
+                "LLM reranking is not available on wasm32".to_string(),
+            ))
+        }
     }
 
     /// RAG_PIPELINE(name, query_vector, options?) — run a stored retrieve→expand→

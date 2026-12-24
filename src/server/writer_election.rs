@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::{extract::State, Extension, Json};
 
-use crate::cluster::election::{LeaseAnswer, LeaseRequest, Writer, TICK};
+use crate::cluster::election::{LeaseAnswer, LeaseRelease, LeaseRequest, Writer, TICK};
 use crate::cluster::manager::ClusterManager;
 use crate::error::DbError;
 use crate::server::auth::{Claims, CLUSTER_INTERNAL_SUB};
@@ -42,6 +42,26 @@ pub async fn writer_lease(
     Ok(Json(manager.election_request(&req)))
 }
 
+/// `POST /_api/cluster/writer-release`, between nodes only: the writer
+/// gave up its lease voluntarily so peers can elect a successor right away.
+pub async fn writer_release(
+    State(state): State<AppState>,
+    Extension(claims): Extension<Claims>,
+    Json(req): Json<LeaseRelease>,
+) -> Result<Json<serde_json::Value>, DbError> {
+    if claims.sub != CLUSTER_INTERNAL_SUB {
+        return Err(DbError::Forbidden(
+            "only a node of the cluster takes part in the writer election".to_string(),
+        ));
+    }
+    let manager = state
+        .cluster_manager
+        .as_ref()
+        .ok_or_else(|| DbError::BadRequest("this node is not in a cluster".to_string()))?;
+    manager.election_release(&req);
+    Ok(Json(serde_json::json!({"ok": true})))
+}
+
 /// `POST /_api/cluster/sync-now`, between nodes only: the writer waits for
 /// a majority to hold a commit (card #1086) and asks for the pull at once.
 pub async fn sync_now(
@@ -69,6 +89,7 @@ pub async fn await_majority(
     manager: Option<&Arc<ClusterManager>>,
     position: u64,
     secret: &str,
+    term: Option<u64>,
 ) -> Result<(), DbError> {
     let Some(manager) = manager else {
         return Ok(());
@@ -82,10 +103,28 @@ pub async fn await_majority(
         .await_majority(position, secret, AWAIT_MAJORITY)
         .await
     {
-        return Ok(());
+        // A peer that pulled the commit may have set it aside: it holds it
+        // only if no other writer was elected before. The lease still held
+        // for the term it was committed under says so.
+        if term.is_none() || manager.term_if_writer() == term {
+            return Ok(());
+        }
+        return Err(DbError::Timeout(
+            "the commit is stored on the node that was the writer, which lost its place \
+             meanwhile: the next writer may have set it aside; read before retrying"
+                .to_string(),
+        ));
     }
     // Nobody pulls this writer's commits: another must write (card #1231).
-    manager.step_down();
+    // Only step down from the term this commit belonged to, so a late
+    // timeout never knocks down a newer leadership term.
+    if let Some(stepped_term) = manager.step_down_if_term(term) {
+        let manager = manager.clone();
+        let secret = secret.to_string();
+        tokio::spawn(async move {
+            manager.notify_step_down(stepped_term, &secret).await;
+        });
+    }
     Err(DbError::Timeout(format!(
         "the commit is stored on the writer node, but no majority of the cluster had it \
          after {:?}: if the writer is replaced now, it is set aside; read before retrying",
@@ -107,6 +146,19 @@ pub fn ensure_writer(manager: Option<&Arc<ClusterManager>>) -> Result<(), DbErro
             "this node is not the writer: transactions run on {node}; try again"
         ))),
         Writer::Unknown => Err(no_writer()),
+    }
+}
+
+/// [`ensure_writer`], and the term this node writes under: `None` when it
+/// is alone. The commit is logged under it, whatever happens to the lease
+/// in between.
+pub fn writer_term(manager: Option<&Arc<ClusterManager>>) -> Result<Option<u64>, DbError> {
+    ensure_writer(manager)?;
+    match manager {
+        Some(m) if m.writer() != Writer::Alone => {
+            m.term_if_writer().map(Some).ok_or_else(no_writer)
+        }
+        _ => Ok(None),
     }
 }
 
@@ -135,9 +187,14 @@ pub async fn joining_guard(
     let joining = state
         .cluster_manager
         .as_ref()
-        .is_some_and(|m| m.is_joining());
+        .is_some_and(|m| m.is_joining() || m.started_empty());
     let internal = req.headers().contains_key("X-Cluster-Secret");
-    if writes && joining && !internal && req.uri().path().starts_with("/_api/database/") {
+    if writes
+        && joining
+        && !internal
+        && (req.uri().path().starts_with("/_api/database/")
+            || req.uri().path().starts_with("/_api/blob/"))
+    {
         return DbError::Unavailable(
             "this node is joining the cluster and has not received its data yet; try again \
              in a few seconds, or on another node"

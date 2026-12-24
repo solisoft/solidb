@@ -54,6 +54,86 @@ pub struct PreparedCommit {
     /// them once they are stored.
     pub cascaded: Vec<super::foreign_keys::Cascaded>,
     pub observer: Option<super::foreign_keys::CascadeObserver>,
+    /// What the observer is told of a commit of a cluster's writer, and
+    /// the record of it to remove then ([`Self::commit_under`]).
+    unlogged: Option<(Commit, Arc<DB>)>,
+}
+
+/// A transaction committed by a cluster's writer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    /// The writer's term it was committed under.
+    pub term: u64,
+    /// Its name in the replication log.
+    pub id: String,
+}
+
+/// In `_meta`: a commit whose writes may not be in the replication log.
+const UNLOGGED_PREFIX: &str = "unlogged_commit:";
+
+/// A commit stored by a process that stopped before it was logged.
+#[derive(Debug)]
+pub struct UnloggedCommit {
+    pub commit: Commit,
+    /// Its documents as they are stored now, `None` for those not there.
+    pub writes: Vec<super::foreign_keys::Cascaded>,
+}
+
+/// The commits [`PreparedCommit::commit_under`] recorded and nobody
+/// removed. `resolve` finds a collection by its `db:coll` name; a write to
+/// one that is gone is left out.
+pub fn unlogged_commits(
+    db: &DB,
+    resolve: &dyn Fn(&str) -> DbResult<Collection>,
+) -> Vec<UnloggedCommit> {
+    let Some(meta) = db.cf_handle(super::engine::META_CF) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for (key, value) in db.prefix_iterator_cf(&meta, UNLOGGED_PREFIX).flatten() {
+        let Some(id) = key.strip_prefix(UNLOGGED_PREFIX.as_bytes()) else {
+            break;
+        };
+        type Record = (u64, Vec<(String, String, String)>);
+        let Ok((term, keys)) = serde_json::from_slice::<Record>(&value) else {
+            continue;
+        };
+        let writes = keys
+            .into_iter()
+            .filter_map(|(database, collection, key)| {
+                let stored = resolve(&format!("{database}:{collection}")).ok()?;
+                let document = match stored.get(&key) {
+                    Ok(d) => Some(d.to_value()),
+                    Err(DbError::DocumentNotFound(_)) => None,
+                    Err(_) => return None,
+                };
+                Some(super::foreign_keys::Cascaded {
+                    database,
+                    collection,
+                    key,
+                    document,
+                })
+            })
+            .collect();
+        found.push(UnloggedCommit {
+            commit: Commit {
+                term,
+                id: String::from_utf8_lossy(id).into_owned(),
+            },
+            writes,
+        });
+    }
+    found
+}
+
+/// The commit is in the replication log.
+pub fn forget_unlogged(db: &DB, commit: &Commit) {
+    if let Some(meta) = db.cf_handle(super::engine::META_CF) {
+        // Left behind, it is found in the log at the next start.
+        if let Err(e) = db.delete_cf(&meta, format!("{UNLOGGED_PREFIX}{}", commit.id)) {
+            tracing::warn!("commit {} still recorded as not logged: {e}", commit.id);
+        }
+    }
 }
 
 /// Lock, check and stage the operations of one atomic write: everything a
@@ -215,9 +295,44 @@ fn reported(op: &Operation) -> Option<super::foreign_keys::Cascaded> {
 }
 
 impl PreparedCommit {
-    /// The batch is written: release the locks, move the generations and
-    /// publish the changes, then open the gates.
+    /// Commit as the writer of a cluster under `term`. The replication log
+    /// is another store, written after this one: a process killed in
+    /// between left a commit here that no other node ever had, and that
+    /// nobody could set aside (`faults cluster` writer-crash, 2026-12-22).
+    /// The batch then says itself that it is not logged yet; the next start
+    /// logs it ([`unlogged_commits`]).
+    pub fn commit_under(&mut self, db: &Arc<DB>, term: Option<u64>) -> DbResult<()> {
+        let Some(term) = term else {
+            return Ok(());
+        };
+        let commit = Commit {
+            term,
+            id: uuid::Uuid::now_v7().simple().to_string(),
+        };
+        if self.observer.is_some() && !self.cascaded.is_empty() {
+            let meta = db.cf_handle(super::engine::META_CF).ok_or_else(|| {
+                DbError::InternalError("the _meta column family is missing".to_string())
+            })?;
+            let keys: Vec<_> = self
+                .cascaded
+                .iter()
+                .map(|w| (&w.database, &w.collection, &w.key))
+                .collect();
+            let record = serde_json::to_vec(&(term, keys))
+                .map_err(|e| DbError::InternalError(format!("commit record: {e}")))?;
+            self.batch
+                .put_cf(&meta, format!("{UNLOGGED_PREFIX}{}", commit.id), record);
+        }
+        self.unlogged = Some((commit, db.clone()));
+        Ok(())
+    }
+
+    /// The batch is written: count it, release the locks, move the
+    /// generations and publish the changes, then open the gates.
     pub fn finish(self) {
+        for (collection, plan) in &self.staged {
+            collection.count_transaction_operations(plan);
+        }
         drop(self.guards);
         drop(self.counters);
         for (collection, plan) in self.staged {
@@ -227,7 +342,11 @@ impl PreparedCommit {
         // logged after this one.
         if let Some(observer) = self.observer {
             if !self.cascaded.is_empty() {
-                observer(self.cascaded);
+                let commit = self.unlogged.as_ref().map(|(commit, _)| commit.clone());
+                observer(self.cascaded, commit);
+                if let Some((commit, db)) = &self.unlogged {
+                    forget_unlogged(db, commit);
+                }
             }
         }
         drop(self.gates);

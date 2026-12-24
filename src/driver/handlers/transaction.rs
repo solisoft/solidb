@@ -61,13 +61,17 @@ fn commit_error(e: crate::error::DbError) -> Response {
 }
 
 pub fn handle_commit_transaction(handler: &mut DriverHandler, tx_id: String) -> Response {
+    commit_in_place(handler, tx_id, None)
+}
+
+fn commit_in_place(handler: &mut DriverHandler, tx_id: String, term: Option<u64>) -> Response {
     match handler.transactions.remove(&tx_id) {
         Some(tx) => {
             // Read the touched collections before commit consumes the
             // transaction; the cache is dropped only once the writes landed.
             let touched = touched_collections(handler, tx);
             let storage = &handler.storage;
-            match off_the_worker(|| storage.commit_transaction(tx)) {
+            match off_the_worker(|| storage.commit_transaction_under(tx, term)) {
                 Ok(_) => {
                     for c in touched {
                         crate::storage::query_cache::get_query_cache().invalidate_collection(&c);
@@ -90,15 +94,18 @@ pub async fn handle_commit(handler: &mut DriverHandler, tx_id: String) -> Respon
     if let Some(remote) = handler.remote_transactions.remove(&tx_id) {
         return super::tx_remote::commit(handler, remote, tx_id).await;
     }
-    if let Err(e) = super::tx_remote::may_commit_here(handler) {
-        return Response::error(DriverError::TransactionError(format!(
-            "COMMIT_REJECTED: {e}"
-        )));
-    }
-    let response = commit_here(handler, tx_id).await;
+    let term = match super::tx_remote::may_commit_here(handler) {
+        Ok(term) => term,
+        Err(e) => {
+            return Response::error(DriverError::TransactionError(format!(
+                "COMMIT_REJECTED: {e}"
+            )))
+        }
+    };
+    let response = commit_here(handler, tx_id, term).await;
     if matches!(response, Response::Ok { .. }) {
         // Acknowledged once a majority holds it (card #1086).
-        if let Err(e) = super::tx_remote::await_majority(handler).await {
+        if let Err(e) = super::tx_remote::await_majority(handler, term).await {
             return Response::error(DriverError::TransactionError(format!(
                 "COMMIT_UNKNOWN: {e}"
             )));
@@ -107,9 +114,9 @@ pub async fn handle_commit(handler: &mut DriverHandler, tx_id: String) -> Respon
     response
 }
 
-async fn commit_here(handler: &mut DriverHandler, tx_id: String) -> Response {
+async fn commit_here(handler: &mut DriverHandler, tx_id: String, term: Option<u64>) -> Response {
     if !commits_in_groups(handler) {
-        return handle_commit_transaction(handler, tx_id);
+        return commit_in_place(handler, tx_id, term);
     }
     let Some(tx) = handler.transactions.remove(&tx_id) else {
         return Response::error(DriverError::TransactionError(
@@ -117,7 +124,11 @@ async fn commit_here(handler: &mut DriverHandler, tx_id: String) -> Response {
         ));
     };
     let touched = touched_collections(handler, tx);
-    match handler.storage.commit_transaction_grouped(tx).await {
+    match handler
+        .storage
+        .commit_transaction_grouped_under(tx, term)
+        .await
+    {
         Ok(_) => {
             for c in touched {
                 crate::storage::query_cache::get_query_cache().invalidate_collection(&c);

@@ -124,6 +124,16 @@ pub fn transaction_term(operation: Operation, data: Option<&[u8]>) -> Option<u64
     payload.get("term")?.as_u64()
 }
 
+/// The name of the commit a `TransactionBegin` announces, when a cluster's
+/// writer made it.
+pub fn transaction_commit(operation: Operation, data: Option<&[u8]>) -> Option<String> {
+    if operation != Operation::TransactionBegin {
+        return None;
+    }
+    let payload: serde_json::Value = serde_json::from_slice(data?).ok()?;
+    Some(payload.get("commit")?.as_str()?.to_string())
+}
+
 /// A single entry in the sync log
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncEntry {

@@ -8,7 +8,7 @@
 //! Optimizer notes (folded expressions, the geo SORT rule) are reported as
 //! `optimizer: …` entries in `warnings`.
 
-use std::time::Instant;
+use crate::Instant;
 
 use serde_json::Value;
 

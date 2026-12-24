@@ -589,7 +589,11 @@ impl DriverHandler {
                 collection,
                 key,
                 document,
-            } => document::handle_insert(self, database, collection, key, document),
+            } => {
+                let before = self.replication.as_ref().map(|l| l.current_sequence());
+                let resp = document::handle_insert(self, database, collection, key, document);
+                self.await_write_majority(before, resp).await
+            }
 
             Command::Update {
                 database,
@@ -597,13 +601,22 @@ impl DriverHandler {
                 key,
                 document,
                 merge,
-            } => document::handle_update(self, database, collection, key, document, merge),
+            } => {
+                let before = self.replication.as_ref().map(|l| l.current_sequence());
+                let resp =
+                    document::handle_update(self, database, collection, key, document, merge);
+                self.await_write_majority(before, resp).await
+            }
 
             Command::Delete {
                 database,
                 collection,
                 key,
-            } => document::handle_delete(self, database, collection, key),
+            } => {
+                let before = self.replication.as_ref().map(|l| l.current_sequence());
+                let resp = document::handle_delete(self, database, collection, key);
+                self.await_write_majority(before, resp).await
+            }
 
             Command::List {
                 database,
@@ -873,7 +886,11 @@ impl DriverHandler {
                 database,
                 collection,
                 documents,
-            } => document::handle_bulk_insert(self, database, collection, documents),
+            } => {
+                let before = self.replication.as_ref().map(|l| l.current_sequence());
+                let resp = document::handle_bulk_insert(self, database, collection, documents);
+                self.await_write_majority(before, resp).await
+            }
 
             // ==================== Script Management ====================
             Command::CreateScript {
@@ -1555,6 +1572,49 @@ impl DriverHandler {
                 data.and_then(|v| serde_json::to_vec(v).ok()),
             );
         }
+    }
+
+    /// Wait until a majority of the cluster holds any replication-log entries
+    /// appended by a driver write before returning `Ok`.
+    async fn await_write_majority(&self, before: Option<u64>, response: Response) -> Response {
+        if !matches!(response, Response::Ok { .. }) {
+            return response;
+        }
+        let (Some(before), Some(ref log)) = (before, &self.replication) else {
+            return response;
+        };
+        let Some(mgr) = self
+            .shard_coordinator
+            .as_ref()
+            .and_then(|c| c.cluster_manager())
+        else {
+            return response;
+        };
+        if mgr.cluster_size() <= 1 {
+            return response;
+        }
+        let position = log.current_sequence();
+        if position <= before {
+            return response;
+        }
+        let secret = self
+            .storage
+            .cluster_config()
+            .and_then(|c| c.keyfile.clone())
+            .unwrap_or_default();
+        if !mgr
+            .await_majority(
+                position,
+                &secret,
+                crate::server::writer_election::AWAIT_MAJORITY,
+            )
+            .await
+        {
+            return Response::error(DriverError::DatabaseError(
+                "the driver write is stored locally, but no majority of the cluster had it yet; read before retrying".to_string(),
+            ));
+        }
+        response
     }
 
     /// Batch variant of `log_replication` (single fsync via `append_batch`).

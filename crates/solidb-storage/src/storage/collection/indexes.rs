@@ -733,7 +733,7 @@ impl Collection {
         if vector_configs.is_empty() {
             return 0;
         }
-        let started = std::time::Instant::now();
+        let started = crate::storage::Instant::now();
         // Load each one first: after a restart none is in memory yet, and
         // the documents below are written into the loaded ones.
         for config in &vector_configs {
@@ -803,7 +803,7 @@ impl Collection {
     /// Rebuild all indexes from existing documents
     /// Call this after bulk imports using insert_no_index()
     pub fn rebuild_all_indexes(&self) -> DbResult<usize> {
-        let total_start = std::time::Instant::now();
+        let total_start = crate::storage::Instant::now();
         // Entries are cleared and rewritten: results cached against them, and
         // completeness answers, must not outlive the rebuild.
         let _invalidate = self.invalidate_cached_queries_on_exit();
@@ -824,7 +824,7 @@ impl Collection {
         }
 
         // Clear existing index entries using KvBatch
-        let clear_start = std::time::Instant::now();
+        let clear_start = crate::storage::Instant::now();
         {
             let db = &self.db;
             let cf = self
@@ -897,7 +897,7 @@ impl Collection {
 
         // Stream documents from storage instead of loading all into memory
         // This allows handling collections with millions of documents without OOM
-        let stream_start = std::time::Instant::now();
+        let stream_start = crate::storage::Instant::now();
         let db = &self.db;
         let cf = self
             .ks
@@ -1047,7 +1047,7 @@ impl Collection {
 
     /// Index only the provided documents (for incremental indexing)
     pub fn index_documents(&self, docs: &[Document]) -> DbResult<usize> {
-        let total_start = std::time::Instant::now();
+        let total_start = crate::storage::Instant::now();
 
         let indexes = self.get_all_indexes();
         let geo_indexes = self.get_all_geo_indexes();

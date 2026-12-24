@@ -8,11 +8,12 @@
 
 use super::string::{fnv1a64, text_of};
 use crate::error::{DbError, DbResult};
+use crate::Instant;
 use parking_lot::{Condvar, Mutex};
 use serde_json::Value;
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Argon2 parameters `ARGON2_VERIFY` accepts from a stored hash. The hash
 /// string is caller-supplied, so without a policy `m=4194304,t=4294967295`
@@ -102,15 +103,22 @@ static ARGON2_SLOTS: once_cell::sync::Lazy<Argon2Slots> =
 
 fn argon2_slot(name: &str) -> DbResult<Argon2Slot<'static>> {
     let slots = &*ARGON2_SLOTS;
+    #[cfg(not(target_arch = "wasm32"))]
     let deadline = Instant::now() + ARGON2_SLOT_WAIT;
     let mut in_use = slots.in_use.lock();
     while *in_use >= slots.max {
+        #[cfg(not(target_arch = "wasm32"))]
         if slots.freed.wait_until(&mut in_use, deadline).timed_out() && *in_use >= slots.max {
             return Err(DbError::ExecutionError(format!(
                 "{}: too many concurrent Argon2 operations, try again",
                 name
             )));
         }
+        #[cfg(target_arch = "wasm32")]
+        return Err(DbError::ExecutionError(format!(
+            "{}: too many concurrent Argon2 operations, try again",
+            name
+        )));
     }
     *in_use += 1;
     Ok(Argon2Slot(slots))

@@ -1,5 +1,6 @@
 pub mod per_thread;
 
+#[cfg(not(target_arch = "wasm32"))]
 pub mod propagation {
     use axum::http::header::HeaderValue;
     use axum::http::Request;
@@ -117,6 +118,7 @@ pub mod metrics {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn get_current_trace_context() -> Option<propagation::TraceContext> {
     use opentelemetry::trace::TraceContextExt;
 

@@ -45,7 +45,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -71,7 +71,16 @@ pub const SCENARIOS: &[&str] = &[
     "shard-scale-in",
     "shard-reshard",
     "shard-reshard-kill",
+    "shard-reshard-writer-kill",
     "shard-rebalance-kill",
+    "shard-disk-loss",
+    "shard-blobs-chaos",
+    "shard-double-restart",
+    "shard-stop-rebalance",
+    "shard-columnar-chaos",
+    "shard-timeseries-chaos",
+    "shard-rich-types-chaos",
+    "shard-sql-delete-chaos",
     "shard-rolling-upgrade",
 ];
 
@@ -207,6 +216,7 @@ impl Client {
             let mut rb = match method {
                 "GET" => self.http.get(url),
                 "PUT" => self.http.put(url),
+                "DELETE" => self.http.delete(url),
                 _ => self.http.post(url),
             }
             .bearer_auth(token);
@@ -594,6 +604,1749 @@ async fn scenario(
             client.relogin_all();
             load.live.lock().unwrap()[1] = true;
         }
+        // Kill the elected writer mid-reshard (not always n2), while
+        // another node drives the migration request.
+        "shard-reshard-writer-kill" => {
+            let writer = current_writer(&client, 3).await?;
+            let caller = (writer + 1) % 3;
+            let migration = {
+                let client = client.clone();
+                tokio::spawn(async move {
+                    client
+                        .call_ready(
+                            caller,
+                            "PUT",
+                            &format!("/_api/database/{DB}/collection/{COLL}/properties"),
+                            Some(json!({"numShards": 8})),
+                        )
+                        .await
+                })
+            };
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            load.live.lock().unwrap()[writer] = false;
+            cluster.nodes[writer].kill().await?;
+            report.stats["killed"] = json!(format!("n{}", writer + 1));
+            let answered = migration.await.map_err(|e| e.to_string())?;
+            note_call(report, "the migration the writer died in", answered);
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            cluster.start(writer, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[writer] = true;
+        }
+        // Wipe a node's data directory and restart it empty with the same
+        // node id: with 2 copies per shard, no acknowledged write may be
+        // lost and the node must rebuild every copy it owns.
+        "shard-disk-loss" => {
+            let table = placement(&client, 0).await?;
+            let mut primaries: HashMap<String, usize> = HashMap::new();
+            for (primary, _) in table.values() {
+                *primaries.entry(primary.clone()).or_default() += 1;
+            }
+            let victim_id = primaries
+                .iter()
+                .max_by_key(|(id, n)| (**n, std::cmp::Reverse((*id).clone())))
+                .map(|(id, _)| id.clone())
+                .ok_or("no primary in the shard table")?;
+            let victim = node_index(&victim_id).ok_or(format!("unknown node {victim_id}"))?;
+            report.stats["wiped"] = json!(victim_id);
+            load.live.lock().unwrap()[victim] = false;
+            cluster.nodes[victim].kill().await?;
+            std::fs::remove_dir_all(&cluster.nodes[victim].data)?;
+            std::fs::create_dir_all(&cluster.nodes[victim].data)?;
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            cluster.start(victim, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[victim] = true;
+        }
+        // Real binary files (32 KiB) uploaded continuously to both a
+        // replicated blob collection (`rep_files`) and a sharded RF=2 blob
+        // collection (`sharded_files`) while n2 is SIGKILLed, wiped, and
+        // restarted empty: every acknowledged file must download
+        // byte-for-byte intact from every node afterwards.
+        "shard-blobs-chaos" => {
+            for body in [
+                json!({"name": "rep_files", "type": "blob"}),
+                json!({
+                    "name": "sharded_files",
+                    "type": "blob",
+                    "numShards": 6,
+                    "replicationFactor": 2
+                }),
+            ] {
+                let r = client
+                    .call_ready(
+                        0,
+                        "POST",
+                        &format!("/_api/database/{DB}/collection"),
+                        Some(body.clone()),
+                    )
+                    .await;
+                if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                    return Err(format!("create blob collection {body}: {r:?}").into());
+                }
+            }
+            let uploaded: Arc<Mutex<Vec<(&'static str, String, u64, usize)>>> =
+                Arc::new(Mutex::new(Vec::new()));
+            let rep_refused = Arc::new(AtomicU64::new(0));
+            let sharded_refused = Arc::new(AtomicU64::new(0));
+            let stop_blobs = Arc::new(AtomicBool::new(false));
+            let mut blob_tasks = Vec::new();
+            for node in 0..3 {
+                let client = client.clone();
+                let uploaded = uploaded.clone();
+                let rep_refused = rep_refused.clone();
+                let sharded_refused = sharded_refused.clone();
+                let stop_blobs = stop_blobs.clone();
+                blob_tasks.push(tokio::spawn(async move {
+                    let mut seq = 0u64;
+                    while !stop_blobs.load(Ordering::SeqCst) {
+                        for coll in ["rep_files", "sharded_files"] {
+                            let id = (node as u64) * 100_000 + seq;
+                            let payload = blob_payload(coll, id);
+                            let token = match client.token(node).await {
+                                Ok(t) => t,
+                                Err(_) => {
+                                    if coll == "rep_files" {
+                                        rep_refused.fetch_add(1, Ordering::Relaxed);
+                                    } else {
+                                        sharded_refused.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                    continue;
+                                }
+                            };
+                            let part = reqwest::multipart::Part::bytes(payload)
+                                .file_name(format!("{coll}-{id}.bin"))
+                                .mime_str("application/octet-stream")
+                                .unwrap();
+                            let form = reqwest::multipart::Form::new().part("file", part);
+                            let resp = client
+                                .http
+                                .post(format!("{}/_api/blob/{DB}/{coll}", client.urls[node]))
+                                .bearer_auth(token)
+                                .multipart(form)
+                                .send()
+                                .await;
+                            match resp {
+                                Ok(r) if r.status().is_success() => {
+                                    if let Ok(body) = r.json::<Value>().await {
+                                        if let Some(key) = body["_key"].as_str() {
+                                            uploaded.lock().unwrap().push((
+                                                coll,
+                                                key.to_string(),
+                                                id,
+                                                node,
+                                            ));
+                                        }
+                                    }
+                                }
+                                _ => {
+                                    if coll == "rep_files" {
+                                        rep_refused.fetch_add(1, Ordering::Relaxed);
+                                    } else {
+                                        sharded_refused.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                }
+                            }
+                        }
+                        seq += 1;
+                        tokio::time::sleep(Duration::from_millis(50)).await;
+                    }
+                }));
+            }
+            // Verify B1 regression guard: resharding a blob collection must
+            // return 400 Bad Request mentioning blob resharding, and leave
+            // the sharding table at 6 shards (checked via GET .../sharding).
+            let reshard_try = client
+                .call_ready(
+                    0,
+                    "PUT",
+                    &format!("/_api/database/{DB}/collection/sharded_files/properties"),
+                    Some(json!({"numShards": 8})),
+                )
+                .await;
+            match reshard_try {
+                Ok((s, body))
+                    if s == StatusCode::BAD_REQUEST
+                        && body.to_string().contains("resharding blob collection") =>
+                {
+                    report
+                        .notes
+                        .push(format!("blob_reshard_guard=400 ({body})"));
+                }
+                other => {
+                    report.violations.push(format!(
+                        "B1 regression: expected 400 'resharding blob collection' on blob reshard, got {other:?}"
+                    ));
+                }
+            }
+            match placement_for(&client, 0, "sharded_files").await {
+                Ok(t) if t.len() == 6 => {}
+                other => {
+                    report.violations.push(format!(
+                        "B1 regression: expected sharded_files to remain at 6 shards, got {other:?}"
+                    ));
+                }
+            }
+            // Let initial files land on all three nodes.
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            // SIGKILL n2, wipe its disk, keep uploading on n1 and n3.
+            load.live.lock().unwrap()[1] = false;
+            cluster.nodes[1].kill().await?;
+            std::fs::remove_dir_all(&cluster.nodes[1].data)?;
+            std::fs::create_dir_all(&cluster.nodes[1].data)?;
+            report.stats["wiped"] = json!("n2");
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            // Restart n2 empty and let uploads keep flowing.
+            cluster.start(1, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[1] = true;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            stop_blobs.store(true, Ordering::SeqCst);
+            for t in blob_tasks {
+                let _ = t.await;
+            }
+            // Give replication/rebalance time to catch up.
+            tokio::time::sleep(Duration::from_secs(15)).await;
+            let files = uploaded.lock().unwrap().clone();
+            let mut rep_ok = 0u64;
+            let mut sharded_ok = 0u64;
+            let mut rep_fail = 0u64;
+            let mut sharded_fail = 0u64;
+            for (coll, key, id, origin) in &files {
+                let expected = blob_payload(coll, *id);
+                let mut all_ok = true;
+                for node in 0..3 {
+                    let token = match client.token(node).await {
+                        Ok(t) => t,
+                        Err(e) => {
+                            report.violations.push(format!(
+                                "{coll} {key} (origin n{}): login on n{} failed: {e}",
+                                origin + 1,
+                                node + 1
+                            ));
+                            all_ok = false;
+                            continue;
+                        }
+                    };
+                    let r = client
+                        .http
+                        .get(format!("{}/_api/blob/{DB}/{coll}/{key}", client.urls[node]))
+                        .bearer_auth(token)
+                        .send()
+                        .await;
+                    match r {
+                        Ok(resp) if resp.status().is_success() => {
+                            let bytes = resp.bytes().await.unwrap_or_default();
+                            if bytes.as_ref() != expected.as_slice() {
+                                report.violations.push(format!(
+                                    "{coll} {key} (origin n{}): byte mismatch on n{} ({} vs {} bytes)",
+                                    origin + 1,
+                                    node + 1,
+                                    bytes.len(),
+                                    expected.len()
+                                ));
+                                all_ok = false;
+                            }
+                        }
+                        Ok(resp) => {
+                            report.violations.push(format!(
+                                "{coll} {key} (origin n{}): HTTP {} on n{}",
+                                origin + 1,
+                                resp.status(),
+                                node + 1
+                            ));
+                            all_ok = false;
+                        }
+                        Err(e) => {
+                            report.violations.push(format!(
+                                "{coll} {key} (origin n{}): download error on n{}: {e}",
+                                origin + 1,
+                                node + 1
+                            ));
+                            all_ok = false;
+                        }
+                    }
+                }
+                if *coll == "rep_files" {
+                    if all_ok {
+                        rep_ok += 1;
+                    } else {
+                        rep_fail += 1;
+                    }
+                } else if all_ok {
+                    sharded_ok += 1;
+                } else {
+                    sharded_fail += 1;
+                }
+            }
+            let r_ref = rep_refused.load(Ordering::Relaxed);
+            let s_ref = sharded_refused.load(Ordering::Relaxed);
+            let multi_ok = files
+                .iter()
+                .filter(|(c, _, id, _)| *c == "sharded_files" && *id % 10 == 0)
+                .count();
+            if rep_ok == 0 || sharded_ok == 0 || multi_ok == 0 {
+                report.violations.push(format!(
+                    "vacuous shard-blobs-chaos run: rep_ok={rep_ok} sharded_ok={sharded_ok} multi_chunk_sharded={multi_ok}"
+                ));
+            }
+            // True zero-fallback physical chunk check for sharded_files on
+            // every holder via `/_internal/blob/replicate/.../chunk/{idx}`.
+            let secret_path = cluster.nodes[0].data.parent().unwrap().join("keyfile");
+            let secret = std::fs::read_to_string(&secret_path)?.trim().to_string();
+            let blob_table = placement_for(&client, 0, "sharded_files").await?;
+            let sharded_list: Vec<(String, u64)> = files
+                .iter()
+                .filter(|(c, _, _, _)| *c == "sharded_files")
+                .map(|(_, k, id, _)| (k.clone(), *id))
+                .collect();
+            let (phys_ok, phys_fail) =
+                verify_physical_blob_chunks(&client, &secret, &blob_table, &sharded_list, report)
+                    .await;
+            report.notes.push(format!(
+                "blobs_uploaded={} multi_chunk_sharded={multi_ok} rep_files_ok={rep_ok} rep_files_fail={rep_fail} rep_refused={r_ref} sharded_files_ok={sharded_ok} sharded_files_fail={sharded_fail} sharded_refused={s_ref} physical_chunks_ok={phys_ok} physical_chunks_fail={phys_fail}",
+                files.len()
+            ));
+            report.stats["blobs_uploaded"] = json!(files.len());
+            report.stats["rep_files_verified_all_nodes"] = json!(rep_ok);
+            report.stats["rep_files_failed"] = json!(rep_fail);
+            report.stats["rep_files_refused"] = json!(r_ref);
+            report.stats["sharded_files_verified_all_nodes"] = json!(sharded_ok);
+            report.stats["sharded_files_failed"] = json!(sharded_fail);
+            report.stats["sharded_files_refused"] = json!(s_ref);
+        }
+        // Double restart mid-recovery: wipe n2, restart it, SIGKILL it
+        // again 500 ms later while recovery is in progress, then restart it
+        // to verify the durable `.started_empty` marker prevents a partial
+        // primary from wiping surviving replicas.
+        "shard-double-restart" => {
+            let marker = cluster.nodes[1].data.join(".started_empty");
+            load.live.lock().unwrap()[1] = false;
+            cluster.nodes[1].kill().await?;
+            std::fs::remove_dir_all(&cluster.nodes[1].data)?;
+            std::fs::create_dir_all(&cluster.nodes[1].data)?;
+            report.stats["wiped"] = json!("n2");
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            cluster.start(1, &http).await?;
+            let marker_present_at_kill = marker.exists();
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let marker_present_after_500ms = marker.exists();
+            cluster.nodes[1].kill().await?;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            cluster.start(1, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[1] = true;
+            // Wait up to 30 s for `.started_empty` to be cleared once recovery finishes.
+            let clear_deadline = Instant::now() + Duration::from_secs(30);
+            while marker.exists() && Instant::now() < clear_deadline {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            let marker_cleared = !marker.exists();
+            if !marker_cleared {
+                report
+                    .violations
+                    .push("n2 .started_empty marker was not cleared within 30 s".to_string());
+            }
+            report.notes.push(format!(
+                "marker_at_restart={marker_present_at_kill} marker_at_second_kill={marker_present_after_500ms} marker_cleared={marker_cleared}"
+            ));
+        }
+        // Stop n3 cleanly (SIGTERM) and leave it down past the eviction
+        // threshold: verify that BOTH `items` and `sharded_files` (blobs)
+        // rebalance onto {n1, n2} with 2 live holders per shard, AND verify
+        // every physical blob shard copy directly on BOTH n1 and n2 without
+        // replica fallback (including 1.2 MiB multi-chunk files).
+        "shard-stop-rebalance" => {
+            let r = client
+                .call_ready(
+                    0,
+                    "POST",
+                    &format!("/_api/database/{DB}/collection"),
+                    Some(json!({
+                        "name": "sharded_files",
+                        "type": "blob",
+                        "numShards": 6,
+                        "replicationFactor": 2
+                    })),
+                )
+                .await;
+            if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                return Err(format!("create sharded_files: {r:?}").into());
+            }
+            let uploaded: Arc<Mutex<Vec<(String, u64)>>> = Arc::new(Mutex::new(Vec::new()));
+            let stop_blobs = Arc::new(AtomicBool::new(false));
+            let mut blob_tasks = Vec::new();
+            for node in 0..3 {
+                let client = client.clone();
+                let uploaded = uploaded.clone();
+                let stop_blobs = stop_blobs.clone();
+                blob_tasks.push(tokio::spawn(async move {
+                    let mut seq = 0u64;
+                    while !stop_blobs.load(Ordering::SeqCst) {
+                        let id = (node as u64) * 100_000 + seq;
+                        let payload = blob_payload("sharded_files", id);
+                        let token = match client.token(node).await {
+                            Ok(t) => t,
+                            Err(_) => {
+                                tokio::time::sleep(Duration::from_millis(50)).await;
+                                continue;
+                            }
+                        };
+                        let part = reqwest::multipart::Part::bytes(payload)
+                            .file_name(format!("sf-{id}.bin"))
+                            .mime_str("application/octet-stream")
+                            .unwrap();
+                        let form = reqwest::multipart::Form::new().part("file", part);
+                        let resp = client
+                            .http
+                            .post(format!(
+                                "{}/_api/blob/{DB}/sharded_files",
+                                client.urls[node]
+                            ))
+                            .bearer_auth(token)
+                            .multipart(form)
+                            .send()
+                            .await;
+                        if let Ok(r) = resp {
+                            if r.status().is_success() {
+                                if let Ok(body) = r.json::<Value>().await {
+                                    if let Some(key) = body["_key"].as_str() {
+                                        uploaded.lock().unwrap().push((key.to_string(), id));
+                                    }
+                                }
+                            }
+                        }
+                        seq += 1;
+                        tokio::time::sleep(Duration::from_millis(80)).await;
+                    }
+                }));
+            }
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            // Confirm n3 actually held shards in both collections before stop.
+            let before_items = placement_for(&client, 0, COLL).await?;
+            let before_blobs = placement_for(&client, 0, "sharded_files").await?;
+            let n3_items = before_items
+                .values()
+                .filter(|(p, rs)| p == "n3" || rs.iter().any(|r| r == "n3"))
+                .count();
+            let n3_blobs = before_blobs
+                .values()
+                .filter(|(p, rs)| p == "n3" || rs.iter().any(|r| r == "n3"))
+                .count();
+            if n3_items == 0 || n3_blobs == 0 {
+                report.violations.push(format!(
+                    "precondition failed: n3 held {n3_items} items shards and {n3_blobs} blob shards before stop"
+                ));
+            }
+            // Stop n3 cleanly and assert SIGTERM succeeded (no SIGKILL fallback).
+            load.live.lock().unwrap()[2] = false;
+            let clean_stop = cluster.nodes[2].stop(Duration::from_secs(30)).await?;
+            if !clean_stop {
+                report
+                    .violations
+                    .push("n3 did not stop cleanly within 30 s of SIGTERM".to_string());
+            }
+            members.retain(|n| *n != 2);
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            stop_blobs.store(true, Ordering::SeqCst);
+            for t in blob_tasks {
+                let _ = t.await;
+            }
+            // Wait up to 30 s for both tables to converge on 2 live holders
+            // ({n1, n2}) per shard with no reference to n3.
+            let wait_start = Instant::now();
+            let mut rebalanced = false;
+            let mut items_t1 = BTreeMap::new();
+            let mut blobs_t1 = BTreeMap::new();
+            while wait_start.elapsed() < Duration::from_secs(30) {
+                let it1 = placement_for(&client, 0, COLL).await.ok();
+                let it2 = placement_for(&client, 1, COLL).await.ok();
+                let bt1 = placement_for(&client, 0, "sharded_files").await.ok();
+                let bt2 = placement_for(&client, 1, "sharded_files").await.ok();
+                let ok_table = |t: &BTreeMap<u64, (String, Vec<String>)>| {
+                    t.len() == 6
+                        && t.values().all(|(p, rs)| {
+                            let mut h = rs.clone();
+                            h.push(p.clone());
+                            h.sort();
+                            h == vec!["n1".to_string(), "n2".to_string()]
+                        })
+                };
+                if let (Some(a), Some(b), Some(c), Some(d)) = (it1, it2, bt1, bt2) {
+                    items_t1 = a.clone();
+                    blobs_t1 = c.clone();
+                    if a == b && c == d && ok_table(&a) && ok_table(&c) {
+                        rebalanced = true;
+                        break;
+                    }
+                }
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            if !rebalanced {
+                report.violations.push(format!(
+                    "shards did not rebalance onto {{n1, n2}} with RF=2 after stopping n3: items={items_t1:?} blobs={blobs_t1:?}"
+                ));
+            }
+            // Verify EVERY acknowledged blob chunk strictly locally on BOTH
+            // physical holders (n1 and n2) via `/_internal/blob/replicate/.../chunk/{idx}`
+            // — ZERO cluster fallback.
+            let secret_path = cluster.nodes[0].data.parent().unwrap().join("keyfile");
+            let secret = std::fs::read_to_string(&secret_path)?.trim().to_string();
+            let files = uploaded.lock().unwrap().clone();
+            let multi_count = files.iter().filter(|(_, id)| *id % 10 == 0).count();
+            if files.is_empty() || multi_count == 0 {
+                report.violations.push(format!(
+                    "vacuous shard-stop-rebalance run: blobs_uploaded={} multi_chunk={multi_count}",
+                    files.len()
+                ));
+            }
+            let (copies_ok, copies_fail) =
+                verify_physical_blob_chunks(&client, &secret, &blobs_t1, &files, report).await;
+            report.notes.push(format!(
+                "rebalanced={rebalanced} n3_items_before={n3_items} n3_blobs_before={n3_blobs} clean_stop={clean_stop} blobs_uploaded={} multi_chunk={multi_count} physical_chunks_ok={copies_ok} physical_copies_fail={copies_fail}",
+                files.len()
+            ));
+        }
+        // Replicated (`rep_col`) and sharded RF=2 (`sh_col`) columnar
+        // collections under SIGKILL + disk wipe + empty restart of n2:
+        // every acknowledged 10-row batch must be readable whole with exact
+        // values and zero duplicates on all three nodes after recovery.
+        "shard-columnar-chaos" => {
+            for body in [
+                json!({
+                    "name": "rep_col",
+                    "columns": [
+                        {"name": "k", "type": "string"},
+                        {"name": "b", "type": "string"},
+                        {"name": "v", "type": "int64"}
+                    ]
+                }),
+                json!({
+                    "name": "sh_col",
+                    "columns": [
+                        {"name": "k", "type": "string"},
+                        {"name": "b", "type": "string"},
+                        {"name": "v", "type": "int64"}
+                    ],
+                    "num_shards": 6,
+                    "shard_key": "k",
+                    "replication_factor": 2
+                }),
+            ] {
+                let r = client
+                    .call_ready(
+                        0,
+                        "POST",
+                        &format!("/_api/database/{DB}/columnar"),
+                        Some(body.clone()),
+                    )
+                    .await;
+                if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                    return Err(format!("create columnar {body}: {r:?}").into());
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            const BATCH: i64 = 10;
+            let rep_acked: Arc<Mutex<Vec<(String, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+            let sh_acked: Arc<Mutex<Vec<(String, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+            let rep_refused = Arc::new(AtomicU64::new(0));
+            let sh_refused = Arc::new(AtomicU64::new(0));
+            let stop_col = Arc::new(AtomicBool::new(false));
+            let mut col_tasks = Vec::new();
+            for node in 0..3 {
+                let client = client.clone();
+                let rep_acked = rep_acked.clone();
+                let sh_acked = sh_acked.clone();
+                let rep_refused = rep_refused.clone();
+                let sh_refused = sh_refused.clone();
+                let stop_col = stop_col.clone();
+                col_tasks.push(tokio::spawn(async move {
+                    let mut seq = 0i64;
+                    while !stop_col.load(Ordering::SeqCst) {
+                        for coll in ["rep_col", "sh_col"] {
+                            let batch_id = format!("n{}-{seq}", node + 1);
+                            let rows: Vec<Value> = (0..BATCH)
+                                .map(|i| {
+                                    json!({
+                                        "k": format!("{batch_id}-{i}"),
+                                        "b": batch_id,
+                                        "v": seq * 100 + i
+                                    })
+                                })
+                                .collect();
+                            let r = client
+                                .call(
+                                    node,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/columnar/{coll}/insert"),
+                                    Some(json!({"rows": rows})),
+                                )
+                                .await;
+                            match r {
+                                Ok((s, _)) if s.is_success() => {
+                                    if coll == "rep_col" {
+                                        rep_acked.lock().unwrap().push((batch_id, seq));
+                                    } else {
+                                        sh_acked.lock().unwrap().push((batch_id, seq));
+                                    }
+                                }
+                                _ => {
+                                    if coll == "rep_col" {
+                                        rep_refused.fetch_add(1, Ordering::Relaxed);
+                                    } else {
+                                        sh_refused.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                }
+                            }
+                        }
+                        seq += 1;
+                        tokio::time::sleep(Duration::from_millis(40)).await;
+                    }
+                }));
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            // SIGKILL n2, wipe its disk, keep inserting on n1 and n3.
+            load.live.lock().unwrap()[1] = false;
+            cluster.nodes[1].kill().await?;
+            std::fs::remove_dir_all(&cluster.nodes[1].data)?;
+            std::fs::create_dir_all(&cluster.nodes[1].data)?;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            // Restart n2 empty and keep inserting.
+            cluster.start(1, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[1] = true;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            stop_col.store(true, Ordering::SeqCst);
+            for t in col_tasks {
+                let _ = t.await;
+            }
+            // Wait for recovery/convergence.
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            let rep_list = rep_acked.lock().unwrap().clone();
+            let sh_list = sh_acked.lock().unwrap().clone();
+            let r_ref = rep_refused.load(Ordering::Relaxed);
+            let s_ref = sh_refused.load(Ordering::Relaxed);
+            if rep_list.is_empty() || sh_list.is_empty() {
+                report.violations.push(format!(
+                    "vacuous shard-columnar-chaos run: rep_acked={} sh_acked={}",
+                    rep_list.len(),
+                    sh_list.len()
+                ));
+            }
+            let mut rep_missing = 0u64;
+            let mut sh_missing = 0u64;
+            // 1. Direct zero-fallback physical shard check BEFORE any logical gather() read!
+            //    This verifies every shard physically exists on at least RF=2 holders
+            //    and that all holders agree on its rows (without gather() masking missing copies).
+            let mut phys_ok_shards = 0u64;
+            let mut phys_copies_checked = 0u64;
+            let mut phys_mismatches = 0u64;
+            let mut phys_detail: Vec<String> = Vec::new();
+            let secret_path = cluster.nodes[0].data.parent().unwrap().join("keyfile");
+            let secret = std::fs::read_to_string(&secret_path)?.trim().to_string();
+            for shard in 0..6u64 {
+                let phys = format!("sh_col_s{shard}");
+                let mut holder_bytes: Vec<(usize, Vec<u8>)> = Vec::new();
+                for node in 0..3usize {
+                    let url = format!(
+                        "{}/_api/database/{DB}/columnar/{phys}/rows",
+                        client.urls[node]
+                    );
+                    if let Ok(resp) = client
+                        .http
+                        .get(&url)
+                        .header("X-Shard-Direct", "true")
+                        .header("X-Cluster-Secret", &secret)
+                        .send()
+                        .await
+                    {
+                        if resp.status().is_success() {
+                            if let Ok(bytes) = resp.bytes().await {
+                                holder_bytes.push((node, bytes.to_vec()));
+                            }
+                        }
+                    }
+                }
+                phys_copies_checked += holder_bytes.len() as u64;
+                let summary: Vec<String> = holder_bytes
+                    .iter()
+                    .map(|(n, b)| format!("n{}={}", n + 1, b.len()))
+                    .collect();
+                phys_detail.push(format!("s{shard}:[{}]", summary.join(",")));
+                if holder_bytes.len() < 2 {
+                    report.violations.push(format!(
+                        "{phys}: only {} holder(s) have physical shard (expected >= 2 for RF=2)",
+                        holder_bytes.len()
+                    ));
+                } else {
+                    let (_, ref first) = holder_bytes[0];
+                    let mut diverged = false;
+                    for (node, ref bytes) in &holder_bytes[1..] {
+                        if bytes != first {
+                            diverged = true;
+                            phys_mismatches += 1;
+                            report.violations.push(format!(
+                                "{phys}: physical shard bytes mismatch between n{} ({} B) and n{} ({} B)",
+                                holder_bytes[0].0 + 1,
+                                first.len(),
+                                node + 1,
+                                bytes.len()
+                            ));
+                        }
+                    }
+                    if !diverged {
+                        phys_ok_shards += 1;
+                    }
+                }
+            }
+            // 2. Verify fold_shard() via COLLECT aggregation on every node (including restarted n2).
+            let mut collect_ok = 0u64;
+            let mut collect_counts: Vec<(usize, i64)> = Vec::new();
+            for node in 0..3usize {
+                let r = client
+                    .call(
+                        node,
+                        "POST",
+                        &format!("/_api/database/{DB}/cursor"),
+                        Some(json!({
+                            "query": "FOR r IN `sh_col` COLLECT AGGREGATE c = COUNT(1) RETURN c",
+                            "batchSize": 10
+                        })),
+                    )
+                    .await;
+                match r {
+                    Ok((s, body)) if s.is_success() => {
+                        let c = body["result"][0].as_i64().unwrap_or(-1);
+                        collect_counts.push((node, c));
+                        collect_ok += 1;
+                    }
+                    _ => {
+                        report.violations.push(format!(
+                            "sh_col COLLECT failed on n{}: {r:?}",
+                            node + 1
+                        ));
+                    }
+                }
+            }
+            if collect_counts.len() == 3
+                && (collect_counts[0].1 != collect_counts[1].1
+                    || collect_counts[0].1 != collect_counts[2].1)
+            {
+                report.violations.push(format!(
+                    "sh_col COLLECT counts disagree across nodes: {collect_counts:?}"
+                ));
+            }
+            // 3. Logical full-row verification on every node.
+            for (coll, expected_batches, missing_counter) in [
+                ("rep_col", &rep_list, &mut rep_missing),
+                ("sh_col", &sh_list, &mut sh_missing),
+            ] {
+                for node in 0..3 {
+                    let r = client
+                        .call(
+                            node,
+                            "POST",
+                            &format!("/_api/database/{DB}/cursor"),
+                            Some(json!({
+                                "query": format!("FOR r IN `{coll}` RETURN [r.b, r.k, r.v]"),
+                                "batchSize": 100_000
+                            })),
+                        )
+                        .await;
+                    let Ok((s, body)) = r else {
+                        report
+                            .violations
+                            .push(format!("{coll} query failed on n{}: {r:?}", node + 1));
+                        continue;
+                    };
+                    if !s.is_success() {
+                        report
+                            .violations
+                            .push(format!("{coll} query HTTP {s} on n{}: {body}", node + 1));
+                        continue;
+                    }
+                    let mut seen: HashMap<String, i64> = HashMap::new();
+                    let mut dups = 0u64;
+                    for row in body["result"].as_array().cloned().unwrap_or_default() {
+                        let k = row[1].as_str().unwrap_or_default().to_string();
+                        let v = row[2].as_i64().unwrap_or(-1);
+                        if seen.insert(k, v).is_some() {
+                            dups += 1;
+                        }
+                    }
+                    if dups > 0 {
+                        report
+                            .violations
+                            .push(format!("{coll} on n{}: {dups} duplicate row(s)", node + 1));
+                    }
+                    let mut lost_for_node = 0u64;
+                    let mut bad_val = 0u64;
+                    for (batch_id, seq) in expected_batches {
+                        for i in 0..BATCH {
+                            let k = format!("{batch_id}-{i}");
+                            match seen.get(&k) {
+                                Some(&v) if v == seq * 100 + i => {}
+                                Some(_) => bad_val += 1,
+                                None => lost_for_node += 1,
+                            }
+                        }
+                    }
+                    if lost_for_node > 0 {
+                        *missing_counter += lost_for_node;
+                        report.violations.push(format!(
+                            "{coll} on n{}: {lost_for_node} acknowledged row(s) missing (of {})",
+                            node + 1,
+                            expected_batches.len() * BATCH as usize
+                        ));
+                    }
+                    if bad_val > 0 {
+                        report.violations.push(format!(
+                            "{coll} on n{}: {bad_val} row(s) with wrong value",
+                            node + 1
+                        ));
+                    }
+                }
+            }
+            report.notes.push(format!(
+                "rep_batches_acked={} rep_refused={r_ref} rep_missing={rep_missing} sh_batches_acked={} sh_refused={s_ref} sh_missing={sh_missing} phys_ok={phys_ok_shards}/6 phys_copies={phys_copies_checked} phys_mismatches={phys_mismatches} collect_ok={collect_ok}/3 phys={}",
+                rep_list.len(),
+                sh_list.len(),
+                phys_detail.join(" ")
+            ));
+        }
+        "shard-timeseries-chaos" => {
+            for body in [
+                json!({
+                    "name": "rep_ts",
+                    "type": "timeseries"
+                }),
+                json!({
+                    "name": "sh_ts",
+                    "type": "timeseries",
+                    "numShards": 6,
+                    "replicationFactor": 2
+                }),
+            ] {
+                let r = client
+                    .call_ready(
+                        0,
+                        "POST",
+                        &format!("/_api/database/{DB}/collection"),
+                        Some(body.clone()),
+                    )
+                    .await;
+                if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                    return Err(format!("create timeseries {body}: {r:?}").into());
+                }
+            }
+            // Declare column_blocks on n1 for rep_ts (node-local accelerator).
+            let r = client
+                .call_ready(
+                    0,
+                    "PUT",
+                    &format!("/_api/database/{DB}/collection/rep_ts/blocks"),
+                    Some(json!({"time": "ts", "fields": ["sensor", "value"]})),
+                )
+                .await;
+            if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                return Err(format!("setup rep_ts column blocks: {r:?}").into());
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            const BATCH: i64 = 10;
+            let rep_acked: Arc<Mutex<Vec<(String, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+            let sh_acked: Arc<Mutex<Vec<(String, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+            let rep_refused = Arc::new(AtomicU64::new(0));
+            let sh_refused = Arc::new(AtomicU64::new(0));
+            let sh_nokey_acked = Arc::new(AtomicU64::new(0));
+            let sealed_ok = Arc::new(AtomicU64::new(0));
+            let stop_ts = Arc::new(AtomicBool::new(false));
+            let mut ts_tasks = Vec::new();
+            for node in 0..3 {
+                let client = client.clone();
+                let rep_acked = rep_acked.clone();
+                let sh_acked = sh_acked.clone();
+                let rep_refused = rep_refused.clone();
+                let sh_refused = sh_refused.clone();
+                let sh_nokey_acked = sh_nokey_acked.clone();
+                let sealed_ok = sealed_ok.clone();
+                let stop_ts = stop_ts.clone();
+                ts_tasks.push(tokio::spawn(async move {
+                    let mut seq = 0i64;
+                    while !stop_ts.load(Ordering::SeqCst) {
+                        for coll in ["rep_ts", "sh_ts"] {
+                            let batch_id = format!("n{}-{seq}", node + 1);
+                            let ts_base = 1_700_000_000_000i64 + seq * 1_000;
+                            let r = client
+                                .call(
+                                    node,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/cursor"),
+                                    Some(json!({
+                                        "query": format!("FOR i IN 0..{} INSERT {{_key: CONCAT(@b, '-', i), b: @b, ts: @ts + i, sensor: CONCAT('s', (@seq + i) % 4), value: @seq * 100 + i}} INTO `{coll}`", BATCH - 1),
+                                        "bindVars": {
+                                            "b": batch_id,
+                                            "ts": ts_base,
+                                            "seq": seq
+                                        }
+                                    })),
+                                )
+                                .await;
+                            match r {
+                                Ok((s, _)) if s.is_success() => {
+                                    if coll == "rep_ts" {
+                                        rep_acked.lock().unwrap().push((batch_id, seq));
+                                    } else {
+                                        sh_acked.lock().unwrap().push((batch_id, seq));
+                                    }
+                                }
+                                _ => {
+                                    if coll == "rep_ts" {
+                                        rep_refused.fetch_add(1, Ordering::Relaxed);
+                                    } else {
+                                        sh_refused.fetch_add(1, Ordering::Relaxed);
+                                    }
+                                }
+                            }
+                        }
+                        // Also exercise the real ShardCoordinator batch path (no explicit `_key`).
+                        if seq % 2 == 1 {
+                            let nk_batch_id = format!("nk-n{}-{seq}", node + 1);
+                            let ts_base = 1_700_000_000_000i64 + seq * 1_000;
+                            let r = client
+                                .call(
+                                    node,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/cursor"),
+                                    Some(json!({
+                                        "query": "FOR i IN 0..4 INSERT {b: @b, ts: @ts + i, sensor: CONCAT('nk', i), value: @seq * 100 + i} INTO `sh_ts`",
+                                        "bindVars": {
+                                            "b": nk_batch_id,
+                                            "ts": ts_base,
+                                            "seq": seq
+                                        }
+                                    })),
+                                )
+                                .await;
+                            if matches!(&r, Ok((s, _)) if s.is_success()) {
+                                sh_nokey_acked.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
+                        if node == 0 && seq % 4 == 3 {
+                            let r = client
+                                .call(
+                                    0,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/collection/rep_ts/blocks/seal"),
+                                    None,
+                                )
+                                .await;
+                            if matches!(&r, Ok((s, _)) if s.is_success()) {
+                                sealed_ok.fetch_add(1, Ordering::Relaxed);
+                            }
+                        }
+                        seq += 1;
+                        tokio::time::sleep(Duration::from_millis(40)).await;
+                    }
+                }));
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            // SIGKILL n2, wipe its disk, keep inserting on n1 and n3.
+            load.live.lock().unwrap()[1] = false;
+            cluster.nodes[1].kill().await?;
+            std::fs::remove_dir_all(&cluster.nodes[1].data)?;
+            std::fs::create_dir_all(&cluster.nodes[1].data)?;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            // Restart n2 empty and keep inserting on all 3 nodes.
+            cluster.start(1, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[1] = true;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            stop_ts.store(true, Ordering::SeqCst);
+            for t in ts_tasks {
+                let _ = t.await;
+            }
+            // Wait for recovery and convergence.
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            let rep_list = rep_acked.lock().unwrap().clone();
+            let sh_list = sh_acked.lock().unwrap().clone();
+            let r_ref = rep_refused.load(Ordering::Relaxed);
+            let s_ref = sh_refused.load(Ordering::Relaxed);
+            let seals = sealed_ok.load(Ordering::Relaxed);
+            let nk_acked = sh_nokey_acked.load(Ordering::Relaxed);
+            if rep_list.is_empty() || sh_list.is_empty() || nk_acked == 0 {
+                report.violations.push(format!(
+                    "vacuous shard-timeseries-chaos run: rep_acked={} sh_acked={} sh_nokey_acked={nk_acked}",
+                    rep_list.len(),
+                    sh_list.len()
+                ));
+            }
+            // 1. Verify collection type == "timeseries" survived recovery on every node.
+            let mut types_ok = 0u64;
+            for node in 0..3usize {
+                let r = client
+                    .call(
+                        node,
+                        "GET",
+                        &format!("/_api/database/{DB}/collection"),
+                        None,
+                    )
+                    .await;
+                if let Ok((s, body)) = r {
+                    if s.is_success() {
+                        let arr = body["collections"]
+                            .as_array()
+                            .or_else(|| body.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        for coll in ["rep_ts", "sh_ts"] {
+                            let found = arr.iter().find(|c| c["name"].as_str() == Some(coll));
+                            match found.and_then(|c| c["type"].as_str()) {
+                                Some("timeseries") => types_ok += 1,
+                                other => report.violations.push(format!(
+                                    "{coll} on n{}: expected type=timeseries after recovery, got {other:?}",
+                                    node + 1
+                                )),
+                            }
+                        }
+                    } else {
+                        report.violations.push(format!(
+                            "collections list HTTP {s} on n{}: {body}",
+                            node + 1
+                        ));
+                    }
+                } else {
+                    report.violations.push(format!(
+                        "collections list failed on n{}: {r:?}",
+                        node + 1
+                    ));
+                }
+            }
+            // 2. Verify rep_ts column_blocks status is intact on n1.
+            let mut blocks_sealed = 0i64;
+            if let Ok((s, body)) = client
+                .call(
+                    0,
+                    "GET",
+                    &format!("/_api/database/{DB}/collection/rep_ts/blocks"),
+                    None,
+                )
+                .await
+            {
+                if s.is_success() {
+                    blocks_sealed = body["blocks"].as_i64().unwrap_or(0);
+                    if blocks_sealed == 0 && seals > 0 {
+                        report.violations.push(
+                            "rep_ts on n1: expected sealed column blocks > 0".to_string(),
+                        );
+                    }
+                } else {
+                    report
+                        .violations
+                        .push(format!("rep_ts blocks status HTTP {s} on n1: {body}"));
+                }
+            }
+            // 3. Direct physical shard verification for sh_ts against placement table.
+            let ts_table = placement_for(&client, 0, "sh_ts").await?;
+            let mut phys_ok_shards = 0u64;
+            let mut phys_mismatches = 0u64;
+            let mut phys_detail: Vec<String> = Vec::new();
+            for shard in 0..6u64 {
+                let phys = format!("sh_ts_s{shard}");
+                let Some((p, rs)) = ts_table.get(&shard) else {
+                    report
+                        .violations
+                        .push(format!("{phys}: missing from sh_ts placement table"));
+                    continue;
+                };
+                let holders: Vec<usize> = std::iter::once(p)
+                    .chain(rs.iter())
+                    .filter_map(|id| node_index(id))
+                    .collect();
+                if holders.len() < 2 {
+                    report.violations.push(format!(
+                        "{phys}: expected >= 2 holders for RF=2, got {}",
+                        holders.len()
+                    ));
+                    continue;
+                }
+                let mut holder_maps: Vec<(usize, HashMap<String, i64>)> = Vec::new();
+                for node in &holders {
+                    let r = client
+                        .call(
+                            *node,
+                            "POST",
+                            &format!("/_api/database/{DB}/cursor"),
+                            Some(json!({
+                                "query": format!("FOR d IN `{phys}` RETURN [d._key, d.value]"),
+                                "batchSize": 100_000
+                            })),
+                        )
+                        .await;
+                    match r {
+                        Ok((s, body)) if s.is_success() => {
+                            let mut map = HashMap::new();
+                            for row in body["result"].as_array().cloned().unwrap_or_default() {
+                                if let (Some(k), Some(v)) = (row[0].as_str(), row[1].as_i64()) {
+                                    map.insert(k.to_string(), v);
+                                }
+                            }
+                            holder_maps.push((*node, map));
+                        }
+                        _ => {
+                            report.violations.push(format!(
+                                "{phys} direct query failed on holder n{}: {r:?}",
+                                node + 1
+                            ));
+                        }
+                    }
+                }
+                let summary: Vec<String> = holder_maps
+                    .iter()
+                    .map(|(n, m)| format!("n{}={}", n + 1, m.len()))
+                    .collect();
+                phys_detail.push(format!("s{shard}:[{}]", summary.join(",")));
+                if holder_maps.len() == holders.len() {
+                    let (_, ref first) = holder_maps[0];
+                    let mut diverged = false;
+                    for (node, ref map) in &holder_maps[1..] {
+                        if map != first {
+                            diverged = true;
+                            phys_mismatches += 1;
+                            report.violations.push(format!(
+                                "{phys}: holder divergence between n{} ({} pts) and n{} ({} pts)",
+                                holder_maps[0].0 + 1,
+                                first.len(),
+                                node + 1,
+                                map.len()
+                            ));
+                        }
+                    }
+                    if !diverged {
+                        phys_ok_shards += 1;
+                    }
+                }
+            }
+            // 4. Logical full-point verification across all 3 nodes.
+            let mut rep_missing = 0u64;
+            let mut sh_missing = 0u64;
+            for (coll, expected_batches, missing_counter) in [
+                ("rep_ts", &rep_list, &mut rep_missing),
+                ("sh_ts", &sh_list, &mut sh_missing),
+            ] {
+                for node in 0..3 {
+                    let r = client
+                        .call(
+                            node,
+                            "POST",
+                            &format!("/_api/database/{DB}/cursor"),
+                            Some(json!({
+                                "query": format!("FOR d IN `{coll}` RETURN [d._key, d.value]"),
+                                "batchSize": 100_000
+                            })),
+                        )
+                        .await;
+                    let Ok((s, body)) = r else {
+                        report
+                            .violations
+                            .push(format!("{coll} query failed on n{}: {r:?}", node + 1));
+                        continue;
+                    };
+                    if !s.is_success() {
+                        report
+                            .violations
+                            .push(format!("{coll} query HTTP {s} on n{}: {body}", node + 1));
+                        continue;
+                    }
+                    let mut seen: HashMap<String, i64> = HashMap::new();
+                    let mut dups = 0u64;
+                    for row in body["result"].as_array().cloned().unwrap_or_default() {
+                        let k = row[0].as_str().unwrap_or_default().to_string();
+                        let v = row[1].as_i64().unwrap_or(-1);
+                        if seen.insert(k, v).is_some() {
+                            dups += 1;
+                        }
+                    }
+                    if dups > 0 {
+                        report
+                            .violations
+                            .push(format!("{coll} on n{}: {dups} duplicate point(s)", node + 1));
+                    }
+                    let mut lost_for_node = 0u64;
+                    let mut bad_val = 0u64;
+                    for (batch_id, seq) in expected_batches {
+                        for i in 0..BATCH {
+                            let k = format!("{batch_id}-{i}");
+                            match seen.get(&k) {
+                                Some(&v) if v == seq * 100 + i => {}
+                                Some(_) => bad_val += 1,
+                                None => lost_for_node += 1,
+                            }
+                        }
+                    }
+                    if lost_for_node > 0 {
+                        *missing_counter += lost_for_node;
+                        report.violations.push(format!(
+                            "{coll} on n{}: {lost_for_node} acknowledged point(s) missing (of {})",
+                            node + 1,
+                            expected_batches.len() * BATCH as usize
+                        ));
+                    }
+                    if bad_val > 0 {
+                        report.violations.push(format!(
+                            "{coll} on n{}: {bad_val} point(s) with wrong value",
+                            node + 1
+                        ));
+                    }
+                }
+            }
+            report.notes.push(format!(
+                "rep_batches_acked={} rep_refused={r_ref} rep_missing={rep_missing} sh_batches_acked={} sh_nokey_batches_acked={nk_acked} sh_refused={s_ref} sh_missing={sh_missing} types_ok={types_ok}/6 seals={seals} blocks_sealed={blocks_sealed} phys_ok={phys_ok_shards}/6 phys_mismatches={phys_mismatches} phys={}",
+                rep_list.len(),
+                sh_list.len(),
+                phys_detail.join(" ")
+            ));
+        }
+        "shard-rich-types-chaos" => {
+            for body in [
+                json!({"name": "edges", "type": "edge"}),
+                json!({"name": "docs_vec", "type": "document"}),
+            ] {
+                let r = client
+                    .call_ready(
+                        0,
+                        "POST",
+                        &format!("/_api/database/{DB}/collection"),
+                        Some(body.clone()),
+                    )
+                    .await;
+                if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                    return Err(format!("create {body}: {r:?}").into());
+                }
+            }
+            let r = client
+                .call_ready(
+                    0,
+                    "POST",
+                    &format!("/_api/database/{DB}/vector/docs_vec"),
+                    Some(json!({
+                        "name": "vec_idx",
+                        "field": "embedding",
+                        "dimension": 4,
+                        "metric": "cosine"
+                    })),
+                )
+                .await;
+            if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                return Err(format!("create vector index: {r:?}").into());
+            }
+            let r = client
+                .call_ready(
+                    0,
+                    "POST",
+                    &format!("/_api/database/{DB}/index/docs_vec"),
+                    Some(json!({
+                        "name": "ft_idx",
+                        "field": "body",
+                        "type": "fulltext"
+                    })),
+                )
+                .await;
+            if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                return Err(format!("create fulltext index: {r:?}").into());
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+
+            let edges_acked: Arc<Mutex<Vec<(String, String, String)>>> =
+                Arc::new(Mutex::new(Vec::new()));
+            let vec_acked: Arc<Mutex<Vec<(String, String, [f64; 4])>>> =
+                Arc::new(Mutex::new(Vec::new()));
+            let stop_rich = Arc::new(AtomicBool::new(false));
+            let mut rich_tasks = Vec::new();
+            for node in 0..3 {
+                let client = client.clone();
+                let edges_acked = edges_acked.clone();
+                let vec_acked = vec_acked.clone();
+                let stop_rich = stop_rich.clone();
+                rich_tasks.push(tokio::spawn(async move {
+                    let mut seq = 0u64;
+                    while !stop_rich.load(Ordering::SeqCst) {
+                        let key = format!("e-n{}-{seq}", node + 1);
+                        let from = format!("docs_vec/v-n{}-{seq}", node + 1);
+                        let to = format!("docs_vec/v-n{}-{}", node + 1, seq.saturating_sub(1));
+                        if matches!(
+                            client
+                                .call(
+                                    node,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/document/edges"),
+                                    Some(json!({"_key": key, "_from": from, "_to": to, "seq": seq})),
+                                )
+                                .await,
+                            Ok((s, _)) if s.is_success()
+                        ) {
+                            edges_acked.lock().unwrap().push((key, from, to));
+                        }
+                        let vkey = format!("v-n{}-{seq}", node + 1);
+                        let tok = format!("tokn{}s{}", node + 1, seq);
+                        let angle = (node as f64) * 0.7 + (seq as f64) * 0.13;
+                        let emb = [
+                            angle.cos(),
+                            angle.sin(),
+                            (angle * 1.7).cos(),
+                            (angle * 2.3).sin(),
+                        ];
+                        if matches!(
+                            client
+                                .call(
+                                    node,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/document/docs_vec"),
+                                    Some(json!({
+                                        "_key": vkey,
+                                        "body": format!("chaos document {tok} alpha beta"),
+                                        "embedding": emb
+                                    })),
+                                )
+                                .await,
+                            Ok((s, _)) if s.is_success()
+                        ) {
+                            vec_acked.lock().unwrap().push((vkey, tok, emb));
+                        }
+                        seq += 1;
+                        tokio::time::sleep(Duration::from_millis(35)).await;
+                    }
+                }));
+            }
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            load.live.lock().unwrap()[1] = false;
+            cluster.nodes[1].kill().await?;
+            std::fs::remove_dir_all(&cluster.nodes[1].data)?;
+            std::fs::create_dir_all(&cluster.nodes[1].data)?;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            cluster.start(1, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[1] = true;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            stop_rich.store(true, Ordering::SeqCst);
+            for t in rich_tasks {
+                let _ = t.await;
+            }
+            tokio::time::sleep(Duration::from_secs(20)).await;
+
+            let edges = edges_acked.lock().unwrap().clone();
+            let docs = vec_acked.lock().unwrap().clone();
+            if edges.is_empty() || docs.is_empty() {
+                report.violations.push(format!(
+                    "vacuous shard-rich-types-chaos run: edges={} docs={}",
+                    edges.len(),
+                    docs.len()
+                ));
+            }
+            // Verify every acknowledged edge and doc on all 3 nodes.
+            let mut edges_missing = 0u64;
+            let mut docs_missing = 0u64;
+            for node in 0..3 {
+                let r = client
+                    .call(
+                        node,
+                        "POST",
+                        &format!("/_api/database/{DB}/cursor"),
+                        Some(json!({
+                            "query": "FOR e IN edges RETURN [e._key, e._from, e._to]",
+                            "batchSize": 100_000
+                        })),
+                    )
+                    .await;
+                if let Ok((s, body)) = r {
+                    if s.is_success() {
+                        let mut seen = HashMap::new();
+                        for row in body["result"].as_array().cloned().unwrap_or_default() {
+                            seen.insert(
+                                row[0].as_str().unwrap_or_default().to_string(),
+                                (
+                                    row[1].as_str().unwrap_or_default().to_string(),
+                                    row[2].as_str().unwrap_or_default().to_string(),
+                                ),
+                            );
+                        }
+                        for (k, f, t) in &edges {
+                            match seen.get(k) {
+                                Some((sf, st)) if sf == f && st == t => {}
+                                _ => edges_missing += 1,
+                            }
+                        }
+                    } else {
+                        report
+                            .violations
+                            .push(format!("edges query HTTP {s} on n{}", node + 1));
+                    }
+                }
+                let r = client
+                    .call(
+                        node,
+                        "POST",
+                        &format!("/_api/database/{DB}/cursor"),
+                        Some(json!({
+                            "query": "FOR d IN docs_vec RETURN d._key",
+                            "batchSize": 100_000
+                        })),
+                    )
+                    .await;
+                if let Ok((s, body)) = r {
+                    if s.is_success() {
+                        let seen: std::collections::HashSet<String> = body["result"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .into_iter()
+                            .filter_map(|v| v.as_str().map(String::from))
+                            .collect();
+                        for (k, _, _) in &docs {
+                            if !seen.contains(k) {
+                                docs_missing += 1;
+                            }
+                        }
+                    } else {
+                        report
+                            .violations
+                            .push(format!("docs_vec query HTTP {s} on n{}", node + 1));
+                    }
+                }
+            }
+            if edges_missing > 0 {
+                report
+                    .violations
+                    .push(format!("edges: {edges_missing} acked edge(s) missing across nodes"));
+            }
+            if docs_missing > 0 {
+                report
+                    .violations
+                    .push(format!("docs_vec: {docs_missing} acked doc(s) missing across nodes"));
+            }
+            // Spot-check vector search + fulltext search on all 3 nodes.
+            let mut vec_ok = 0u64;
+            let mut ft_ok = 0u64;
+            for node in 0..3 {
+                if let Some((want_key, want_tok, want_emb)) = docs.last() {
+                    if let Ok((s, body)) = client
+                        .call(
+                            node,
+                            "POST",
+                            &format!("/_api/database/{DB}/vector/docs_vec/vec_idx/search"),
+                            Some(json!({"vector": want_emb, "limit": 5})),
+                        )
+                        .await
+                    {
+                        let hits = body["results"]
+                            .as_array()
+                            .or_else(|| body.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        if s.is_success()
+                            && hits.iter().any(|h| {
+                                h["doc_key"].as_str() == Some(want_key.as_str())
+                                    || h["key"].as_str() == Some(want_key.as_str())
+                                    || h["document"]["_key"].as_str() == Some(want_key.as_str())
+                            })
+                        {
+                            vec_ok += 1;
+                        } else {
+                            report.violations.push(format!(
+                                "vector search on n{} did not find {want_key}: HTTP {s} {body}",
+                                node + 1
+                            ));
+                        }
+                    }
+                    if let Ok((s, body)) = client
+                        .call(
+                            node,
+                            "POST",
+                            &format!("/_api/database/{DB}/cursor"),
+                            Some(json!({
+                                "query": "FOR d IN FULLTEXT('docs_vec', 'body', @tok) RETURN d",
+                                "bindVars": {"tok": want_tok}
+                            })),
+                        )
+                        .await
+                    {
+                        let found = body["result"].as_array().is_some_and(|a| {
+                            a.iter().any(|v| {
+                                v.as_str() == Some(want_key.as_str())
+                                    || v["_key"].as_str() == Some(want_key.as_str())
+                                    || v["doc_key"].as_str() == Some(want_key.as_str())
+                                    || v["key"].as_str() == Some(want_key.as_str())
+                                    || v["doc"]["_key"].as_str() == Some(want_key.as_str())
+                                    || v["document"]["_key"].as_str() == Some(want_key.as_str())
+                            })
+                        });
+                        if s.is_success() && found {
+                            ft_ok += 1;
+                        } else {
+                            report.violations.push(format!(
+                                "fulltext search on n{} did not find {want_key} ({want_tok}): HTTP {s} {body}",
+                                node + 1
+                            ));
+                        }
+                    }
+                }
+            }
+            report.notes.push(format!(
+                "edges_acked={} edges_missing={edges_missing} docs_acked={} docs_missing={docs_missing} vec_ok={vec_ok}/3 ft_ok={ft_ok}/3",
+                edges.len(),
+                docs.len()
+            ));
+        }
+        "shard-sql-delete-chaos" => {
+            for body in [
+                json!({"name": "sql_docs", "type": "document"}),
+                json!({"name": "crud_docs", "type": "document"}),
+            ] {
+                let r = client
+                    .call_ready(
+                        0,
+                        "POST",
+                        &format!("/_api/database/{DB}/collection"),
+                        Some(body.clone()),
+                    )
+                    .await;
+                if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                    return Err(format!("create {body}: {r:?}").into());
+                }
+            }
+            let r = client
+                .call_ready(
+                    0,
+                    "POST",
+                    &format!("/_api/database/{DB}/columnar"),
+                    Some(json!({
+                        "name": "tmp_drop_col",
+                        "columns": [{"name": "k", "type": "string"}, {"name": "v", "type": "int64"}]
+                    })),
+                )
+                .await;
+            if !matches!(&r, Ok((s, _)) if s.is_success()) {
+                return Err(format!("create tmp_drop_col: {r:?}").into());
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+
+            let sql_acked: Arc<Mutex<Vec<(String, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+            let crud_kept: Arc<Mutex<Vec<(String, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+            let crud_deleted: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+            let stop_p = Arc::new(AtomicBool::new(false));
+            let mut p_tasks = Vec::new();
+            for node in 0..3 {
+                let client = client.clone();
+                let sql_acked = sql_acked.clone();
+                let crud_kept = crud_kept.clone();
+                let crud_deleted = crud_deleted.clone();
+                let stop_p = stop_p.clone();
+                p_tasks.push(tokio::spawn(async move {
+                    let mut seq = 0i64;
+                    while !stop_p.load(Ordering::SeqCst) {
+                        let skey = format!("s-n{}-{seq}", node + 1);
+                        let q = format!(
+                            "INSERT INTO sql_docs (_key, v) VALUES ('{skey}', {seq})"
+                        );
+                        if matches!(
+                            client
+                                .call(
+                                    node,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/sql"),
+                                    Some(json!({"query": q})),
+                                )
+                                .await,
+                            Ok((s, _)) if s.is_success()
+                        ) {
+                            sql_acked.lock().unwrap().push((skey, seq));
+                        }
+                        let ckey = format!("c-n{}-{seq}", node + 1);
+                        let inserted = matches!(
+                            client
+                                .call(
+                                    node,
+                                    "POST",
+                                    &format!("/_api/database/{DB}/document/crud_docs"),
+                                    Some(json!({"_key": ckey, "v": seq})),
+                                )
+                                .await,
+                            Ok((s, _)) if s.is_success()
+                        );
+                        if inserted {
+                            if seq % 3 == 0 {
+                                if matches!(
+                                    client
+                                        .call(
+                                            node,
+                                            "DELETE",
+                                            &format!("/_api/database/{DB}/document/crud_docs/{ckey}"),
+                                            None,
+                                        )
+                                        .await,
+                                    Ok((s, _)) if s.is_success()
+                                ) {
+                                    crud_deleted.lock().unwrap().push(ckey);
+                                }
+                            } else {
+                                let new_v = seq * 10;
+                                if matches!(
+                                    client
+                                        .call(
+                                            node,
+                                            "PUT",
+                                            &format!("/_api/database/{DB}/document/crud_docs/{ckey}"),
+                                            Some(json!({"v": new_v})),
+                                        )
+                                        .await,
+                                    Ok((s, _)) if s.is_success()
+                                ) {
+                                    crud_kept.lock().unwrap().push((ckey, new_v));
+                                }
+                            }
+                        }
+                        // Also insert into tmp_drop_col so concurrent DROP hits in-flight inserts.
+                        let _ = client
+                            .call(
+                                node,
+                                "POST",
+                                &format!("/_api/database/{DB}/columnar/tmp_drop_col/insert"),
+                                Some(json!({"rows": [{"k": format!("n{}-{seq}", node + 1), "v": seq}]})),
+                            )
+                            .await;
+                        seq += 1;
+                        tokio::time::sleep(Duration::from_millis(35)).await;
+                    }
+                }));
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            // Concurrent DROP of replicated columnar collection while inserts are in flight!
+            let _ = client
+                .call(
+                    0,
+                    "DELETE",
+                    &format!("/_api/database/{DB}/columnar/tmp_drop_col"),
+                    None,
+                )
+                .await;
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            load.live.lock().unwrap()[1] = false;
+            cluster.nodes[1].kill().await?;
+            std::fs::remove_dir_all(&cluster.nodes[1].data)?;
+            std::fs::create_dir_all(&cluster.nodes[1].data)?;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            cluster.start(1, &http).await?;
+            client.relogin_all();
+            load.live.lock().unwrap()[1] = true;
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            stop_p.store(true, Ordering::SeqCst);
+            for t in p_tasks {
+                let _ = t.await;
+            }
+            tokio::time::sleep(Duration::from_secs(20)).await;
+
+            let sql_list = sql_acked.lock().unwrap().clone();
+            let kept_list = crud_kept.lock().unwrap().clone();
+            let del_list = crud_deleted.lock().unwrap().clone();
+            if sql_list.is_empty() || kept_list.is_empty() || del_list.is_empty() {
+                report.violations.push(format!(
+                    "vacuous shard-sql-delete-chaos run: sql={} kept={} deleted={}",
+                    sql_list.len(),
+                    kept_list.len(),
+                    del_list.len()
+                ));
+            }
+            let mut sql_missing = 0u64;
+            let mut crud_missing = 0u64;
+            let mut crud_zombie = 0u64;
+            for node in 0..3 {
+                if let Ok((s, body)) = client
+                    .call(
+                        node,
+                        "POST",
+                        &format!("/_api/database/{DB}/cursor"),
+                        Some(json!({
+                            "query": "FOR d IN sql_docs RETURN [d._key, d.v]",
+                            "batchSize": 100_000
+                        })),
+                    )
+                    .await
+                {
+                    if s.is_success() {
+                        let mut seen = HashMap::new();
+                        for row in body["result"].as_array().cloned().unwrap_or_default() {
+                            if let (Some(k), Some(v)) = (row[0].as_str(), row[1].as_i64()) {
+                                seen.insert(k.to_string(), v);
+                            }
+                        }
+                        for (k, v) in &sql_list {
+                            if seen.get(k) != Some(v) {
+                                sql_missing += 1;
+                            }
+                        }
+                    } else {
+                        report
+                            .violations
+                            .push(format!("sql_docs query HTTP {s} on n{}", node + 1));
+                    }
+                }
+                if let Ok((s, body)) = client
+                    .call(
+                        node,
+                        "POST",
+                        &format!("/_api/database/{DB}/cursor"),
+                        Some(json!({
+                            "query": "FOR d IN crud_docs RETURN [d._key, d.v]",
+                            "batchSize": 100_000
+                        })),
+                    )
+                    .await
+                {
+                    if s.is_success() {
+                        let mut seen = HashMap::new();
+                        for row in body["result"].as_array().cloned().unwrap_or_default() {
+                            if let (Some(k), Some(v)) = (row[0].as_str(), row[1].as_i64()) {
+                                seen.insert(k.to_string(), v);
+                            }
+                        }
+                        for (k, v) in &kept_list {
+                            if seen.get(k) != Some(v) {
+                                crud_missing += 1;
+                            }
+                        }
+                        for k in &del_list {
+                            if seen.contains_key(k) {
+                                crud_zombie += 1;
+                            }
+                        }
+                    } else {
+                        report
+                            .violations
+                            .push(format!("crud_docs query HTTP {s} on n{}", node + 1));
+                    }
+                }
+            }
+            if sql_missing > 0 {
+                report.violations.push(format!(
+                    "sql_docs: {sql_missing} acked SQL insert(s) missing or wrong"
+                ));
+            }
+            if crud_missing > 0 {
+                report.violations.push(format!(
+                    "crud_docs: {crud_missing} acked doc update(s) missing or wrong"
+                ));
+            }
+            if crud_zombie > 0 {
+                report.violations.push(format!(
+                    "crud_docs: {crud_zombie} acked deleted doc(s) resurrected"
+                ));
+            }
+            report.notes.push(format!(
+                "sql_acked={} sql_missing={sql_missing} crud_kept={} crud_missing={crud_missing} crud_deleted={} crud_zombie={crud_zombie}",
+                sql_list.len(),
+                kept_list.len(),
+                del_list.len()
+            ));
+        }
         _ => unreachable!(),
     }
     let recovered_at = load.now();
@@ -609,12 +2362,146 @@ async fn scenario(
     Ok(())
 }
 
+fn blob_payload(coll: &str, id: u64) -> Vec<u8> {
+    // Every 10th file is 1.2 MiB (> 1 MiB chunk boundary) to exercise
+    // multi-chunk splitting, replication, and streaming; others are 32 KiB.
+    let size = if id % 10 == 0 { 1200 * 1024 } else { 32 * 1024 };
+    let seed = format!("{coll}:{id}:");
+    let mut out = Vec::with_capacity(size);
+    let mut i = 0u64;
+    while out.len() < size {
+        let b = seed.as_bytes()[i as usize % seed.len()];
+        out.push(b.wrapping_add((i.wrapping_mul(37) ^ id) as u8));
+        i += 1;
+    }
+    out
+}
+
+/// Strictly verify every chunk of every blob in `files` directly on each
+/// holder node via `/_internal/blob/replicate/{db}/{physical}/{key}/chunk/{idx}`
+/// (which reads ONLY that node's local storage — zero cluster fallback).
+async fn verify_physical_blob_chunks(
+    client: &Client,
+    secret: &str,
+    table: &BTreeMap<u64, (String, Vec<String>)>,
+    files: &[(String, u64)],
+    report: &mut Report,
+) -> (u64, u64) {
+    const CHUNK_SIZE: usize = 1024 * 1024;
+    let mut ok = 0u64;
+    let mut fail = 0u64;
+    for (key, id) in files {
+        let shard = seahash::hash(key.as_bytes()) % 6;
+        let physical = format!("sharded_files_s{shard}");
+        let expected = blob_payload("sharded_files", *id);
+        let holders: Vec<usize> = match table.get(&shard) {
+            Some((p, rs)) => std::iter::once(p)
+                .chain(rs.iter())
+                .filter_map(|id| node_index(id))
+                .collect(),
+            None => {
+                report.violations.push(format!(
+                    "{physical}/{key}: shard missing from placement table"
+                ));
+                fail += 1;
+                continue;
+            }
+        };
+        let chunk_count = expected.len().div_ceil(CHUNK_SIZE);
+        for node in holders {
+            for idx in 0..chunk_count {
+                let start = idx * CHUNK_SIZE;
+                let end = (start + CHUNK_SIZE).min(expected.len());
+                let want = &expected[start..end];
+                let url = format!(
+                    "{}/_internal/blob/replicate/{DB}/{physical}/{key}/chunk/{idx}",
+                    client.urls[node]
+                );
+                let r = client
+                    .http
+                    .get(&url)
+                    .header("X-Cluster-Secret", secret)
+                    .send()
+                    .await;
+                match r {
+                    Ok(resp) if resp.status().is_success() => {
+                        let bytes = resp.bytes().await.unwrap_or_default();
+                        if bytes.as_ref() == want {
+                            ok += 1;
+                        } else {
+                            report.violations.push(format!(
+                                "{physical}/{key} chunk {idx} on n{}: byte mismatch ({} vs {} bytes)",
+                                node + 1,
+                                bytes.len(),
+                                want.len()
+                            ));
+                            fail += 1;
+                        }
+                    }
+                    Ok(resp) => {
+                        report.violations.push(format!(
+                            "{physical}/{key} chunk {idx} missing/failed locally on n{}: HTTP {}",
+                            node + 1,
+                            resp.status()
+                        ));
+                        fail += 1;
+                    }
+                    Err(e) => {
+                        report.violations.push(format!(
+                            "{physical}/{key} chunk {idx} error locally on n{}: {e}",
+                            node + 1
+                        ));
+                        fail += 1;
+                    }
+                }
+            }
+        }
+    }
+    (ok, fail)
+}
+
 fn node_index(id: &str) -> Option<usize> {
     id.strip_prefix('n')?
         .parse::<usize>()
         .ok()
         .filter(|n| (1..=4).contains(n))
         .map(|n| n - 1)
+}
+
+async fn current_writer(client: &Client, nodes: usize) -> Res<usize> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        if let Ok((s, body)) = client
+            .call(
+                0,
+                "POST",
+                &format!("/_api/database/{DB}/transaction/begin"),
+                Some(json!({})),
+            )
+            .await
+        {
+            if s.is_success() {
+                let tx = body["id"].as_str().unwrap_or_default().to_string();
+                let _ = client
+                    .call(
+                        0,
+                        "POST",
+                        &format!("/_api/database/{DB}/transaction/{tx}/rollback"),
+                        None,
+                    )
+                    .await;
+                let node = body["node"].as_str().unwrap_or_default();
+                if let Some(i) = node_index(node).filter(|i| *i < nodes) {
+                    return Ok(i);
+                }
+                return Err(format!("the begin answer names no writer: {body}").into());
+            }
+        }
+        if Instant::now() > deadline {
+            return Err("no writer elected within 30 s".into());
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 fn note_call(report: &mut Report, what: &str, r: Result<(StatusCode, Value), String>) {
@@ -754,11 +2641,19 @@ fn liveness(
 
 /// shard id -> (primary, sorted replicas), as `node` reports it.
 async fn placement(client: &Client, node: usize) -> Res<BTreeMap<u64, (String, Vec<String>)>> {
+    placement_for(client, node, COLL).await
+}
+
+async fn placement_for(
+    client: &Client,
+    node: usize,
+    coll: &str,
+) -> Res<BTreeMap<u64, (String, Vec<String>)>> {
     let (s, body) = client
         .call(
             node,
             "GET",
-            &format!("/_api/database/{DB}/collection/{COLL}/sharding"),
+            &format!("/_api/database/{DB}/collection/{coll}/sharding"),
             None,
         )
         .await?;

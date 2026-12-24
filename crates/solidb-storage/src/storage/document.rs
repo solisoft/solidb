@@ -117,6 +117,15 @@ impl Document {
         self.updated_at = Self::after(self.updated_at);
     }
 
+    /// The body of this document as another node stored it, whole: a field
+    /// absent from `data` is one the origin removed. [`Self::update`] merges
+    /// and would keep it, under the same revision as the origin's. The
+    /// caller stamps the revision and the times.
+    pub fn take_body(&mut self, mut data: Value) {
+        strip_system_fields(&mut data);
+        self.data = data;
+    }
+
     /// The time to stamp on a write replacing a version stamped `previous`:
     /// now, or just after `previous` when this node's clock is behind the
     /// one that wrote it. Copies keep the newest version by this time (card

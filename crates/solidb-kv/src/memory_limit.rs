@@ -89,10 +89,17 @@ impl std::fmt::Display for MemorySource {
 /// The memory this process may use, or `None` when even the host's total
 /// cannot be read.
 pub fn detect() -> Option<MemoryLimit> {
-    let mut sys = sysinfo::System::new();
-    sys.refresh_memory();
-    let host = Some(sys.total_memory()).filter(|&b| b > 0);
-    combine(host, cgroup_limit())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut sys = sysinfo::System::new();
+        sys.refresh_memory();
+        let host = Some(sys.total_memory()).filter(|&b| b > 0);
+        combine(host, cgroup_limit())
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        None
+    }
 }
 
 /// The tighter of the host's memory and a cgroup limit.

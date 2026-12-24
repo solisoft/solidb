@@ -291,7 +291,10 @@ pub struct Cascaded {
     pub document: Option<Value>,
 }
 
-pub type CascadeObserver = Arc<dyn Fn(Vec<Cascaded>) + Send + Sync>;
+/// Told of the writes, and of the commit they are when a cluster's writer
+/// committed them.
+pub type CascadeObserver =
+    Arc<dyn Fn(Vec<Cascaded>, Option<super::group_commit::Commit>) + Send + Sync>;
 
 static OBSERVERS: Lazy<DashMap<usize, CascadeObserver>> = Lazy::new(DashMap::new);
 
@@ -1244,7 +1247,7 @@ mod tests {
 
         assert!(!wants_commits(&db));
         assert!(cascade_observer(&db).is_none());
-        observe_cascades(&db, Arc::new(|_: Vec<Cascaded>| {}));
+        observe_cascades(&db, Arc::new(|_: Vec<Cascaded>, _| {}));
         assert!(wants_commits(&db));
         assert!(cascade_observer(&db).is_some());
         listen_when(&db, Arc::new(|| false));

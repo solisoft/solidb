@@ -90,7 +90,7 @@ impl Changes {
     }
 
     pub fn record(&mut self, cf: &KvCf, key: &[u8], put: bool) {
-        if cf.0.name() != SHARED_CF || key.len() < 8 {
+        if cf.name() != SHARED_CF || key.len() < 8 {
             return;
         }
         let logical = &key[8..];
@@ -107,7 +107,7 @@ impl Changes {
     }
 
     pub fn range(&mut self, cf: &KvCf, from: &[u8], to: &[u8]) {
-        if cf.0.name() != SHARED_CF || from >= to {
+        if cf.name() != SHARED_CF || from >= to {
             return;
         }
         self.capture = Capture::Gap;

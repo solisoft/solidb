@@ -390,6 +390,47 @@ mod tests {
         assert!(!v1_key_differs(&encode_key(&json!(12.5))));
     }
 
+    /// Integers no f64 holds, around every power of two up to 2^64: each has
+    /// its own key, in order, and comes back exactly. Off by one step, an
+    /// index silently misses a document or returns another's.
+    #[test]
+    fn integers_past_an_f64_keep_their_order_and_value() {
+        let mut ints: Vec<i128> = Vec::new();
+        for power in 52..=64 {
+            for d in -5i128..=5 {
+                ints.push((1i128 << power) + d);
+                ints.push(-(1i128 << power) + d);
+            }
+        }
+        ints.retain(|i| i64::try_from(*i).is_ok() || u64::try_from(*i).is_ok());
+        ints.sort_unstable();
+        ints.dedup();
+        let value = |i: i128| match i64::try_from(i) {
+            Ok(i) => json!(i),
+            Err(_) => json!(i as u64),
+        };
+        let keys: Vec<Vec<u8>> = ints.iter().map(|i| encode_key(&value(*i))).collect();
+        for (n, pair) in keys.windows(2).enumerate() {
+            assert!(pair[0] < pair[1], "{} and {}", ints[n], ints[n + 1]);
+        }
+        for (i, key) in ints.iter().zip(&keys) {
+            let back = decode_key(key).unwrap();
+            let same = back == value(*i) || back.as_f64() == Some(*i as f64);
+            assert!(same, "{i} came back as {back}");
+            // One that is no f64 comes back as the integer.
+            if (*i as f64) as i128 != *i {
+                assert_eq!(back, value(*i));
+            }
+        }
+        // Past every integer: the f64 itself, and never with a remainder.
+        for f in [2f64.powi(64), 2f64.powi(70), -(2f64.powi(64)), 1e300] {
+            let mut key = encode_key(&json!(f));
+            assert_eq!(decode_key(&key), Some(json!(f)));
+            *key.last_mut().unwrap() = 1;
+            assert_eq!(decode_key(&key), None, "{f}");
+        }
+    }
+
     /// Found by the `index_codec` fuzz target (card #1178): a number key
     /// whose f64 lies past every integer, with a remainder, overflowed the
     /// addition. Bytes no key holds decode to nothing.

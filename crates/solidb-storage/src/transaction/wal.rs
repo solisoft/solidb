@@ -229,8 +229,8 @@ impl WalWriter {
     pub fn write_commit(&self, tx_id: TransactionId) -> DbResult<()> {
         let entry = WalEntry::Commit {
             tx_id,
-            timestamp: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            timestamp: crate::storage::SystemTime::now()
+                .duration_since(crate::storage::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos() as u64,
         };
@@ -244,8 +244,8 @@ impl WalWriter {
     pub fn write_abort(&self, tx_id: TransactionId) -> DbResult<()> {
         self.write(&WalEntry::Abort {
             tx_id,
-            timestamp: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            timestamp: crate::storage::SystemTime::now()
+                .duration_since(crate::storage::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos() as u64,
         })
@@ -254,8 +254,8 @@ impl WalWriter {
     /// Write checkpoint marker (forces sync)
     pub fn write_checkpoint(&self) -> DbResult<()> {
         let entry = WalEntry::Checkpoint {
-            timestamp: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
+            timestamp: crate::storage::SystemTime::now()
+                .duration_since(crate::storage::UNIX_EPOCH)
                 .unwrap()
                 .as_nanos() as u64,
         };

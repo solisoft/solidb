@@ -139,7 +139,7 @@ impl<'a> QueryExecutor<'a> {
         let var_name = &for_clause.variable;
         let mut all_results: Vec<Value> = Vec::new();
         let mut current = start;
-        let total_start = std::time::Instant::now();
+        let total_start = crate::Instant::now();
 
         while current <= end {
             // Deadline and result growth, once per batch.
@@ -266,7 +266,7 @@ impl<'a> QueryExecutor<'a> {
 
             // Execute replication logging synchronously (RocksDB is fast)
             // We use the cloned ReplicationLog reference which points to the same DB
-            let start = std::time::Instant::now();
+            let start = crate::Instant::now();
             let _ = repl.append_batch(entries);
             let elapsed = start.elapsed();
             tracing::debug!(

@@ -22,10 +22,19 @@ mod revisions;
 pub use revisions::{
     CollectionChanges, DOC_PREFIX, ROW_POLICY_META_KEY, SHARD_CONFIG_KEY, SHARED_CF,
 };
+#[cfg(feature = "engine-solistore")]
 mod select;
+#[cfg(feature = "engine-solistore")]
 pub mod solistore;
-
+#[cfg(feature = "engine-solistore")]
 pub use select::{open, open_sync_log, EngineKind};
+
+#[cfg(not(feature = "engine-solistore"))]
+pub mod memory;
+#[cfg(not(feature = "engine-solistore"))]
+pub use memory::{
+    open, open_sync_log, EngineKind, Kv, KvBatch, KvCf, KvIter, KvPinned, KvSnapshot,
+};
 
 /// Which way an iterator walks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +56,7 @@ pub enum IterMode<'a> {
 }
 
 impl<'a> IterMode<'a> {
+    #[cfg(feature = "engine-solistore")]
     pub fn to_solistore(self) -> ::solistore::IteratorMode<'a> {
         use ::solistore::{Direction as D, IteratorMode as M};
         match self {
@@ -84,6 +94,7 @@ impl KvReadOptions {
         self.upper = Some(key);
     }
 
+    #[cfg(feature = "engine-solistore")]
     pub fn to_solistore(&self) -> ::solistore::ReadOptions {
         // Readahead does not apply: solistore reads with pread and lets the
         // OS read ahead.
@@ -107,6 +118,7 @@ impl fmt::Display for KvError {
 
 impl std::error::Error for KvError {}
 
+#[cfg(feature = "engine-solistore")]
 impl From<::solistore::Error> for KvError {
     fn from(e: ::solistore::Error) -> Self {
         KvError(e.to_string())
@@ -126,8 +138,10 @@ impl From<KvError> for DbError {
 }
 
 /// A value read without copying it out of the engine's cache.
+#[cfg(feature = "engine-solistore")]
 pub struct KvPinned<'a>(::solistore::Bytes, PhantomData<&'a ()>);
 
+#[cfg(feature = "engine-solistore")]
 impl Deref for KvPinned<'_> {
     type Target = [u8];
 
@@ -136,6 +150,7 @@ impl Deref for KvPinned<'_> {
     }
 }
 
+#[cfg(feature = "engine-solistore")]
 impl AsRef<[u8]> for KvPinned<'_> {
     fn as_ref(&self) -> &[u8] {
         self
@@ -160,6 +175,7 @@ impl KvWriteOptions {
         KvWriteOptions { sync: true }
     }
 
+    #[cfg(feature = "engine-solistore")]
     fn to_solistore(self) -> ::solistore::WriteOptions {
         ::solistore::WriteOptions { sync: self.sync }
     }
@@ -186,6 +202,7 @@ pub struct KvMemory {
 /// Method names follow those of RocksDB, the engine it replaced; the types
 /// are SoliDB's.
 /// Methods without `_cf` act on the default column family.
+#[cfg(feature = "engine-solistore")]
 pub struct Kv {
     revisions: revisions::Registry,
     change_limit: std::sync::atomic::AtomicUsize,
@@ -193,6 +210,7 @@ pub struct Kv {
     db: ::solistore::Db,
 }
 
+#[cfg(feature = "engine-solistore")]
 impl From<::solistore::Db> for Kv {
     fn from(db: ::solistore::Db) -> Self {
         Kv {
@@ -204,6 +222,7 @@ impl From<::solistore::Db> for Kv {
     }
 }
 
+#[cfg(feature = "engine-solistore")]
 impl Kv {
     pub fn engine_kind(&self) -> EngineKind {
         EngineKind::Solistore
@@ -585,8 +604,10 @@ impl Kv {
 /// One point in time of a [`Kv`], which several scans (and threads) can read
 /// together: see [`Kv::snapshot`]. Holds its own `Arc`s: cheap to clone, and
 /// not tied to the `Kv`.
+#[cfg(feature = "engine-solistore")]
 pub struct KvSnapshot<'a>(::solistore::Snapshot, PhantomData<&'a ()>);
 
+#[cfg(feature = "engine-solistore")]
 impl KvSnapshot<'_> {
     /// Point reads in input order at the same sequence as an earlier scan.
     pub fn multi_get_cf<K: AsRef<[u8]>>(
@@ -599,25 +620,32 @@ impl KvSnapshot<'_> {
 }
 
 /// A handle on one column family of a [`Kv`].
+#[cfg(feature = "engine-solistore")]
 pub struct KvCf<'a>(
     ::solistore::ColumnFamily,
     &'a tallies::Registry,
     &'a std::sync::atomic::AtomicUsize,
 );
 
+#[cfg(feature = "engine-solistore")]
 impl KvCf<'_> {
     pub(crate) fn solistore(&self) -> &::solistore::ColumnFamily {
         &self.0
     }
+    pub(crate) fn name(&self) -> &str {
+        self.0.name()
+    }
 }
 
 /// Writes applied together by [`Kv::write`].
+#[cfg(feature = "engine-solistore")]
 pub struct KvBatch(
     ::solistore::WriteBatch,
     tallies::Changes,
     revisions::Changes,
 );
 
+#[cfg(feature = "engine-solistore")]
 impl Default for KvBatch {
     fn default() -> Self {
         KvBatch(
@@ -628,6 +656,7 @@ impl Default for KvBatch {
     }
 }
 
+#[cfg(feature = "engine-solistore")]
 impl KvBatch {
     /// Add `other`'s operations after this batch's own, to write the two as
     /// one. Always `Ok` with one engine; the `Result` stays for its callers.
@@ -672,8 +701,10 @@ impl KvBatch {
 }
 
 /// An iterator over one column family: physical keys and values.
+#[cfg(feature = "engine-solistore")]
 pub struct KvIter<'a>(IterState, PhantomData<&'a ()>);
 
+#[cfg(feature = "engine-solistore")]
 #[allow(clippy::large_enum_variant)]
 enum IterState {
     Open(::solistore::DbIterator),
@@ -681,6 +712,7 @@ enum IterState {
     Failed(Option<KvError>),
 }
 
+#[cfg(feature = "engine-solistore")]
 impl Iterator for KvIter<'_> {
     type Item = Result<(bytes::Bytes, bytes::Bytes), KvError>;
 

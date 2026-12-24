@@ -12,11 +12,12 @@
 //!   entries), not O(total cache).
 
 use crate::observability::per_thread::{PerThread, Registration, Slot};
+use crate::storage::Instant;
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Configuration for query caching
 /// Largest result set worth caching, in rows. The cache evicts by entry

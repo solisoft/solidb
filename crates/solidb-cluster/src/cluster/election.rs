@@ -81,6 +81,15 @@ pub struct LeaseRequest {
     pub fences: Vec<Fence>,
 }
 
+/// Sent when a writer gives up its lease (commits no longer reach a
+/// majority) so peers release its promise right away instead of waiting
+/// for [`PROMISE`] to expire.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeaseRelease {
+    pub term: u64,
+    pub candidate: String,
+}
+
 /// The commits of `origin` as the writer of `term` past its own sequence
 /// `through` never reached the majority that elected the next writer: the
 /// origin acknowledged none of them (a commit waits for a majority), and
@@ -132,6 +141,9 @@ struct Inner {
     /// The highest term this node stood in, and what it had before its
     /// current candidacy (card #1231).
     stood_term: u64,
+    /// Highest term whose writer voluntarily released its lease: reject
+    /// delayed renewals of this term or older so they cannot resurrect it.
+    released_term: u64,
     before_candidacy: Option<(u64, Option<String>, Option<String>, Instant)>,
 }
 
@@ -163,6 +175,7 @@ impl Election {
                 heard_renewal: false,
                 stood_down_until: None,
                 stood_term: 0,
+                released_term: 0,
                 before_candidacy: None,
             }),
         }
@@ -265,6 +278,9 @@ impl Election {
         }
         // The same term from here.
         if req.renew {
+            if req.term <= s.released_term {
+                return answer(&s, false);
+            }
             let silence = now.saturating_duration_since(s.leader_seen);
             if silence > TICK * 4 {
                 tracing::info!(
@@ -403,6 +419,15 @@ impl Election {
             }
             return;
         }
+        // The answers to a renewal sent before this node stopped leading:
+        // they renew a lease that is no longer there. Taken for an election,
+        // they gave the place back to a writer that had just stepped down,
+        // whose commits still reached nobody (32 s without a commit,
+        // `faults cluster` writer-cut, 2026-12-20).
+        let leads = s.leader.as_deref() == Some(self.local.as_str());
+        if s.stood_down_until.is_some_and(|until| now < until) || (req.renew && !leads) {
+            return;
+        }
         let grants = 1 + answers.iter().filter(|a| a.granted).count();
         if grants > size / 2 {
             s.before_candidacy = None;
@@ -491,28 +516,85 @@ impl Election {
     /// where nobody reaches it, though it reaches them, it renewed its
     /// lease while no commit could be acknowledged. It stops renewing and
     /// does not stand for [`STAND_DOWN`], so that the others, no longer
-    /// hearing it, elect one of them.
-    pub fn step_down(&self, now: Instant) {
+    /// hearing it, elect one of them. Returns the term stepped down from.
+    pub fn step_down(&self, now: Instant) -> Option<u64> {
         let mut s = self.lock();
         if s.leader.as_deref() != Some(self.local.as_str()) {
-            return;
+            return None;
         }
+        let term = s.term;
         tracing::warn!(
             "writer node: stepping down from term {}: commits no longer reach a majority",
-            s.term
+            term
         );
         s.leader = None;
         s.lease_until = None;
         s.ready = false;
         s.stood_down_until = Some(now + STAND_DOWN);
+        Some(term)
     }
 
-    /// The term this node writes under, while it is the writer.
-    pub fn term_if_writer(&self, size: usize, now: Instant) -> Option<u64> {
-        match self.writer(size, now) {
-            Writer::Node(n) if n == self.local => Some(self.lock().term),
-            _ => None,
+    /// Like [`step_down`], but only if this node still leads `expected`
+    /// (so a late timeout never steps down a newer leadership term).
+    pub fn step_down_if_term(&self, expected: Option<u64>, now: Instant) -> Option<u64> {
+        let mut s = self.lock();
+        if s.leader.as_deref() != Some(self.local.as_str()) {
+            return None;
         }
+        if let Some(exp) = expected {
+            if s.term != exp {
+                return None;
+            }
+        }
+        let term = s.term;
+        tracing::warn!(
+            "writer node: stepping down from term {}: commits no longer reach a majority",
+            term
+        );
+        s.leader = None;
+        s.lease_until = None;
+        s.ready = false;
+        s.stood_down_until = Some(now + STAND_DOWN);
+        Some(term)
+    }
+
+    /// A writer stepped down voluntarily from `req.term`: release its
+    /// promise so a peer can stand right away for a higher term.
+    /// `voted_for` stays set so nobody else can win the same term, and
+    /// `released_term` rejects delayed renewals of that term.
+    pub fn on_release(&self, req: &LeaseRelease, now: Instant) {
+        let mut s = self.lock();
+        if s.term != req.term {
+            return;
+        }
+        s.released_term = s.released_term.max(req.term);
+        if s.promise_to.as_deref() == Some(req.candidate.as_str()) {
+            s.promise_to = None;
+            s.promise_until = now;
+        }
+        if s.leader.as_deref() == Some(req.candidate.as_str()) {
+            s.last_leader = Some((req.candidate.clone(), req.term));
+            s.leader = None;
+            s.lease_until = None;
+            s.leaderless_since.get_or_insert(now);
+            tracing::info!(
+                "writer election: {} released term {}; ready to elect a successor",
+                req.candidate,
+                req.term
+            );
+        }
+    }
+
+    /// The term this node writes under, while it is the writer. The lease
+    /// and the term are read at once: a term read after the lease could be
+    /// another's.
+    pub fn term_if_writer(&self, size: usize, now: Instant) -> Option<u64> {
+        let s = self.lock();
+        let writes = size > 1
+            && s.leader.as_deref() == Some(self.local.as_str())
+            && s.ready
+            && s.lease_until.is_some_and(|until| now < until);
+        writes.then_some(s.term)
     }
 
     /// Whether the commit of `origin` as the writer of `term`, whose
@@ -899,6 +981,105 @@ mod tests {
         // Stepping down is for the writer only.
         n3.step_down(back);
         assert_eq!(n2.writer(3, back), Writer::Node("n2".into()));
+    }
+
+    /// The answers to a renewal already sent when the writer steps down do
+    /// not elect it again (nightly, 2026-12-20: back 0.8 s later, and no
+    /// commit for 32 s).
+    #[test]
+    fn a_renewal_in_flight_does_not_undo_a_step_down() {
+        let t = Instant::now();
+        let start = at(t, PROMISE.as_millis() as u64 + 10);
+        let (n1, n2, n3) = (
+            Election::new("n1".into(), t),
+            Election::new("n2".into(), t),
+            Election::new("n3".into(), t),
+        );
+        assert!(elect(&n1, 3, 0, &[&n2, &n3], start));
+        let renew = n1.plan(3, 0, start).unwrap();
+        assert!(renew.renew);
+        n1.step_down(start);
+        let answers = vec![
+            n2.on_request(&renew, start, HashMap::new()),
+            n3.on_request(&renew, start, HashMap::new()),
+        ];
+        assert!(answers.iter().all(|a| a.granted));
+        let now = at(start, 100);
+        n1.on_answers(&renew, start, &answers, 3, &HashMap::new(), now);
+        assert_eq!(n1.writer(3, now), Writer::Unknown);
+        assert_eq!(n1.term_if_writer(3, now), None);
+        // Nor once it may stand again: a renewal elects nobody.
+        let back = start + STAND_DOWN + Duration::from_millis(10);
+        n1.on_answers(&renew, back, &answers, 3, &HashMap::new(), back);
+        assert_ne!(n1.writer(3, back), Writer::Node("n1".into()));
+    }
+
+    #[test]
+    fn a_release_lets_a_peer_stand_without_waiting_for_the_promise() {
+        let t = Instant::now();
+        let start = at(t, PROMISE.as_millis() as u64 + 10);
+        let (n1, n2, n3) = (
+            Election::new("n1".into(), t),
+            Election::new("n2".into(), t),
+            Election::new("n3".into(), t),
+        );
+        assert!(elect(&n1, 3, 0, &[&n2, &n3], start));
+        let term = n1.step_down(start).expect("n1 was writer");
+        // Without a release, n2 must still wait for PROMISE.
+        let soon = at(start, 100);
+        assert!(n2.plan(3, 0, soon).is_none());
+        let rel = LeaseRelease {
+            term,
+            candidate: "n1".into(),
+        };
+        // A release for the wrong term is ignored.
+        n2.on_release(
+            &LeaseRelease {
+                term: term + 1,
+                candidate: "n1".into(),
+            },
+            soon,
+        );
+        assert!(n2.plan(3, 0, soon).is_none());
+        n2.on_release(&rel, soon);
+        n3.on_release(&rel, soon);
+        // Now n2 stands immediately for term + 1 and wins.
+        let req = n2.plan(3, 0, soon).expect("n2 stands right away");
+        assert!(!req.renew);
+        assert_eq!(req.term, term + 1);
+        assert!(elect(&n2, 3, 0, &[&n3], soon));
+        assert_eq!(n2.writer(3, soon), Writer::Node("n2".into()));
+    }
+
+    #[test]
+    fn delayed_renewal_after_release_is_rejected_and_stale_step_down_ignored() {
+        let t = Instant::now();
+        let start = at(t, PROMISE.as_millis() as u64 + 10);
+        let (n1, n2, n3) = (
+            Election::new("n1".into(), t),
+            Election::new("n2".into(), t),
+            Election::new("n3".into(), t),
+        );
+        assert!(elect(&n1, 3, 0, &[&n2, &n3], start));
+        let renew = n1.plan(3, 0, start).unwrap();
+        assert!(renew.renew);
+        let term = renew.term;
+        // Stale term does not step down n1.
+        assert_eq!(n1.step_down_if_term(Some(term + 99), start), None);
+        assert_eq!(n1.term_if_writer(3, start), Some(term));
+        // Matching term does.
+        assert_eq!(n1.step_down_if_term(Some(term), start), Some(term));
+        let rel = LeaseRelease {
+            term,
+            candidate: "n1".into(),
+        };
+        let soon = at(start, 100);
+        n2.on_release(&rel, soon);
+        // Delayed renewal for the released term must be rejected and must not
+        // resurrect n1 as leader on n2.
+        let ans = n2.on_request(&renew, soon, HashMap::new());
+        assert!(!ans.granted);
+        assert_eq!(n2.writer(3, soon), Writer::Unknown);
     }
 
     /// A node that cannot win stands again and again without its term

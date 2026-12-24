@@ -28,6 +28,34 @@ use crate::storage::database::Database;
 use crate::storage::{ColumnDef, ColumnarCollection, CompressionType};
 use crate::sync::log::SyncLog;
 use serde_json::{Map, Value};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex};
+
+/// Per-shard mutexes so concurrent reads/writes/drops do not run
+/// duplicate recoveries of the same physical shard.
+static SHARD_RECOVERY_LOCKS: LazyLock<Mutex<HashMap<String, Arc<Mutex<()>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn shard_recovery_lock(db_name: &str, phys: &str) -> Arc<Mutex<()>> {
+    let key = format!("{db_name}.{phys}");
+    let mut map = SHARD_RECOVERY_LOCKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    map.entry(key)
+        .or_insert_with(|| Arc::new(Mutex::new(())))
+        .clone()
+}
+
+/// Split a physical shard name (`{logical}_s{shard}`) into its logical
+/// collection name and shard id.
+pub fn parse_physical_shard(phys: &str) -> Option<(&str, u16)> {
+    let (logical, suffix) = phys.rsplit_once("_s")?;
+    let shard = suffix.parse::<u16>().ok()?;
+    if logical.is_empty() {
+        return None;
+    }
+    Some((logical, shard))
+}
 
 /// A row and its id.
 pub type IdRow = (String, Map<String, Value>);
@@ -228,8 +256,8 @@ pub fn insert(
         let phys = physical(name, shard);
         for node in std::iter::once(&assignment.primary_node).chain(&assignment.replica_nodes) {
             if peers.is_local(node) {
-                ColumnarCollection::load(phys.clone(), &db.name, db.db_arc())?
-                    .insert_rows_with_ids(part.clone())?;
+                let col = load_or_recover_shard(coord, db, name, &phys, assignment)?;
+                col.insert_rows_with_ids(part.clone())?;
             } else {
                 let body = rmp_serde::to_vec(&part)
                     .map_err(|e| DbError::InternalError(format!("shard rows: {e}")))?;
@@ -269,16 +297,44 @@ pub fn gather(
             .chain(&assignment.replica_nodes)
             .collect();
         if nodes.iter().any(|n| peers.is_local(n)) {
-            rows.extend(ColumnarCollection::load(phys, &db.name, db.db_arc())?.rows_with_ids()?);
-            continue;
+            match load_or_recover_shard(coord, db, name, &phys, assignment) {
+                Ok(col) => match col.rows_with_ids() {
+                    Ok(part) => {
+                        rows.extend(part);
+                        continue;
+                    }
+                    Err(e) => {
+                        tracing::warn!(
+                            "COLUMNAR: local read failed for shard {}.{}, falling back to remote: {}",
+                            db.name,
+                            phys,
+                            e
+                        );
+                    }
+                },
+                Err(e) => {
+                    tracing::warn!(
+                        "COLUMNAR: local load/recovery failed for shard {}.{}, falling back to remote: {}",
+                        db.name,
+                        phys,
+                        e
+                    );
+                }
+            }
         }
         let mut last = None;
         let mut got = None;
-        for node in nodes {
-            let url = peers.url(
+        for node in nodes.into_iter().filter(|n| !peers.is_local(n)) {
+            let url = match peers.url(
                 node,
                 &format!("/_api/database/{}/columnar/{phys}/rows", db.name),
-            )?;
+            ) {
+                Ok(u) => u,
+                Err(e) => {
+                    last = Some(e);
+                    continue;
+                }
+            };
             match peers.send(client.get(url)).and_then(|r| {
                 r.bytes()
                     .map_err(|e| DbError::InternalError(format!("shard rows: {e}")))
@@ -304,6 +360,123 @@ pub fn gather(
     }
     rows.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(rows)
+}
+
+/// Load a local physical columnar shard, or rebuild it atomically from a
+/// surviving remote holder if it is missing or marked `recovering`.
+pub fn load_or_recover_shard(
+    coord: Option<&ShardCoordinator>,
+    db: &Database,
+    logical_name: &str,
+    phys: &str,
+    assignment: &crate::sharding::coordinator::ShardAssignment,
+) -> DbResult<ColumnarCollection> {
+    if let Ok(col) = ColumnarCollection::load(phys.to_string(), &db.name, db.db_arc()) {
+        if !col.is_recovering() {
+            return Ok(col);
+        }
+    }
+    let lock = shard_recovery_lock(&db.name, phys);
+    let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if let Ok(col) = ColumnarCollection::load(phys.to_string(), &db.name, db.db_arc()) {
+        if !col.is_recovering() {
+            return Ok(col);
+        }
+    }
+    let peers = Peers { coord };
+    let client = crate::storage::http_client::get_blocking_http_client();
+    recover_local_shard(&peers, &client, db, logical_name, phys, assignment)
+}
+
+/// Rebuild a missing or partially recovered local physical columnar shard
+/// (e.g. after a disk wipe or a crash mid-rebuild) by pulling its rows from
+/// a surviving remote holder. Marks `recovering = true` before inserting and
+/// clears it only after all rows are stored so a crash never leaves an empty
+/// shard masquerading as complete.
+fn recover_local_shard(
+    peers: &Peers<'_>,
+    client: &reqwest::blocking::Client,
+    db: &Database,
+    logical_name: &str,
+    phys: &str,
+    assignment: &crate::sharding::coordinator::ShardAssignment,
+) -> DbResult<ColumnarCollection> {
+    let logical = ColumnarCollection::load(logical_name.to_string(), &db.name, db.db_arc())?;
+    let meta = logical.metadata()?;
+    let remote_holders: Vec<&String> = std::iter::once(&assignment.primary_node)
+        .chain(&assignment.replica_nodes)
+        .filter(|n| !peers.is_local(n))
+        .collect();
+    let mut last_err = None;
+    for node in remote_holders {
+        let url = match peers.url(
+            node,
+            &format!("/_api/database/{}/columnar/{phys}/rows", db.name),
+        ) {
+            Ok(u) => u,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
+        let fetched = peers
+            .send(client.get(url))
+            .and_then(|r| {
+                r.bytes()
+                    .map_err(|e| DbError::InternalError(format!("shard rows: {e}")))
+            })
+            .and_then(|bytes| {
+                rmp_serde::from_slice::<Vec<IdRow>>(&bytes)
+                    .map_err(|e| DbError::InternalError(format!("shard rows: {e}")))
+            });
+        match fetched {
+            Ok(rows) => {
+                let col = match crate::sync::columnar::create_recovering(
+                    db,
+                    phys,
+                    meta.columns.clone(),
+                    meta.compression.clone(),
+                ) {
+                    Ok(c) => c,
+                    Err(DbError::CollectionAlreadyExists(_)) => {
+                        match ColumnarCollection::load(phys.to_string(), &db.name, db.db_arc()) {
+                            Ok(c) => {
+                                c.set_recovering(true)?;
+                                c
+                            }
+                            Err(DbError::CollectionNotFound(_)) => {
+                                // Crash between create_collection and writing metadata:
+                                // clean up the half-created backing collection and retry.
+                                let _ = db.delete_collection(&format!("_columnar_{phys}"));
+                                crate::sync::columnar::create_recovering(
+                                    db,
+                                    phys,
+                                    meta.columns.clone(),
+                                    meta.compression.clone(),
+                                )?
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    Err(e) => return Err(e),
+                };
+                if !rows.is_empty() {
+                    col.insert_rows_with_ids(rows)?;
+                }
+                col.set_recovering(false)?;
+                tracing::info!(
+                    "COLUMNAR: recovered missing local shard {}.{} from {node}",
+                    db.name,
+                    phys
+                );
+                return Ok(col);
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| {
+        DbError::CollectionNotFound(format!("Columnar collection '{phys}' not found"))
+    }))
 }
 
 /// Shard folds computed or asked for since the process started: for
@@ -333,16 +506,31 @@ pub fn fold_shard(
         .chain(&assignment.replica_nodes)
         .collect();
     if nodes.iter().any(|n| peers.is_local(n)) {
-        let here = ColumnarCollection::load(phys, &db.name, db.db_arc())?;
-        return local(&here);
+        match load_or_recover_shard(coord, db, name, &phys, assignment) {
+            Ok(here) => return local(&here),
+            Err(e) => {
+                tracing::warn!(
+                    "COLUMNAR: local load/recovery failed for fold on shard {}.{}, falling back to remote: {}",
+                    db.name,
+                    phys,
+                    e
+                );
+            }
+        }
     }
     let client = crate::storage::http_client::get_blocking_http_client();
     let mut last = None;
-    for node in nodes {
-        let url = peers.url(
+    for node in nodes.into_iter().filter(|n| !peers.is_local(n)) {
+        let url = match peers.url(
             node,
             &format!("/_api/database/{}/columnar/{phys}/fold", db.name),
-        )?;
+        ) {
+            Ok(u) => u,
+            Err(e) => {
+                last = Some(e);
+                continue;
+            }
+        };
         match peers.send(client.post(url).json(request)).and_then(|r| {
             r.bytes()
                 .map_err(|e| DbError::InternalError(format!("shard fold: {e}")))
@@ -371,9 +559,19 @@ pub fn drop(
         let phys = physical(name, *shard);
         for node in std::iter::once(&assignment.primary_node).chain(&assignment.replica_nodes) {
             if peers.is_local(node) {
+                let lock = shard_recovery_lock(&db.name, &phys);
+                let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
                 match crate::sync::columnar::drop(db, None, &phys) {
                     Ok(()) | Err(DbError::CollectionNotFound(_)) => {}
                     Err(e) => return Err(e),
+                }
+                std::mem::drop(_guard);
+                let mut map = SHARD_RECOVERY_LOCKS
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let key = format!("{}.{}", db.name, phys);
+                if map.get(&key).is_some_and(|arc| Arc::strong_count(arc) == 2) {
+                    map.remove(&key);
                 }
             } else {
                 let url =

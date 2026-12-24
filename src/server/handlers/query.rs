@@ -666,6 +666,11 @@ pub async fn execute_query(
     }
 
     let query = prepared.query.as_ref();
+    let repl_seq_before = if mutates {
+        state.replication_log.as_ref().map(|l| l.current_sequence())
+    } else {
+        None
+    };
 
     // Try to get cached result for read-only queries (unless cache is disabled).
     // The key covers the database and the caller (audit H1: row policies and
@@ -986,6 +991,34 @@ pub async fn execute_query(
         }
     };
     let mutations = &query_result.mutations;
+
+    // For mutating SDBQL queries that wrote to the replication log in a
+    // cluster, wait until a majority holds the entries before answering 200 OK
+    // (without step_down). Read-only and sharded queries are unaffected.
+    if let (Some(before), Some(ref log), Some(ref mgr)) = (
+        repl_seq_before,
+        &state.replication_log,
+        &state.cluster_manager,
+    ) {
+        if mgr.cluster_size() > 1 {
+            let position = log.current_sequence();
+            if position > before {
+                let secret = state.cluster_secret();
+                if !mgr
+                    .await_majority(
+                        position,
+                        &secret,
+                        crate::server::writer_election::AWAIT_MAJORITY,
+                    )
+                    .await
+                {
+                    return Err(DbError::Timeout(
+                        "the query write is stored locally, but no majority of the cluster had it yet; read before retrying".to_string(),
+                    ));
+                }
+            }
+        }
+    }
 
     Ok(ApiResponse::new(
         ExecuteQueryResponse {

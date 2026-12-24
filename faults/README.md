@@ -33,7 +33,7 @@ lengthen it. `FAULTS_CLUSTER=1` adds the cluster scenarios
 (about five minutes; see `shards`).
 
 The `faults` job of `.github/workflows/ci.yml` runs it on every push, on a
-server built from that commit. It does not gate a release yet. The runs of
+server built from that commit, and gates a release. The runs of
 "Results" below are longer and made by hand, as is Elle's cycle search,
 which needs a JVM.
 
@@ -248,7 +248,7 @@ $B cluster --bin /path/to/solidb --engine solistore --scenarios all --out cluste
 
 **Load**, sent to every node in turn, as clients behind a load balancer
 that does not know a node is down:
-- **transfers** (`--clients`, 6): a `serializable` transaction reads two
+- **transfers** (`--clients`, 6, and one more that stays on each node): a `serializable` transaction reads two
   of 20 accounts, moves an amount between them and records it in `ledger`;
 - **events**: one writer per node inserts documents with a unique `uid`;
 - **claims**: every 25 ms, each node's client inserts a user with the email
@@ -256,7 +256,7 @@ that does not know a node is down:
   every value;
 - **hot documents**: every 7 ms, each node's client replaces one of ten
   documents of `hot`, outside any transaction: the three nodes overwrite
-  the same documents at once.
+  the same documents at once. Each replace drops a field of the one before.
 
 **Scenarios:**
 
@@ -269,12 +269,14 @@ that does not know a node is down:
 | `cluster-crash` | SIGKILL of the three at once | all restarted |
 | `disk-loss` | SIGKILL of n3, its data directory deleted | restarted empty, same node id |
 | `rolling-restart` | each node in turn stopped with SIGTERM | restarted, 5 s apart |
+| `partition-all` | all three relays cut for 20 s while nodes stay alive | links healed (availability bound skipped) |
+| `majority-loss` | SIGKILL of the writer and one replica for 15 s (1/3 survivor) | both restarted (availability bound skipped) |
 
 **Checks**, once the load has stopped:
 
 | What | Holds when |
 |---|---|
-| Convergence | Within 120 s every node holds the same documents in the four collections, and the same version of each `hot` document (through 3.1.2 each node kept the version that reached it last: card #1078). |
+| Convergence | Within 120 s every node holds the same documents in the four collections, and the same `hot` documents, field for field (through 3.10.0 a replica kept the fields a replace had dropped; through 3.1.2 each node kept the version that reached it last: card #1078). |
 | No money made or lost | On every node the balances sum to 20,000. |
 | Atomicity, no lost update | Each balance is 1,000 plus what the ledger present moved to it, minus what it moved away. |
 | Durability | Every acknowledged transfer, event and claim is present. In `disk-loss`, writes acknowledged by the lost node that had not reached another one are counted (`lost_with_disk`) instead. |
@@ -389,6 +391,15 @@ $B shards --bin /path/to/solidb --engine solistore --scenarios all --out shards.
 | `shard-primary-crash` | SIGKILL of the node holding the most primaries, restarted 40 s later |
 | `shard-scale-in` | `POST /_api/cluster/remove-node` for n3, then n3 is stopped |
 | `shard-reshard` | `PUT …/properties` from 6 to 8 shards |
+| `shard-reshard-writer-kill` | `numShards` 6 → 8 driven from a non-writer, SIGKILL of the elected writer 300 ms in | restarted after 20 s |
+| `shard-disk-loss` | SIGKILL of the node holding the most primaries, data directory wiped | restarted empty, same node id |
+| `shard-blobs-chaos` | replicated and sharded RF=2 binary files (32 KiB + multi-chunk 1.2 MiB) under SIGKILL + disk wipe of n2, plus B1 reshard refusal check | restarted empty, every file verified byte-for-byte on all nodes |
+| `shard-double-restart` | SIGKILL + wipe of n2, restart, then second SIGKILL 500 ms later mid-recovery | restarted again, verifies `.started_empty` persistence and zero lost keys |
+| `shard-stop-rebalance` | clean SIGTERM stop of n3 while uploading 32 KiB + 1.2 MiB blobs | verifies `{n1, n2}` RF=2 placement convergence and every local blob chunk via `/_internal/blob/replicate/.../chunk/{idx}` |
+| `shard-columnar-chaos` | replicated (`rep_col`) and sharded RF=2 (`sh_col`) columnar collections under SIGKILL + disk wipe of n2 | direct zero-fallback physical shard byte comparison (`X-Shard-Direct`) before any `gather()`, `COLLECT` on all 3 nodes, zero missing/duplicate rows |
+| `shard-timeseries-chaos` | replicated (`rep_ts` with `column_blocks` + periodic `blocks/seal`) and sharded RF=2 (`sh_ts`, both with-`_key` and no-`_key` batches) under SIGKILL + disk wipe of n2 | preserves `type == "timeseries"` on all 3 nodes, verifies exact RF=2 holder equality on all 6 physical shards, zero missing/duplicate points |
+| `shard-rich-types-chaos` | replicated `edge` collection + document collection with HNSW vector index and fulltext index under SIGKILL + disk wipe of n2 | every acked edge/doc survives on all 3 nodes, vector search (`doc_key`) and `FULLTEXT(...)` find target doc on all 3 nodes |
+| `shard-sql-delete-chaos` | `POST /sql`, direct HTTP `POST`/`PUT`/`DELETE /document/...`, and concurrent `DELETE /columnar/tmp_drop_col` under SIGKILL + disk wipe of n2 | zero lost SQL inserts/updates, zero resurrected deletes, concurrent columnar drop never stalls document replication |
 
 **Checks:** every acknowledged key is returned once by queries through
 every node, at its last acknowledged version or a later one sent; each
@@ -510,7 +521,7 @@ left must still be a prefix of what was sent, and every other check holds.
 | Configuration | Must lose nothing |
 |---|---|
 | solistore, `SOLIDB_DURABILITY=full` | transactions and single inserts |
-| solistore, `eventual` | transactions (their commit is fsynced) |
+| solistore, `eventual` | transactions (their commit is fsynced); not single inserts, SDBQL statements or columnar inserts, which are fsynced within `SOLIDB_DURABILITY_INTERVAL_MS` of their answer |
 | solistore, `eventual`, transactions at `read_uncommitted` | nothing |
 
 ### Results, 2026-11-18

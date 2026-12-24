@@ -28,7 +28,7 @@ const SAMPLED_LENGTHS_LIFE: std::time::Duration = std::time::Duration::from_secs
 #[derive(Clone)]
 pub(crate) struct FieldLengths {
     generation: u64,
-    read_at: std::time::Instant,
+    read_at: crate::storage::Instant,
     /// Whether every document was read: the averages are then exact.
     whole: bool,
     averages: Arc<HashMap<String, f64>>,
@@ -87,7 +87,7 @@ impl Collection {
             index.name.clone(),
             FieldLengths {
                 generation,
-                read_at: std::time::Instant::now(),
+                read_at: crate::storage::Instant::now(),
                 whole,
                 averages: averages.clone(),
             },

@@ -399,6 +399,7 @@ impl Collection {
         self.db.write(batch).map_err(|e| {
             DbError::InternalError(format!("Failed to commit transaction batch: {}", e))
         })?;
+        self.count_transaction_operations(&staged);
         self.finish_transaction_operations(staged);
         Ok(())
     }
@@ -620,6 +621,7 @@ impl Collection {
     /// In-memory side effects of a staged transaction, to run only once its
     /// batch has been written: vector indexes, counts, change events.
     pub fn finish_transaction_operations(&self, staged: StagedTransaction) {
+        // The count moved already: `count_transaction_operations`.
         // Only where the collection has a vector index, by its cached
         // definitions (one defined but not loaded yet still has to be
         // updated). Walking the usually empty map of loaded indexes twice
@@ -631,7 +633,6 @@ impl Collection {
                     if let (true, Some(value)) = (vectors, &event.data) {
                         self.update_vector_indexes_on_upsert(&event.key, value);
                     }
-                    self.increment_count();
                 }
                 ChangeType::Update => {
                     if let (true, Some(value)) = (vectors, &event.data) {
@@ -643,7 +644,6 @@ impl Collection {
                     if vectors {
                         self.update_vector_indexes_on_delete(&event.key);
                     }
-                    self.decrement_count();
                 }
                 ChangeType::Truncate => {}
             }
@@ -677,6 +677,20 @@ impl Collection {
                 super::crud::key_span(keys.iter().map(String::as_str))
             };
             self.publish_changes(span, false, || staged.events);
+        }
+    }
+
+    /// Count what a commit wrote. The caller still holds the commit's keys,
+    /// as every other write counts under its own (card #1241): a truncate
+    /// or a recount that falls between the write and its count leaves the
+    /// count off for good.
+    pub(crate) fn count_transaction_operations(&self, staged: &StagedTransaction) {
+        for event in &staged.events {
+            match event.type_ {
+                ChangeType::Insert => self.increment_count(),
+                ChangeType::Delete => self.decrement_count(),
+                ChangeType::Update | ChangeType::Truncate => {}
+            }
         }
     }
 

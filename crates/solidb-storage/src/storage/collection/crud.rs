@@ -1334,7 +1334,15 @@ impl Collection {
     /// Returns the number of documents written.
     pub fn upsert_batch(&self, documents: Vec<(String, Value)>) -> DbResult<usize> {
         self.ensure_writable_rows()?;
-        self.upsert_batch_as(documents, false)
+        self.upsert_batch_as(documents, false, None, false)
+    }
+
+    /// Idempotent batch write on a primary shard: allows timeseries
+    /// collections while preserving primary-write semantics (triggers fire
+    /// and client-supplied `_rev`/timestamps are not trusted as origin stamps).
+    pub fn upsert_batch_primary(&self, documents: Vec<(String, Value)>) -> DbResult<usize> {
+        self.ensure_writable_rows()?;
+        self.upsert_batch_as(documents, false, None, true)
     }
 
     /// [`Self::upsert_batch`] for documents another node wrote: each keeps
@@ -1345,19 +1353,61 @@ impl Collection {
     /// A payload without a `_rev` is stored as `upsert_batch` stores it.
     pub fn upsert_replicated(&self, documents: Vec<(String, Value)>) -> DbResult<usize> {
         // Written on another node, which fired its triggers (card #1215).
-        crate::storage::change_hook::quietly(|| self.upsert_batch_as(documents, true))
+        crate::storage::change_hook::quietly(|| self.upsert_batch_as(documents, true, None, true))
+    }
+
+    /// Store `document` as the cluster has it over a version this node
+    /// committed and the cluster set aside (card #1086), one of the
+    /// revisions `set_aside`. That version is often the newer of the two by
+    /// its time, and [`Self::upsert_replicated`] would keep it: this node
+    /// then differed from the others for good. Any other version here is
+    /// compared by time as usual.
+    pub fn restore_replicated(
+        &self,
+        key: &str,
+        document: Value,
+        set_aside: &std::collections::HashSet<String>,
+    ) -> DbResult<usize> {
+        let documents = vec![(key.to_string(), document)];
+        crate::storage::change_hook::quietly(|| {
+            self.upsert_batch_as(documents, true, Some(set_aside), true)
+        })
+    }
+
+    /// [`Self::restore_replicated`] for a document the cluster does not
+    /// have: deleted here only while it is one of the revisions `set_aside`.
+    /// A later write to the same key is nobody's to take back. Whether it
+    /// was deleted.
+    pub fn remove_set_aside(
+        &self,
+        key: &str,
+        set_aside: &std::collections::HashSet<String>,
+    ) -> DbResult<bool> {
+        crate::storage::change_hook::quietly(|| {
+            self.with_key_locked(key, || {
+                let document = match self.get(key) {
+                    Ok(d) if set_aside.contains(d.revision()) => d,
+                    Ok(_) | Err(DbError::DocumentNotFound(_)) => return Ok(false),
+                    Err(e) => return Err(e),
+                };
+                self.delete_docs_locked(vec![(key.to_string(), document.to_value())], Vec::new())
+                    .map(|n| n > 0)
+            })
+        })
     }
 
     fn upsert_batch_as(
         &self,
         documents: Vec<(String, Value)>,
         replicated: bool,
+        set_aside: Option<&std::collections::HashSet<String>>,
+        allow_timeseries: bool,
     ) -> DbResult<usize> {
         if documents.is_empty() {
             return Ok(0);
         }
 
-        if self.collection_type.read().as_str() == "timeseries" {
+        if !allow_timeseries && self.collection_type.read().as_str() == "timeseries" {
             return Err(DbError::OperationNotSupported(
                 "Upsert (update) operations are not allowed on timeseries collections. Use insert_batch instead.".to_string(),
             ));
@@ -1399,9 +1449,12 @@ impl Collection {
                 {
                     continue;
                 }
-                pending[i].2.update(data);
-                if let Some(origin) = origin {
-                    origin.stamp(&mut pending[i].2);
+                match origin {
+                    Some(origin) => {
+                        pending[i].2.take_body(data);
+                        origin.stamp(&mut pending[i].2);
+                    }
+                    None => pending[i].2.update(data),
                 }
                 continue;
             }
@@ -1413,12 +1466,21 @@ impl Collection {
             let (old_value, doc) = match stored.and_then(|bytes| deserialize_doc(&bytes).ok()) {
                 // A peer's copy older than the one here: kept as it is, so
                 // that every node ends with the newest (card #1078).
-                Some(existing) if origin.as_ref().is_some_and(|o| !o.newer_than(&existing)) => {
+                Some(existing)
+                    if origin.as_ref().is_some_and(|o| !o.newer_than(&existing))
+                        && !set_aside.is_some_and(|revs| revs.contains(existing.revision())) =>
+                {
                     continue;
                 }
                 Some(mut existing) => {
                     let old_value = existing.to_value();
-                    existing.update(data);
+                    // With its origin's revision it is the whole document;
+                    // without one, fields to merge.
+                    if origin.is_some() {
+                        existing.take_body(data);
+                    } else {
+                        existing.update(data);
+                    }
                     (Some(old_value), existing)
                 }
                 None => (None, Document::with_key(&self.name, key.clone(), data)),
@@ -2270,6 +2332,7 @@ impl Collection {
         // the write and it (card #1241).
         let count = inserted_docs.len();
         if refresh {
+            self.recounts.1.fetch_add(1, Ordering::Relaxed);
             self.doc_count.store(count, Ordering::Relaxed);
             self.column_blocks_wrote(Wrote::All, false);
             self.invalidate_cached_queries();
@@ -2793,20 +2856,7 @@ impl Collection {
 
     /// Recalculate document count from storage
     pub fn recalculate_count(&self) -> usize {
-        // Lock-free: RocksDB is thread-safe for reads
-        let db = &self.db;
-        if let Some(cf) = self.ks.handle(&self.db) {
-            let count = Self::count_doc_entries(db, &cf);
-
-            self.doc_count
-                .store(count, std::sync::atomic::Ordering::Relaxed);
-            self.count_dirty
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-
-            count
-        } else {
-            0
-        }
+        self.recount_documents()
     }
 
     /// Count documents in the collection
@@ -2826,13 +2876,36 @@ impl Collection {
     /// Recount documents from actual RocksDB data (slow but accurate)
     pub fn recount_documents(&self) -> usize {
         if let Some(cf) = self.ks.handle(&self.db) {
-            let actual_count = Self::count_doc_entries(&self.db, &cf);
-
-            // Update the cached count to match reality
-            self.doc_count.store(actual_count, Ordering::Relaxed);
+            // The count and the documents at one instant: every write counts
+            // under its keys' locks, held for the snapshot and not for the
+            // scan. The writes that land during the scan move the count
+            // themselves; storing the scan's result lost them for good.
+            // One recount at a time: two would each add the correction.
+            let _one = self.recounts.0.lock();
+            let resets = &self.recounts.1;
+            let (snapshot, before, epoch) = {
+                let _all_keys = self.lock_all_keys();
+                (
+                    self.db.snapshot(),
+                    self.doc_count.load(Ordering::Relaxed),
+                    resets.load(Ordering::Relaxed),
+                )
+            };
+            let actual = Self::count_doc_entries_at(&self.db, &cf, snapshot.as_ref());
+            {
+                let _all_keys = self.lock_all_keys();
+                // Truncated or refreshed meanwhile: the count was set anew.
+                if resets.load(Ordering::Relaxed) == epoch {
+                    if actual >= before {
+                        self.doc_count.fetch_add(actual - before, Ordering::Relaxed);
+                    } else {
+                        super::saturating_sub_usize(&self.doc_count, before - actual);
+                    }
+                }
+            }
             self.count_changed();
 
-            actual_count
+            actual
         } else {
             0
         }
@@ -2985,6 +3058,7 @@ impl Collection {
         }
 
         // Reset counters and flush the zeroed count to disk immediately.
+        self.recounts.1.fetch_add(1, Ordering::Relaxed);
         self.doc_count.store(0, Ordering::Relaxed);
         // Every `blo:` key was just range-deleted, so the count is known
         // without a walk — publish it and mark it resolved.

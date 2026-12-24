@@ -3,6 +3,7 @@ use crate::error::{DbError, DbResult};
 use crate::storage::index::{
     extract_field_value, VectorIndexConfig, VectorIndexStats, VectorQuantization,
 };
+#[cfg(not(target_arch = "wasm32"))]
 use crate::storage::llm_client::LLMClient;
 use crate::storage::vector::{VectorIndex, VectorSearchResult};
 use serde::{Deserialize, Serialize};
@@ -190,27 +191,35 @@ impl Collection {
         // Batched embedding generation (chunked to keep requests reasonable size).
         // This avoids the previous N serial per-document calls.
         let generated_embeddings: Vec<Vec<f32>> = if !texts_to_embed.is_empty() {
-            let provider = config.embedding_provider.as_deref();
-            let model = config.embedding_model.clone();
-            match LLMClient::from_env(provider, model) {
-                Ok(client) => {
-                    let mut all_embs = vec![];
-                    for chunk in texts_to_embed.chunks(200) {
-                        let text_refs: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
-                        match client.embed_batch_blocking(&text_refs) {
-                            Ok(embs) => all_embs.extend(embs),
-                            Err(e) => {
-                                tracing::warn!("Batch embedding chunk failed: {}", e);
-                                // continue with partial
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let provider = config.embedding_provider.as_deref();
+                let model = config.embedding_model.clone();
+                match LLMClient::from_env(provider, model) {
+                    Ok(client) => {
+                        let mut all_embs = vec![];
+                        for chunk in texts_to_embed.chunks(200) {
+                            let text_refs: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
+                            match client.embed_batch_blocking(&text_refs) {
+                                Ok(embs) => all_embs.extend(embs),
+                                Err(e) => {
+                                    tracing::warn!("Batch embedding chunk failed: {}", e);
+                                    // continue with partial
+                                }
                             }
                         }
+                        all_embs
                     }
-                    all_embs
+                    Err(e) => {
+                        tracing::warn!("Could not create embed client for index build: {}", e);
+                        vec![]
+                    }
                 }
-                Err(e) => {
-                    tracing::warn!("Could not create embed client for index build: {}", e);
-                    vec![]
-                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                tracing::warn!("Embedding generation is not available on wasm32");
+                vec![]
             }
         } else {
             vec![]
@@ -1289,13 +1298,23 @@ pub fn embed_query_text(
     if let Some(v) = query_embeddings().lock().get(&key) {
         return Ok(v.clone());
     }
-    let client = LLMClient::from_storage(
-        storage,
-        db_name,
-        Some(&provider),
-        config.embedding_model.clone(),
-    )?;
-    let vector = client.embed_blocking(text)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let vector = {
+        let client = LLMClient::from_storage(
+            storage,
+            db_name,
+            Some(&provider),
+            config.embedding_model.clone(),
+        )?;
+        client.embed_blocking(text)?
+    };
+    #[cfg(target_arch = "wasm32")]
+    let vector: Vec<f32> = {
+        let _ = (storage, text, &provider);
+        return Err(DbError::OperationNotSupported(
+            "Remote embedding generation is not available on wasm32".to_string(),
+        ));
+    };
     if vector.len() != config.dimension {
         return Err(DbError::BadRequest(format!(
             "the embedding of the query has {} dimensions, vector index '{}' has {}",

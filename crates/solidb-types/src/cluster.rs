@@ -28,9 +28,12 @@ impl ClusterConfig {
     ) -> Self {
         let node_id = node_id.unwrap_or_else(|| {
             // Generate a stable node ID based on hostname + random suffix
+            #[cfg(not(target_arch = "wasm32"))]
             let hostname = hostname::get()
                 .map(|h| h.to_string_lossy().to_string())
                 .unwrap_or_else(|_| "unknown".to_string());
+            #[cfg(target_arch = "wasm32")]
+            let hostname = "wasm".to_string();
             format!("{}-{}", hostname, &Uuid::new_v4().to_string()[..8])
         });
 

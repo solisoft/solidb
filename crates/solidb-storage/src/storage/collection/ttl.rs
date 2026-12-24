@@ -2,7 +2,7 @@ use super::*;
 use crate::error::{DbError, DbResult};
 use crate::storage::index::{extract_field_value, TtlIndex, TtlIndexStats};
 use crate::storage::kv::KvBatch;
-use std::time::{SystemTime, UNIX_EPOCH};
+use crate::storage::{SystemTime, UNIX_EPOCH};
 
 type TtlExpiryEntry = (Vec<u8>, Vec<u8>);
 type TtlExpiryEntries = Vec<TtlExpiryEntry>;

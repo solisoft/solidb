@@ -22,10 +22,11 @@
 //! different user must not be handed it.
 
 use crate::storage::vector::cosine_similarity;
+use crate::storage::Instant;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{OnceLock, RwLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct Entry {
     embedding: Vec<f32>,

@@ -21,10 +21,11 @@
 //! fresh. If the background dropper is mid-`drop_cf` on that exact CF
 //! (`Dropping`), the creator waits for it to finish instead.
 
+use super::Instant;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::storage::kv::KvBatch;
 use dashmap::DashMap;

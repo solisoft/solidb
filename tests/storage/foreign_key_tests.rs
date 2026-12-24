@@ -692,7 +692,7 @@ fn what_a_delete_cascades_into_is_reported() {
 
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = seen.clone();
-    s.engine.observe_cascades(move |writes| {
+    s.engine.observe_cascades(move |writes, _term| {
         sink.lock().unwrap().extend(writes);
     });
 

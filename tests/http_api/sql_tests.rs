@@ -208,6 +208,12 @@ async fn distinct_on_and_grouping_sets() {
 async fn joins_and_subqueries() {
     let app = people().await;
     app.assert_rows(vec![
+        // A subquery without FROM is one row, not an expression in
+        // parentheses.
+        rows(
+            "SELECT (SELECT 1) AS a, x.b FROM (SELECT 2 AS b) x WHERE EXISTS (SELECT 1)",
+            json!([{"a": 1, "b": 2}]),
+        ),
         // LEFT JOIN keeps the users without an order.
         rows(
             "SELECT u.name, o.total FROM users u LEFT JOIN orders o ON o.user_id = u._key ORDER BY u.name, o.total",
@@ -394,6 +400,57 @@ async fn translation_and_dry_run_reject_excessive_generated_nesting() {
         post(SQL, json!({"query":sql, "dry_run":true}), 400, message),
         refused(&sql, message),
         rows("SELECT 1 AS result", json!([{"result":1}])),
+    ])
+    .await;
+}
+
+/// `/sql` under a transaction, by a viewer, and with parameters it cannot
+/// read.
+#[tokio::test(flavor = "multi_thread")]
+async fn sql_in_a_transaction_and_what_is_refused() {
+    let app = people().await;
+    let (_, begun) = app
+        .json("POST", "/_api/database/s/transaction/begin", json!({}))
+        .await;
+    let tx = begun["id"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{begun}"))
+        .to_string();
+    let insert = json!({"query": "INSERT INTO items (_key, n) VALUES ('t1', 1)"});
+    let read = "SELECT n FROM items WHERE _key = 't1'";
+    let viewer = app.user("sql_viewer", &["viewer"]);
+    app.assert_rows(vec![
+        post(SQL, insert, 200, "").h("X-Transaction-ID", &tx),
+        // Seen by its transaction, by nobody else before the commit.
+        post(SQL, json!({ "query": read }), 200, r#""result":[{"n":1}]"#)
+            .h("X-Transaction-ID", &tx),
+        rows(read, json!([])),
+        post(
+            &format!("/_api/database/s/transaction/{tx}/commit"),
+            json!({}),
+            200,
+            "",
+        ),
+        rows(read, json!([{"n": 1}])),
+        // The transaction is over.
+        post(SQL, json!({ "query": read }), 404, "error").h("X-Transaction-ID", &tx),
+        post(SQL, json!({ "query": read }), 400, "error").h("X-Transaction-ID", "nope"),
+        // A viewer reads, and writes nothing.
+        rows(read, json!([{"n": 1}])).by_user(&viewer),
+        post(SQL, json!({"query": "DELETE FROM items"}), 403, "error").by_user(&viewer),
+        rows(read, json!([{"n": 1}])),
+        post(
+            SQL,
+            json!({"query": read, "bind_vars": "x"}),
+            400,
+            "bind_vars must be an object or an array",
+        ),
+        post(
+            SQL,
+            json!({"query": "SELECT NO_SUCH_FUNCTION(1) AS x"}),
+            500,
+            "Query execution error",
+        ),
     ])
     .await;
 }

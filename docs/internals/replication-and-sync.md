@@ -152,7 +152,41 @@ cluster of one), `Unknown` (no writer right now: wait, answer 503), or
   (`knows_fences`, so a restarted node cannot apply one it should skip).
   The fenced node itself reads back, from the writer, every document its
   set-aside commits wrote (`take_back_fenced`, under the writer's origin
-  lock) and stores it without logging.
+  lock) and stores it without logging. Six rules hold this together:
+  - The term is the one the lease was **checked** for
+    (`writer_election::writer_term`), carried by the commit
+    (`commit_transaction_under`, `PreparedCommit::term`) to the log. Never
+    read it again after the write: a writer paused in between has none left,
+    and a commit logged without a term cannot be fenced. The others applied
+    it, dropped its older updates, kept its inserts, and a transfer was half
+    there.
+  - A commit logged after its term was lost is looked for again
+    (`note_late_commit`): the fence may have been taken back before it.
+  - What is restored replaces the set-aside revisions whatever their time
+    (`Collection::restore_replicated`); `upsert_replicated` keeps the newer
+    of two versions, and that is usually the one set aside. Only those
+    revisions: a later write to the same key stays (`remove_set_aside`). A
+    document that fails holds back no other, and the fence is gone through
+    again 10 s later.
+  - Read the end of the log with `SyncLog::tail`. `get_entries_after`
+    answers one run, and on a reopened log that is the oldest entries: the
+    set-aside commits, at the other end, were never found after a restart.
+  - The commit and the log are two stores, written one after the other. The
+    commit's batch records in `_meta` that it is not logged yet
+    (`unlogged_commit:<id>`, `PreparedCommit::commit_under`), and the record
+    goes once it is. At start, `routes::log_unlogged_commits` logs what a
+    killed process left, before the node takes part in an election. The
+    marker's `commit` field in the log tells the ones logged already. Only
+    transactions of a cluster's writer: a statement outside one can still be
+    stored and not logged by a node killed in between.
+  - A pull past a commit does not prove the peer kept it. `await_majority`
+    answers 504 unless the lease still holds for the commit's term.
+- **A renewal elects nobody.** Its answers are dropped once the node no
+  longer leads or has stepped down (`Election::on_answers`).
+- **A replicated document is whole.** With its origin's `_rev`, it replaces
+  the body (`Document::take_body`); merged, it kept the fields the origin
+  had removed, under the origin's own revision. Without a `_rev` it is
+  still merged.
 - **Electorate.** `ClusterManager::known_nodes` keeps every node ever
   seen with its API address; a node taken for dead leaves the members,
   not this, and only `forget_node` (the remove-node API) shrinks it. The

@@ -13,8 +13,8 @@
 //! each entry with the CF activity that overlapped it — distinguishing
 //! "this query is slow" from "this query queued behind CF operations".
 
+use crate::storage::Instant;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
 
 use crate::storage::kv::{IterMode, KvBatch};
 

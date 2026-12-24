@@ -22,8 +22,9 @@
 //! start. When nothing is left to move, `_meta storage_format` becomes `2`
 //! and later starts skip all of this.
 
+use crate::storage::Instant;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::storage::kv::{IterMode, KvBatch, KvWriteOptions as WriteOptions};
 

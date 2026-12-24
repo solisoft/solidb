@@ -76,6 +76,14 @@ pub async fn receive_blob_replication(
 ) -> Result<Json<Value>, DbError> {
     verify_cluster_secret(&state, &headers)?;
 
+    if let Some(ref coordinator) = state.shard_coordinator {
+        let version = headers
+            .get("X-Shard-Table-Version")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok());
+        coordinator.accept_replication(&db_name, &coll_name, version)?;
+    }
+
     let database = state.storage.get_database(&db_name)?;
     let collection = database.system_collection(&coll_name)?;
 
@@ -191,6 +199,14 @@ pub async fn receive_blob_upload(
     mut multipart: Multipart,
 ) -> Result<Json<Value>, DbError> {
     verify_cluster_secret(&state, &headers)?;
+
+    if let Some(ref coordinator) = state.shard_coordinator {
+        let version = headers
+            .get("X-Shard-Table-Version")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<u64>().ok());
+        coordinator.accept_replication(&db_name, &coll_name, version)?;
+    }
 
     let database = state.storage.get_database(&db_name)?;
 

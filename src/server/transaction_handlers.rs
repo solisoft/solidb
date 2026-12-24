@@ -147,10 +147,10 @@ pub async fn commit_transaction(
     // local storage write, so keep it off the async workers.
     // In a cluster only the writer commits, and only while its lease holds
     // (card #1081): checked here, as late as the commit allows.
-    crate::server::writer_election::ensure_writer(state.cluster_manager.as_ref())
+    let term = crate::server::writer_election::writer_term(state.cluster_manager.as_ref())
         .map_err(|e| commit_failure(&tx_id_str, e, Some(false)))?;
     let storage = state.storage.clone();
-    tokio::task::spawn_blocking(move || storage.commit_transaction(tx_id))
+    tokio::task::spawn_blocking(move || storage.commit_transaction_under(tx_id, term))
         .await
         .map_err(|e| {
             commit_failure(
@@ -184,6 +184,7 @@ pub async fn commit_transaction(
         state.cluster_manager.as_ref(),
         position,
         &state.cluster_secret(),
+        term,
     )
     .await
     .map_err(|e| commit_failure(&tx_id_str, e, Some(true)))?;

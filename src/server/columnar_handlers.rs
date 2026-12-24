@@ -513,12 +513,33 @@ pub async fn insert_columnar_handler(
         }));
     }
 
-    let inserted_ids = crate::sync::columnar::insert(
+    let (inserted_ids, last_seq) = crate::sync::columnar::insert_with_sequence(
         &db,
         state.replication_log.as_deref(),
         &collection,
         req.rows,
     )?;
+
+    // For replicated columnar writes in a cluster, wait until a majority
+    // holds the exact log entry appended above before answering 200 OK
+    // (without step_down). Branches return last_seq = None and skip this.
+    if let (Some(position), Some(ref mgr)) = (last_seq, &state.cluster_manager) {
+        if mgr.cluster_size() > 1 {
+            let secret = state.cluster_secret();
+            if !mgr
+                .await_majority(
+                    position,
+                    &secret,
+                    crate::server::writer_election::AWAIT_MAJORITY,
+                )
+                .await
+            {
+                return Err(DbError::Timeout(
+                    "the columnar insert is stored locally, but no majority of the cluster had it yet; read before retrying".to_string(),
+                ));
+            }
+        }
+    }
 
     Ok(Json(InsertColumnarResponse {
         status: "ok".to_string(),
@@ -803,6 +824,13 @@ pub async fn aggregate_columnar_handler(
     Json(req): Json<AggregateRequest>,
 ) -> Result<impl IntoResponse, DbError> {
     let db = state.storage.get_database(&db_name)?;
+    if crate::storage::ColumnarCollection::load(collection.clone(), &db.name, db.db_arc())
+        .is_ok_and(|c| c.is_recovering())
+    {
+        return Err(DbError::Unavailable(
+            "Columnar shard is recovering; try another holder".to_string(),
+        ));
+    }
     db.columnar_policy_lets(&collection, admin(&claims))?;
     crate::sync::columnar::refuse_if_sharded(&db, &collection, "this endpoint (use SDBQL)")?;
     let op = AggregateOp::from_str(&req.operation).ok_or_else(|| {
@@ -877,6 +905,13 @@ pub async fn query_columnar_handler(
     Json(req): Json<QueryColumnarRequest>,
 ) -> Result<impl IntoResponse, DbError> {
     let db = state.storage.get_database(&db_name)?;
+    if crate::storage::ColumnarCollection::load(collection.clone(), &db.name, db.db_arc())
+        .is_ok_and(|c| c.is_recovering())
+    {
+        return Err(DbError::Unavailable(
+            "Columnar shard is recovering; try another holder".to_string(),
+        ));
+    }
     db.columnar_policy_lets(&collection, admin(&claims))?;
     crate::sync::columnar::refuse_if_sharded(&db, &collection, "this endpoint (use SDBQL)")?;
 
@@ -1411,8 +1446,13 @@ pub async fn shard_rows_handler(
     }
     let db = state.storage.get_database(&db_name)?;
     let bytes = tokio::task::spawn_blocking(move || {
-        let rows = crate::storage::ColumnarCollection::load(collection, &db.name, db.db_arc())?
-            .rows_with_ids()?;
+        let col = crate::storage::ColumnarCollection::load(collection, &db.name, db.db_arc())?;
+        if col.is_recovering() {
+            return Err(DbError::Unavailable(
+                "Columnar shard is recovering; try another holder".to_string(),
+            ));
+        }
+        let rows = col.rows_with_ids()?;
         rmp_serde::to_vec(&rows).map_err(|e| DbError::InternalError(e.to_string()))
     })
     .await
@@ -1443,8 +1483,49 @@ pub async fn shard_insert_rows_handler(
     let rows: Vec<crate::sharding::columnar::IdRow> = rmp_serde::from_slice(&body)
         .map_err(|e| DbError::BadRequest(format!("shard rows: {e}")))?;
     let db = state.storage.get_database(&db_name)?;
+    let coord = state.shard_coordinator.clone();
     let written = tokio::task::spawn_blocking(move || {
-        let col = crate::storage::ColumnarCollection::load(collection, &db.name, db.db_arc())?;
+        let col = match crate::storage::ColumnarCollection::load(
+            collection.clone(),
+            &db.name,
+            db.db_arc(),
+        ) {
+            Ok(c) if !c.is_recovering() => c,
+            Ok(_) | Err(DbError::CollectionNotFound(_)) => {
+                // Attempt to rebuild a missing/recovering physical shard on the receiver
+                // when the logical collection and shard assignment are known locally.
+                let Some((logical_name, shard_id)) =
+                    crate::sharding::columnar::parse_physical_shard(&collection)
+                else {
+                    return Err(DbError::CollectionNotFound(format!(
+                        "Columnar collection '{collection}' not found"
+                    )));
+                };
+                let logical = crate::storage::ColumnarCollection::load(
+                    logical_name.to_string(),
+                    &db.name,
+                    db.db_arc(),
+                )?;
+                let shards = logical.sharding().ok_or_else(|| {
+                    DbError::CollectionNotFound(format!(
+                        "Columnar collection '{collection}' not found"
+                    ))
+                })?;
+                let assignment = shards.assignments.get(&shard_id).ok_or_else(|| {
+                    DbError::CollectionNotFound(format!(
+                        "Columnar collection '{collection}' not found"
+                    ))
+                })?;
+                crate::sharding::columnar::load_or_recover_shard(
+                    coord.as_deref(),
+                    &db,
+                    logical_name,
+                    &collection,
+                    assignment,
+                )?
+            }
+            Err(e) => return Err(e),
+        };
         // Checked here too: the header is a client's to send.
         let (ids, rows): (Vec<String>, Vec<serde_json::Value>) = rows
             .into_iter()
@@ -1485,6 +1566,13 @@ pub async fn shard_fold_handler(
         ));
     }
     let db = state.storage.get_database(&db_name)?;
+    if crate::storage::ColumnarCollection::load(collection.clone(), &db.name, db.db_arc())
+        .is_ok_and(|c| c.is_recovering())
+    {
+        return Err(DbError::Unavailable(
+            "Columnar shard is recovering; try another holder".to_string(),
+        ));
+    }
     db.columnar_policy_lets(&collection, admin(&claims))?;
     let names_it = matches!(
         req.clauses.first(),

@@ -20,6 +20,7 @@ pub mod foreign_keys;
 pub mod geo;
 pub mod group_commit;
 pub mod hnsw;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod http_client;
 pub mod index;
 pub mod kept;
@@ -28,8 +29,14 @@ pub mod keyspace_gc;
 pub mod keyspace_migration;
 pub mod unique_arbiter;
 pub use solidb_kv as kv;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod llm_client;
 pub use solidb_kv::memory_limit;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use std::time::{Instant, SystemTime, UNIX_EPOCH};
+#[cfg(target_arch = "wasm32")]
+pub(crate) use web_time::{Instant, SystemTime, UNIX_EPOCH};
 pub mod pending_drops;
 pub mod protected;
 pub mod query_cache;

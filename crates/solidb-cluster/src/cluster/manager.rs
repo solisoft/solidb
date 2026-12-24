@@ -1,6 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 use super::node::Node;
 use super::state::{ClusterState, NodeStatus};
@@ -49,7 +49,25 @@ pub struct ClusterManager {
     /// index arrives after its collection's documents), so it takes no
     /// client write.
     joining: std::sync::atomic::AtomicBool,
+    /// Set once when this node boots from an empty data directory, so shard
+    /// recovery refills it from surviving replicas instead of having replicas
+    /// overwrite themselves from an empty primary.
+    started_empty: std::sync::atomic::AtomicBool,
+    /// Durable marker file for `started_empty`, so a second restart
+    /// mid-recovery does not treat a partially refilled node as healthy.
+    started_empty_marker: std::sync::Mutex<Option<std::path::PathBuf>>,
+    /// The fences on this node's own commits whose documents were read
+    /// back, each with `late_commits` as it was before the log was scanned.
+    taken_back: std::sync::Mutex<HashMap<(String, u64), u64>>,
+    /// Not before then: a document could not be taken back, and each pass
+    /// reads the log again.
+    take_back_after: std::sync::Mutex<Option<std::time::Instant>>,
+    /// Commits logged after this node lost the term they were checked for.
+    late_commits: std::sync::atomic::AtomicU64,
 }
+
+/// How long after a document could not be taken back it is tried again.
+const TAKE_BACK_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
 
 impl ClusterManager {
     pub fn new(
@@ -69,10 +87,15 @@ impl ClusterManager {
             configured_peers: std::sync::atomic::AtomicUsize::new(0),
             known: std::sync::Mutex::new(HashMap::new()),
             joining: std::sync::atomic::AtomicBool::new(false),
+            started_empty: std::sync::atomic::AtomicBool::new(false),
+            started_empty_marker: std::sync::Mutex::new(None),
             local_node,
             state,
             transport,
             replication_log,
+            taken_back: Default::default(),
+            take_back_after: Default::default(),
+            late_commits: Default::default(),
             storage,
             sync: std::sync::OnceLock::new(),
         }
@@ -87,12 +110,64 @@ impl ClusterManager {
         let _ = self.sync.set((state, commands));
     }
 
+    /// Configure the durable marker file for `started_empty` and restore
+    /// the flag if a previous recovery did not finish before restart.
+    pub fn set_started_empty_marker(&self, path: std::path::PathBuf) {
+        let exists = path.exists();
+        *self
+            .started_empty_marker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(path);
+        if exists {
+            self.started_empty
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
     /// This node starts empty and has its data to receive (see `joining`).
     pub fn set_joining(&self, joining: bool) {
         self.joining
             .store(joining, std::sync::atomic::Ordering::SeqCst);
-        if !joining {
+        if joining {
+            self.started_empty
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+            if let Some(path) = self
+                .started_empty_marker
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+            {
+                if let Ok(f) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(false)
+                    .open(path)
+                {
+                    let _ = f.sync_all();
+                }
+            }
+        } else {
             info!("joined: this node has its data and takes writes");
+        }
+    }
+
+    /// Whether this node booted from an empty data directory and has not yet
+    /// completed its initial shard recovery pass.
+    pub fn started_empty(&self) -> bool {
+        self.started_empty.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Clear `started_empty` once initial shard recovery has completed.
+    pub fn clear_started_empty(&self) {
+        self.started_empty
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        if let Some(path) = self
+            .started_empty_marker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            let _ = std::fs::remove_file(path);
         }
     }
 
@@ -297,6 +372,17 @@ impl ClusterManager {
             .term_if_writer(self.cluster_size(), std::time::Instant::now())
     }
 
+    /// A commit of `term` was logged. When this node no longer writes under
+    /// that term (paused between its check and its log), the commit may be
+    /// past a fence whose documents were already taken back: have them
+    /// looked for again. Called once the commit is in the log.
+    pub fn note_late_commit(&self, term: u64) {
+        if self.term_if_writer() != Some(term) {
+            self.late_commits
+                .fetch_add(1, std::sync::atomic::Ordering::Release);
+        }
+    }
+
     /// Whether `origin`'s commit of `term` at `seq` was set aside.
     pub fn is_fenced(&self, origin: &str, term: u64, seq: u64) -> bool {
         self.election.is_fenced(origin, term, seq)
@@ -308,9 +394,53 @@ impl ClusterManager {
     }
 
     /// Give up the writer's lease: this node's commits no longer reach a
-    /// majority (card #1231).
-    pub fn step_down(&self) {
-        self.election.step_down(std::time::Instant::now());
+    /// majority (card #1231). Returns the term stepped down from.
+    pub fn step_down(&self) -> Option<u64> {
+        self.election.step_down(std::time::Instant::now())
+    }
+
+    /// Give up the writer's lease only if still leading `expected`.
+    pub fn step_down_if_term(&self, expected: Option<u64>) -> Option<u64> {
+        self.election
+            .step_down_if_term(expected, std::time::Instant::now())
+    }
+
+    /// A peer gave up its lease for `req.term`: release its promise so a
+    /// successor can be elected without waiting for `PROMISE`.
+    pub fn election_release(&self, req: &super::election::LeaseRelease) {
+        self.election.on_release(req, std::time::Instant::now());
+    }
+
+    /// Best-effort notification to peers after stepping down voluntarily.
+    /// Older nodes return 404 and fall back to waiting out `PROMISE`.
+    pub async fn notify_step_down(&self, term: u64, secret: &str) {
+        let req = super::election::LeaseRelease {
+            term,
+            candidate: self.local_node.id.clone(),
+        };
+        let peers: Vec<String> = self
+            .known_nodes()
+            .into_iter()
+            .map(|(_, address)| address)
+            .filter(|address| !address.is_empty())
+            .collect();
+        let client = crate::storage::http_client::get_http_client();
+        let sends = peers.into_iter().map(|address| {
+            let url = super::http::peer_url(&address, "/_api/cluster/writer-release");
+            let req = &req;
+            let client = client.clone();
+            async move {
+                let _ = client
+                    .post(url)
+                    .header("X-Cluster-Secret", secret)
+                    .header("X-Shard-Direct", "true")
+                    .json(req)
+                    .timeout(super::election::TICK * 2)
+                    .send()
+                    .await;
+            }
+        });
+        futures::future::join_all(sends).await;
     }
 
     /// Have this node pull from its peers now.
@@ -396,10 +526,18 @@ impl ClusterManager {
     /// committed them as a writer that then lost its place, before a
     /// majority had them, and nobody else applies them. Read back from the
     /// writer every document they wrote, and store it here as the cluster
-    /// has it. Once per fence and run.
+    /// has it. Once per fence and run, and again after a commit that was
+    /// logged late ([`Self::note_late_commit`]).
     async fn take_back_fenced(&self, secret: &str) {
         let fences = self.election.own_fences();
         if fences.is_empty() {
+            return;
+        }
+        let after = *self
+            .take_back_after
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if after.is_some_and(|t| std::time::Instant::now() < t) {
             return;
         }
         let Some(leader) = self
@@ -415,19 +553,25 @@ impl ClusterManager {
         let (Some(log), Some(storage)) = (&self.replication_log, &self.storage) else {
             return;
         };
-        static DONE: std::sync::OnceLock<std::sync::Mutex<HashSet<(String, u64)>>> =
-            std::sync::OnceLock::new();
-        let done = DONE.get_or_init(Default::default);
         for fence in fences {
             let id = (fence.origin.clone(), fence.term);
-            if done.lock().unwrap_or_else(|e| e.into_inner()).contains(&id) {
+            // Read before the log is: a commit logged after this scan has
+            // moved it, and is looked for at the next tick.
+            let late = self.late_commits.load(std::sync::atomic::Ordering::Acquire);
+            if self
+                .taken_back
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&id)
+                == Some(&late)
+            {
                 continue;
             }
             // The set-aside commits are the last ones of that term: near
             // the end of the log.
-            let from = log.current_sequence().saturating_sub(200_000);
-            let entries = log.get_entries_after(from, 400_000);
-            let mut keys: Vec<(String, String, String)> = Vec::new();
+            let entries = log.tail(200_000);
+            // Each document with the revisions those commits gave it.
+            let mut keys: BTreeMap<(String, String, String), HashSet<String>> = BTreeMap::new();
             let mut i = 0;
             while i < entries.len() {
                 let e = &entries[i];
@@ -439,7 +583,13 @@ impl ClusterManager {
                 if let (true, Some(term), Some(n)) = (own, term, writes) {
                     if term <= fence.term && seq > fence.through {
                         for w in entries.iter().skip(i + 1).take(n) {
-                            keys.push((w.database.clone(), w.collection.clone(), w.key.clone()));
+                            let id = (w.database.clone(), w.collection.clone(), w.key.clone());
+                            let rev = w
+                                .data
+                                .as_deref()
+                                .and_then(|d| serde_json::from_slice::<serde_json::Value>(d).ok())
+                                .and_then(|d| Some(d.get("_rev")?.as_str()?.to_string()));
+                            keys.entry(id).or_default().extend(rev);
                         }
                     }
                     i += 1 + n;
@@ -447,13 +597,12 @@ impl ClusterManager {
                 }
                 i += 1;
             }
-            keys.sort();
-            keys.dedup();
             let lock = crate::sync::worker::origin_lock(&leader);
             let _held = lock.lock().await;
             let client = crate::storage::http_client::get_http_client();
             let mut restored = 0usize;
-            for (db, coll, key) in &keys {
+            let mut failed = false;
+            for ((db, coll, key), revs) in &keys {
                 let path = format!("/_api/database/{db}/document/{coll}/{key}");
                 let Ok(answer) = client
                     .get(super::http::peer_url(&address, &path))
@@ -479,24 +628,42 @@ impl ClusterManager {
                 let Ok(collection) = storage.get_collection(&format!("{db}:{coll}")) else {
                     continue;
                 };
-                let key = key.clone();
+                let (own_key, revs) = (key.clone(), revs.clone());
                 let written = tokio::task::spawn_blocking(move || {
                     crate::storage::foreign_keys::unchecked(|| match document {
-                        Some(d) => collection.upsert_replicated(vec![(key, d)]).map(|_| ()),
-                        None => {
-                            match crate::storage::change_hook::quietly(|| collection.delete(&key)) {
-                                Err(crate::error::DbError::DocumentNotFound(_)) => Ok(()),
-                                other => other,
-                            }
-                        }
+                        Some(d) => collection
+                            .restore_replicated(&own_key, d, &revs)
+                            .map(|_| ()),
+                        None => collection.remove_set_aside(&own_key, &revs).map(|_| ()),
                     })
                 })
                 .await;
-                if matches!(written, Ok(Ok(()))) {
-                    restored += 1;
-                }
+                // One that fails does not hold back the others; left as it
+                // was, it would differ from the cluster's for good, so the
+                // fence is gone through again later.
+                let error = match written {
+                    Ok(Ok(())) => {
+                        restored += 1;
+                        continue;
+                    }
+                    Ok(Err(e)) => e.to_string(),
+                    Err(e) => e.to_string(),
+                };
+                warn!("writer node: {db}:{coll}/{key} not taken back yet: {error}");
+                failed = true;
             }
-            done.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+            if failed {
+                *self
+                    .take_back_after
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner()) =
+                    Some(std::time::Instant::now() + TAKE_BACK_RETRY);
+                continue;
+            }
+            self.taken_back
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id, late);
             info!(
                 "writer node: took back {} document(s) of the commits set aside on this node \
                  (term {}, after {}) from {}",

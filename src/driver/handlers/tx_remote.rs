@@ -76,7 +76,10 @@ pub(crate) fn writer_elsewhere(handler: &DriverHandler) -> Result<Option<Writer>
 
 /// After a commit here: wait until a majority of the cluster holds it
 /// (card #1086).
-pub(crate) async fn await_majority(handler: &DriverHandler) -> Result<(), DriverError> {
+pub(crate) async fn await_majority(
+    handler: &DriverHandler,
+    term: Option<u64>,
+) -> Result<(), DriverError> {
     let manager = handler
         .shard_coordinator
         .as_ref()
@@ -94,20 +97,21 @@ pub(crate) async fn await_majority(handler: &DriverHandler) -> Result<(), Driver
         manager.as_ref(),
         log.current_sequence(),
         &secret,
+        term,
     )
     .await
     .map_err(|e| DriverError::TransactionError(e.to_string()))
 }
 
 /// Whether a transaction held here may commit: this node is alone, or the
-/// writer with its lease (card #1081).
-pub(crate) fn may_commit_here(handler: &DriverHandler) -> Result<(), DriverError> {
+/// writer with its lease (card #1081). The term it may commit under.
+pub(crate) fn may_commit_here(handler: &DriverHandler) -> Result<Option<u64>, DriverError> {
     let manager = handler
         .shard_coordinator
         .as_ref()
         .and_then(|c| c.cluster_manager())
         .cloned();
-    crate::server::writer_election::ensure_writer(manager.as_ref())
+    crate::server::writer_election::writer_term(manager.as_ref())
         .map_err(|e| DriverError::TransactionError(e.to_string()))
 }
 

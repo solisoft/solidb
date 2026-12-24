@@ -781,8 +781,8 @@ impl BlockSet {
         // need not announce itself (`frontier`): raised before the snapshot
         // is taken, so that a write that skips the announcement is either
         // in the snapshot or past the block.
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
+        let now = crate::storage::SystemTime::now()
+            .duration_since(crate::storage::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64);
         // Read before the snapshot, as the frontier is raised before it: a
         // write the snapshot does not hold moves it afterwards.
