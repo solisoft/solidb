@@ -3951,7 +3951,7 @@ dependencies = [
 
 [[package]]
 name = "solidb"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4042,7 +4042,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-cli"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -4068,7 +4068,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-cluster"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-kv"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "bytes",
  "parking_lot",
@@ -4127,7 +4127,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-sdbql"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -4139,6 +4139,7 @@ dependencies = [
  "csv",
  "deunicode",
  "foldhash 0.2.0",
+ "getrandom 0.2.17",
  "h3o",
  "hex",
  "hmac",
@@ -4173,11 +4174,12 @@ dependencies = [
  "url",
  "uuid",
  "uuid7",
+ "web-time",
 ]
 
 [[package]]
 name = "solidb-sql"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "solidb-types",
  "sqlparser",
@@ -4185,7 +4187,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-storage"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -4201,6 +4203,9 @@ dependencies = [
  "deunicode",
  "fastbloom",
  "foldhash 0.2.0",
+ "getrandom 0.2.17",
+ "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "hex",
  "jsonschema",
  "libc",
@@ -4227,11 +4232,12 @@ dependencies = [
  "url",
  "uuid",
  "uuid7",
+ "web-time",
 ]
 
 [[package]]
 name = "solidb-types"
-version = "3.10.0"
+version = "3.11.0"
 dependencies = [
  "axum",
  "chrono",

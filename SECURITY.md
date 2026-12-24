@@ -2,12 +2,12 @@
 
 ## Supported Versions
 
-Security fixes target the latest minor release line (`3.10.x`). Older versions are not backported.
+Security fixes target the latest minor release line (`3.11.x`). Older versions are not backported.
 
 | Version | Supported |
 | --- | --- |
-| 3.10.x | Yes |
-| < 3.10 | No — upgrade to the latest release |
+| 3.11.x | Yes |
+| < 3.11 | No — upgrade to the latest release |
 
 ## Reporting a Vulnerability
 

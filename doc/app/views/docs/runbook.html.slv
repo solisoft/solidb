@@ -9,7 +9,7 @@
   <section class="mb-12">
     <h2 class="text-2xl font-bold text-white mb-4">1. Pre-Production Checklist</h2>
     <ul class="list-disc pl-6 space-y-2 text-gray-300">
-      <li>Pin the version and run on a supported release line (<code>3.10.x</code>).</li>
+      <li>Pin the version and run on a supported release line (<code>3.11.x</code>).</li>
       <li>Set <code>SOLIDB_ADMIN_PASSWORD</code> explicitly before first boot instead of relying on <code>&lt;data-dir&gt;/.admin_password</code>.</li>
       <li>Disable Lua (<code>--no-lua</code> / <code>SOLIDB_NO_LUA=1</code>) if server-side scripting is not needed.</li>
       <li>Terminate TLS at a reverse proxy or ingress; restrict peer/replication ports to a private network.</li>

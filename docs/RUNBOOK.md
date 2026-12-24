@@ -4,7 +4,7 @@ A concise, practical checklist for operating SoliDB in production.
 
 ## 1. Pre-Production Checklist
 
-- [ ] **Pin the version** and run on a supported release line (`3.10.x`).
+- [ ] **Pin the version** and run on a supported release line (`3.11.x`).
 - [ ] **Set `SOLIDB_ADMIN_PASSWORD`** explicitly before first boot (do not rely on the auto-generated `<data-dir>/.admin_password`).
 - [ ] **Disable Lua** (`--no-lua` / `SOLIDB_NO_LUA=1`) if you do not use server-side scripts.
 - [ ] **Terminate TLS** at a reverse proxy or ingress; restrict peer/replication ports to a private network.
