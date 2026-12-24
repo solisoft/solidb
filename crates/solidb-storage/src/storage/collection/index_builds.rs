@@ -438,7 +438,10 @@ impl Collection {
             .chain(meta.fulltext.iter().map(|i| i.name.as_str()))
             .collect();
         if names.is_empty() {
-            return Ok(0);
+            return Ok(match self.rebuild_vector_indexes() {
+                0 => 0,
+                _ => self.count(),
+            });
         }
         // Documents stored without their entries have them only at the end:
         // a server killed before that finishes at its next start.

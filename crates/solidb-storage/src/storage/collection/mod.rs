@@ -41,6 +41,7 @@ pub mod ttl;
 pub mod txn;
 mod value_counts;
 pub mod vector;
+mod vector_builds;
 pub mod versioning;
 pub use self::core::flush_dirty_vector_indexes;
 pub use self::hybrid::{FusionMethod, HybridSearchOptions, HybridSearchResult};

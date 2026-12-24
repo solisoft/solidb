@@ -93,3 +93,13 @@ every single write forgets and every batch empties, as for traversals. A
 write path that reaches neither `emit_change` nor
 `invalidate_cached_queries` would leave filtered searches reading the old
 values. An index below its graph threshold widens a plain search instead.
+
+## Building while writes run
+
+`collection/vector_builds.rs` fills a new index apart, then swaps it in: a
+created index answers `Unavailable` (503) until then, a rebuilt one answers
+from its old contents. Every write notes its key in the keyspace's state
+(`KsState::note_vector_write`) **before** it looks the index up; the build
+reads those documents again, the last ones with every key locked. A new write
+path that changes documents must go through `update_vector_indexes_on_upsert`
+/ `_on_delete`, after its commit, or a build loses it (card #1396).

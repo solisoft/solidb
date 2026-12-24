@@ -6,6 +6,8 @@
 
 - A query run while an index is created or rebuilt returns every document that matches. It could use the unfinished index and return part of them, without an error. A new index now serves queries once it is complete, and a rebuild repairs indexes in place while they stay in use.
 - A fulltext search on an index still being created answers `503` and names the index. It returned part of the matches.
+- A vector index holds what was written while it was being created. Those inserts, updates and deletes were lost: with steady writes, an index over 20,000 documents missed 430 and kept 446 deleted ones. A search answers `503` until the index is ready, and a rebuild no longer empties vector indexes first. To repair an index created under writes, run `PUT /_api/database/:db/index/:collection/rebuild`.
+- When a request to the embedding provider fails while a vector index is created, the texts that follow keep their own vectors. They were given those of other documents.
 - The cleanup of shards a node no longer holds covers shards 10 and up, which stayed on disk. It no longer removes a collection whose name only looks like a shard, such as `orders_s7` beside `orders` with 3 shards.
 - Playground snapshots carry geo and TTL indexes and every index option, and importing one names the indexes that could not be created.
 

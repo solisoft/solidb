@@ -136,6 +136,9 @@ pub struct KsState {
     /// Builds of new indexes under way: `(build, index name)`
     /// (`collection::index_builds`). Reads leave these indexes out.
     index_builds: parking_lot::Mutex<Vec<(String, String)>>,
+    /// Vector indexes being built, by name, with what was written since
+    /// (`collection::vector_builds`).
+    vector_builds: parking_lot::Mutex<std::collections::BTreeMap<String, VectorWrites>>,
     dead: AtomicBool,
     /// What every commit writes to, away from `dead`, which every read and
     /// write of the keyspace loads: on one cache line, each commit would
@@ -143,6 +146,15 @@ pub struct KsState {
     commits: OwnCacheLines<CommitState>,
     /// The collection's counter fields (`storage::counters`).
     counters: CounterSlot,
+}
+
+/// What a vector index being built may have missed.
+#[derive(Debug, Default)]
+pub(crate) struct VectorWrites {
+    /// The documents written.
+    pub(crate) keys: std::collections::HashSet<String>,
+    /// The collection was truncated.
+    pub(crate) truncated: bool,
 }
 
 /// What every handle of a keyspace shares about its counter fields.
@@ -205,6 +217,47 @@ impl KsState {
 
     pub(crate) fn end_index_build(&self, build: &str) {
         self.index_builds.lock().retain(|(b, _)| b != build);
+    }
+
+    /// Note, from now on, what is written for vector index `index`. False
+    /// when it is being built already.
+    pub(crate) fn begin_vector_build(&self, index: &str) -> bool {
+        let mut builds = self.vector_builds.lock();
+        if builds.contains_key(index) {
+            return false;
+        }
+        builds.insert(index.to_owned(), VectorWrites::default());
+        true
+    }
+
+    /// What was written since the build began, or since the last call.
+    pub(crate) fn take_vector_writes(&self, index: &str) -> VectorWrites {
+        let mut builds = self.vector_builds.lock();
+        builds
+            .get_mut(index)
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// The same, and the last time: nothing is noted any more.
+    pub(crate) fn end_vector_build(&self, index: &str) -> VectorWrites {
+        self.vector_builds.lock().remove(index).unwrap_or_default()
+    }
+
+    pub(crate) fn vector_index_being_built(&self, index: &str) -> bool {
+        self.vector_builds.lock().contains_key(index)
+    }
+
+    pub(crate) fn note_vector_write(&self, key: &str) {
+        for writes in self.vector_builds.lock().values_mut() {
+            writes.keys.insert(key.to_owned());
+        }
+    }
+
+    pub(crate) fn note_vector_truncate(&self) {
+        for writes in self.vector_builds.lock().values_mut() {
+            writes.truncated = true;
+        }
     }
 
     /// The indexes that do not hold every document yet.

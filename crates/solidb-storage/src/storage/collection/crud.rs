@@ -3048,6 +3048,7 @@ impl Collection {
         // surfacing truncated documents. Empty each defined index in place
         // (loading it first if needed) and persist the empty state to
         // `vec_data:`.
+        self.ks.state().note_vector_truncate();
         for config in self.get_all_vector_index_configs() {
             if let Ok(index) = self.get_vector_index(&config.name) {
                 index.clear();

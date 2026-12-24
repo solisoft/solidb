@@ -396,7 +396,7 @@ impl StorageEngine {
             };
             for coll_name in db.list_collections() {
                 if let Ok(coll) = db.system_collection(&coll_name) {
-                    rebuilt += coll.rebuild_vector_indexes();
+                    rebuilt += coll.rebuild_vector_indexes_at_start();
                 }
             }
         }

@@ -1,3 +1,4 @@
+use super::vector_builds::MissingVectors;
 use super::*;
 use crate::error::{DbError, DbResult};
 use crate::storage::index::{
@@ -42,7 +43,14 @@ impl Collection {
         }
 
         // Try load from disk
-        self.load_vector_index(name)
+        self.load_vector_index(name).map_err(|e| {
+            if self.ks.state().vector_index_being_built(name) {
+                return DbError::Unavailable(format!(
+                    "vector index '{name}' is being built: try again once it is"
+                ));
+            }
+            e
+        })
     }
 
     /// Load vector index from disk
@@ -117,7 +125,7 @@ impl Collection {
             ));
         }
         let name = config.name.clone();
-        if self.get_vector_index(&name).is_ok() {
+        if self.ks.state().vector_index_being_built(&name) || self.get_vector_index(&name).is_ok() {
             return Err(DbError::InvalidDocument(format!(
                 "Vector Index '{}' already exists",
                 name
@@ -145,122 +153,20 @@ impl Collection {
             written?;
         }
 
-        // Create in-memory index
-        let index = VectorIndex::new(config.clone())?;
-
-        // Build index from existing documents (with auto-embed support).
-        // Collect texts first and use batched embedding (1 HTTP call instead of N serial)
-        // for efficiency when building on large collections.
-        //
-        // The documents are read one at a time, and of each only the fields
-        // the index reads: collecting the whole collection first held every
-        // document decoded at once (6.6 GB for a million vectors of 128
-        // dimensions, card #985).
-        let mut direct_vectors: Vec<(String, Vec<f32>)> = Vec::new();
-        let mut texts_to_embed: Vec<String> = Vec::new();
-        let mut keys_for_embed: Vec<String> = Vec::new();
-        let top = |path: &str| path.split('.').next().unwrap_or(path).to_string();
-        let mut read_fields = vec![top(&config.field)];
-        if let Some(source) = &config.embedding_source {
-            read_fields.push(top(source));
-        }
-        read_fields.sort();
-        read_fields.dedup();
-        let (lower, upper) = super::crud::doc_key_range();
-        self.for_each_doc_in(&lower, &upper, None, |key, bytes| {
-            let Ok(doc_value) =
-                crate::storage::serializer::deserialize_doc_projected(bytes, &read_fields)
-            else {
-                return Ok(true);
-            };
-            let key = || String::from_utf8_lossy(key).into_owned();
-            let entries = self.index_entries(&config, &key(), &doc_value);
-            if !entries.is_empty() {
-                direct_vectors.extend(entries);
-            } else if let Some(ref source_field) = config.embedding_source {
-                if let Some(text) = extract_field_value(&doc_value, source_field).as_str() {
-                    if !text.trim().is_empty() {
-                        texts_to_embed.push(text.to_string());
-                        keys_for_embed.push(key());
-                    }
-                }
-            }
-            Ok(true)
-        })?;
-
-        // Batched embedding generation (chunked to keep requests reasonable size).
-        // This avoids the previous N serial per-document calls.
-        let generated_embeddings: Vec<Vec<f32>> = if !texts_to_embed.is_empty() {
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let provider = config.embedding_provider.as_deref();
-                let model = config.embedding_model.clone();
-                match LLMClient::from_env(provider, model) {
-                    Ok(client) => {
-                        let mut all_embs = vec![];
-                        for chunk in texts_to_embed.chunks(200) {
-                            let text_refs: Vec<&str> = chunk.iter().map(|s| s.as_str()).collect();
-                            match client.embed_batch_blocking(&text_refs) {
-                                Ok(embs) => all_embs.extend(embs),
-                                Err(e) => {
-                                    tracing::warn!("Batch embedding chunk failed: {}", e);
-                                    // continue with partial
-                                }
-                            }
-                        }
-                        all_embs
-                    }
-                    Err(e) => {
-                        tracing::warn!("Could not create embed client for index build: {}", e);
-                        vec![]
-                    }
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            {
-                tracing::warn!("Embedding generation is not available on wasm32");
-                vec![]
-            }
-        } else {
-            vec![]
-        };
-
-        // Every vector in one batch: the graph is built once, on every CPU.
-        let mut batch = direct_vectors;
-        for (key, v) in keys_for_embed.into_iter().zip(generated_embeddings) {
-            if v.len() == config.dimension {
-                batch.push((key, v));
-            } else if !v.is_empty() {
-                tracing::warn!(
-                    "Batch embed dim mismatch for key {} in index {}: got {} expected {}",
-                    key,
-                    config.name,
-                    v.len(),
-                    config.dimension
-                );
+        // The definition is there, so writes note what they change from
+        // here on; an index that cannot be built does not stay behind.
+        let built = self
+            .build_vector_index(&config, MissingVectors::Embed)
+            .and_then(|index| {
+                self.persist_vector_indexes()?;
+                Ok(index.stats())
+            });
+        if built.is_err() {
+            if let Err(e) = self.drop_vector_index(&name) {
+                tracing::warn!("vector index '{name}' was not built, nor removed: {e}");
             }
         }
-        index.insert_many(batch);
-        // Quantized from the config, at creation (card #996): every node
-        // that creates the index builds the same one, where a later
-        // quantize call reached only the node it was sent to.
-        if config.quantization != VectorQuantization::None {
-            index.quantize_as(config.quantization)?;
-        }
-
-        // Persist populated index
-        self.persist_vector_indexes()?;
-
-        let stats = index.stats();
-
-        // Store in memory
-        self.vector_indexes
-            .insert(config.name.clone(), Arc::new(index));
-
-        // Persist populated index
-        self.persist_vector_indexes()?;
-
-        Ok(stats)
+        built
     }
 
     /// Drop a vector index
@@ -273,15 +179,15 @@ impl Collection {
             .handle(&self.db)
             .expect("Column family should exist");
 
-        // Remove from memory
-        self.vector_indexes.remove(name);
-
         // Remove from disk
         let deleted = db
             .delete_ks(&cf, Self::vec_meta_key(name))
             .map_err(|e| DbError::InternalError(format!("Failed to delete vector config: {}", e)));
         self.invalidate_index_meta();
         deleted?;
+        // From memory after the definition: a build that ends meanwhile
+        // looks for the definition once its index is in place.
+        self.vector_indexes.remove(name);
         db.delete_ks(&cf, Self::vec_data_key(name))
             .map_err(|e| DbError::InternalError(format!("Failed to delete vector data: {}", e)))?;
         let (from, to) = vec_chunk_range(name, 0, u64::MAX);
@@ -730,6 +636,8 @@ impl Collection {
     /// Auto-embedding may also be done up front in the async API layer
     /// (`inject_auto_embeddings_if_needed`).
     pub fn update_vector_indexes_on_upsert(&self, doc_key: &str, doc_value: &Value) {
+        // Before the index is looked up: see `vector_builds`.
+        self.ks.state().note_vector_write(doc_key);
         let configs = self.get_all_vector_index_configs();
         if configs.is_empty() {
             return;
@@ -741,51 +649,63 @@ impl Collection {
         }
 
         for config in configs {
-            // 1. A concrete vector present in the doc — index it directly.
-            if let Some(index) = self.vector_indexes.get(&config.name) {
-                if config.multivector {
-                    // A document's vectors are replaced whole: it may hold
-                    // fewer than before (card #1005).
-                    let removed = Self::remove_doc_nodes(&index, doc_key);
-                    let entries = self.index_entries(&config, doc_key, doc_value);
-                    for (node, vector) in &entries {
-                        let _ = index.insert(node, vector);
-                    }
-                    if removed || !entries.is_empty() {
-                        self.mark_vec_dirty();
-                    }
-                    continue;
-                }
-                if let Some(vector) =
-                    self.extract_vector(doc_value, &config.field, config.dimension)
-                {
-                    let _ = index.insert(doc_key, &vector);
-                    // Mark for (throttled) persistence; the actual disk write is
-                    // deferred so a bulk load doesn't re-serialize the whole
-                    // index per batch.
-                    self.mark_vec_dirty();
-                    if config.embedding_source.is_some() {
-                        // Vector is now present; drop any stale pending-embed marker.
-                        self.clear_embed_pending(&config.name, doc_key);
-                    }
-                    continue;
-                }
-            }
-
-            // 2. No vector. If this index auto-embeds from a text field, enqueue a
-            //    pending marker (or clear it when the source text is gone).
-            if let Some(ref source_field) = config.embedding_source {
-                let has_text = extract_field_value(doc_value, source_field)
-                    .as_str()
-                    .map(|t| !t.trim().is_empty())
-                    .unwrap_or(false);
-                if has_text {
-                    self.mark_embed_pending(&config.name, doc_key);
-                } else {
-                    self.clear_embed_pending(&config.name, doc_key);
-                }
+            let index = self
+                .vector_indexes
+                .get(&config.name)
+                .map(|index| Arc::clone(index.value()));
+            if self.put_in_vector_index(&config, index.as_deref(), doc_key, doc_value) {
+                // Mark for (throttled) persistence; the actual disk write is
+                // deferred so a bulk load doesn't re-serialize the whole
+                // index per batch.
+                self.mark_vec_dirty();
             }
         }
+    }
+
+    /// Put a document's vectors in `index`, or note that its text awaits an
+    /// embedding. Whether the index changed.
+    pub(super) fn put_in_vector_index(
+        &self,
+        config: &VectorIndexConfig,
+        index: Option<&VectorIndex>,
+        doc_key: &str,
+        doc_value: &Value,
+    ) -> bool {
+        // 1. A concrete vector present in the doc — index it directly.
+        if let Some(index) = index {
+            if config.multivector {
+                // A document's vectors are replaced whole: it may hold
+                // fewer than before (card #1005).
+                let removed = Self::remove_doc_nodes(index, doc_key);
+                let entries = self.index_entries(config, doc_key, doc_value);
+                for (node, vector) in &entries {
+                    let _ = index.insert(node, vector);
+                }
+                return removed || !entries.is_empty();
+            }
+            if let Some(vector) = self.extract_vector(doc_value, &config.field, config.dimension) {
+                let _ = index.insert(doc_key, &vector);
+                if config.embedding_source.is_some() {
+                    // Vector is now present; drop any stale pending-embed marker.
+                    self.clear_embed_pending(&config.name, doc_key);
+                }
+                return true;
+            }
+        }
+
+        // 2. No vector. If this index auto-embeds from a text field, enqueue a
+        //    pending marker (or clear it when the source text is gone).
+        if let Some(source_field) = &config.embedding_source {
+            let has_text = extract_field_value(doc_value, source_field)
+                .as_str()
+                .is_some_and(|t| !t.trim().is_empty());
+            if has_text {
+                self.mark_embed_pending(&config.name, doc_key);
+            } else {
+                self.clear_embed_pending(&config.name, doc_key);
+            }
+        }
+        false
     }
 
     /// Update vector indexes on doc delete
@@ -796,6 +716,7 @@ impl Collection {
     }
 
     pub fn update_vector_indexes_on_delete(&self, doc_key: &str) {
+        self.ks.state().note_vector_write(doc_key);
         let mut changed = false;
         for entry in self.vector_indexes.iter() {
             if Self::remove_doc_nodes(entry.value(), doc_key) {
@@ -899,7 +820,7 @@ impl Collection {
     }
 
     /// Remove a document's nodes from `index`. Whether any was there.
-    fn remove_doc_nodes(index: &VectorIndex, doc_key: &str) -> bool {
+    pub(super) fn remove_doc_nodes(index: &VectorIndex, doc_key: &str) -> bool {
         if !index.config().multivector {
             return matches!(index.remove(doc_key), Ok(true));
         }
