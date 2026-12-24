@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [3.11.1](https://github.com/solisoft/solidb/compare/v3.11.0...v3.11.1) (2026-12-24)
+
+Fixes wrong results from queries run while an index is created, rebuilt or dropped, and writes cut when a server stops.
 
 ### Fixed
 
