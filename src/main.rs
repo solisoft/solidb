@@ -1415,8 +1415,8 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         // the unbounded protocol-sniff read bounded above. Graceful shutdown is
         // preserved via `GracefulShutdown`.
         let channel_listener = ChannelListener::new(http_rx, local_addr);
-        let http_shutdown = shutdown_signal(shutdown_storage);
-        tokio::spawn(async move {
+        let (stop_http, http_shutdown) = tokio::sync::oneshot::channel::<()>();
+        let http_server = tokio::spawn(async move {
             use axum::serve::Listener;
             use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
             use hyper_util::server::conn::auto::Builder as HttpConnBuilder;
@@ -1437,7 +1437,7 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
                 let (io, addr) = tokio::select! {
                     conn = listener.accept() => conn,
                     _ = &mut http_shutdown => {
-                        tracing::info!("HTTP server received shutdown signal, draining connections");
+                        tracing::info!("HTTP server stopping, draining connections");
                         break;
                     }
                 };
@@ -1506,29 +1506,7 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
         }
 
         // 3. Dispatch Loop (Main Task) with shutdown handling
-        let shutdown_signal_future = async {
-            let ctrl_c = async {
-                tokio::signal::ctrl_c()
-                    .await
-                    .expect("failed to install Ctrl+C handler");
-            };
-
-            #[cfg(unix)]
-            let terminate = async {
-                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                    .expect("failed to install signal handler")
-                    .recv()
-                    .await;
-            };
-
-            #[cfg(not(unix))]
-            let terminate = std::future::pending::<()>();
-
-            tokio::select! {
-                _ = ctrl_c => {},
-                _ = terminate => {},
-            }
-        };
+        let shutdown_signal_future = stop_requested();
 
         tokio::pin!(shutdown_signal_future);
 
@@ -1536,6 +1514,21 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
             tokio::select! {
                 _ = &mut shutdown_signal_future => {
                     tracing::info!("Shutdown signal received in multiplexed mode, stopping...");
+                    // No connection is accepted from here on. A request cut
+                    // after its write was stored and before it was logged
+                    // left a document no other node had (`faults cluster`
+                    // rolling-upgrade, 2026-12-24).
+                    drop(listener);
+                    let _ = stop_http.send(());
+                    let drained = async {
+                        let _ = http_server.await;
+                        solidb::driver::drain::drain().await;
+                    };
+                    if tokio::time::timeout(DRAIN_TIMEOUT, drained).await.is_err() {
+                        tracing::warn!(
+                            "requests still running after {DRAIN_TIMEOUT:?} are cut short"
+                        );
+                    }
                     storage_for_shutdown.flush_all_stats();
                     tracing::info!("Shutdown complete");
                     std::process::exit(0);
@@ -1943,7 +1936,11 @@ fn dispatch_or_drop<T>(tx: &mpsc::Sender<T>, item: T, what: &str, peer: &std::ne
     }
 }
 
-async fn shutdown_signal(storage: Arc<StorageEngine>) {
+/// How long a stop waits for the requests under way.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Until the process is asked to stop: Ctrl+C, or SIGTERM.
+async fn stop_requested() {
     let ctrl_c = async {
         tokio::signal::ctrl_c()
             .await
@@ -1965,7 +1962,10 @@ async fn shutdown_signal(storage: Arc<StorageEngine>) {
         _ = ctrl_c => {},
         _ = terminate => {},
     }
+}
 
+async fn shutdown_signal(storage: Arc<StorageEngine>) {
+    stop_requested().await;
     tracing::info!("Shutdown signal received, flushing stats...");
     storage.flush_all_stats();
     tracing::info!("Shutdown complete");

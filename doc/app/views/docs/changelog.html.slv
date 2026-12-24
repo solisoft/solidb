@@ -32,6 +32,7 @@
       <li>A fulltext search on an index still being created answers <code>503</code> and names the index. It returned part of the matches.</li>
       <li>A vector index holds what was written while it was being created. Those inserts, updates and deletes were lost: with steady writes, an index over 20,000 documents missed 430 and kept 446 deleted ones. A search answers <code>503</code> until the index is ready, and a rebuild no longer empties vector indexes first. To repair an index created under writes, run <code>PUT /_api/database/:db/index/:collection/rebuild</code>.</li>
       <li>When a request to the embedding provider fails while a vector index is created, the texts that follow keep their own vectors. They were given those of other documents.</li>
+      <li>Stopping a server lets the requests under way end, for up to 10 seconds. They were cut: in a cluster, a write stored and not yet replicated stayed on that node alone. No client had been told that it was stored.</li>
       <li>The cleanup of shards a node no longer holds covers shards 10 and up, which stayed on disk. It no longer removes a collection whose name only looks like a shard, such as <code>orders_s7</code> beside <code>orders</code> with 3 shards.</li>
       <li>Playground snapshots carry geo and TTL indexes and every index option, and importing one names the indexes that could not be created.</li>
     </ul>

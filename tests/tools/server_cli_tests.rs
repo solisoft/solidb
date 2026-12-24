@@ -222,3 +222,51 @@ fn a_daemon_writes_its_pid_file_and_a_second_one_replaces_it() {
         "the second daemon did not stop on SIGTERM"
     );
 }
+
+/// A request under way when the server is told to stop is answered: cut
+/// after its write was stored, it left in a cluster a document the other
+/// nodes never had (card #1398).
+#[test]
+fn a_stop_lets_the_requests_under_way_end() {
+    use serde_json::{json, Value};
+    let dir = TempDir::new().unwrap();
+    let port = free_port();
+    let child = spawn(dir.path(), port, &[]);
+    assert!(healthy(port, 60), "the server did not answer");
+    let client = reqwest::blocking::Client::new();
+    let post = |path: &str, token: &str, body: Value| {
+        let url = format!("http://127.0.0.1:{port}{path}");
+        client.post(url).bearer_auth(token).json(&body).send()
+    };
+    let login = json!({"username": "admin", "password": PASSWORD});
+    let login: Value = post("/auth/login", "", login).unwrap().json().unwrap();
+    let token = login["token"].as_str().unwrap();
+    let made = post("/_api/database", token, json!({"name": "d"})).unwrap();
+    assert!(made.status().is_success());
+    let made = post("/_api/database/d/collection", token, json!({"name": "c"})).unwrap();
+    assert!(made.status().is_success());
+
+    std::thread::scope(|threads| {
+        let writers: Vec<_> = (0..4)
+            .map(|w| {
+                let post = &post;
+                threads.spawn(move || {
+                    let q = format!("FOR i IN 1..30000 INSERT {{w: {w}, i: i}} INTO c");
+                    let sent = Instant::now();
+                    let answer = post("/_api/database/d/cursor", token, json!({"query": q}))
+                        .map(|r| r.status().as_u16());
+                    (answer, sent.elapsed())
+                })
+            })
+            .collect();
+        std::thread::sleep(Duration::from_millis(60));
+        let told = Instant::now();
+        assert!(stop(child).success());
+        let stopped_in = told.elapsed();
+        for writer in writers {
+            let (answer, took) = writer.join().unwrap();
+            assert_eq!(answer.expect("an answer"), 200, "after {took:?}");
+            println!("answered in {took:?}, stopped in {stopped_in:?}");
+        }
+    });
+}

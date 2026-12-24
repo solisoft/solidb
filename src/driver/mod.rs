@@ -18,6 +18,7 @@ pub use protocol::{
     Response, MAX_MESSAGE_SIZE,
 };
 
+pub mod drain;
 pub mod handlers;
 
 pub use handlers::spawn_driver_handler;

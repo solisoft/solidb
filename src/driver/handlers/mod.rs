@@ -432,7 +432,11 @@ impl DriverHandler {
                 }
             }
 
-            // Execute command
+            // Execute command, unless the server is stopping. Held until the
+            // response is sent.
+            let Some(_running) = crate::driver::drain::Running::begin() else {
+                break;
+            };
             let began = std::time::Instant::now();
             transaction::note_request(&mut self.active_window);
             let raw_response = raw.and_then(|write| document::run_raw(self, write));
