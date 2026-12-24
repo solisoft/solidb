@@ -716,9 +716,13 @@ impl StorageEngine {
             self.pending_cf_drops.clone(),
         )
         .with_engine_cache(self.collections.clone());
-        self.databases.insert(name.to_string(), database.clone());
-
-        Ok(database)
+        // The first one stays: each has its own cache of collection handles,
+        // and a collection must have one handle (its count lives there).
+        Ok(self
+            .databases
+            .entry(name.to_string())
+            .or_insert(database)
+            .clone())
     }
 
     // ==================== Legacy Collection Operations (for backward compatibility) ====================

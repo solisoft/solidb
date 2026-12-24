@@ -57,6 +57,7 @@
       <li>A transaction that the writer node stored just before it was killed is replicated or undone at its next start. It used to stay on that node alone.</li>
       <li>A writer node that steps down stays down. A late renewal answer could elect it again and prolong the outage.</li>
       <li><code>COLLECTION_COUNT</code> stays exact when a server stops during writes, and when a collection is recounted during writes.</li>
+      <li>The document count is right when several requests open a new collection at the same moment. Some documents were stored but never counted, for example on a sharded collection after a node joined or left.</li>
       <li>SQL refuses a function name that SDBQL cannot read, with an error that names it.</li>
       <li>SQL runs a subquery without <code>FROM</code>, such as <code>SELECT (SELECT 1) FROM t</code>.</li>
       <li>Queries with subqueries nested in <code>JOIN</code> conditions no longer take exponential time to parse.</li>

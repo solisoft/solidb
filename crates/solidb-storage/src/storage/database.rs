@@ -1,4 +1,5 @@
 use super::kv::Kv as DB;
+use dashmap::mapref::entry::Entry;
 use dashmap::DashMap;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
@@ -143,9 +144,18 @@ impl Database {
     /// the collection is created or deleted: a result computed against a
     /// previous incarnation (a dropped collection or database of the same
     /// name) must not answer for the new one.
+    ///
+    /// A handle on the collection as it is now stays: another thread opened
+    /// it between the creation and this call, and writes through it. A
+    /// second handle would have a count of its own.
     pub fn evict_cached_collection(&self, collection_name: &str) {
         super::query_cache::invalidate_collection(&self.name, collection_name);
-        self.collections.remove(collection_name);
+        let cf_name = self.collection_cf_name(collection_name);
+        self.collections.remove_if(collection_name, |_, cached| {
+            cached.backing_id().ok().is_none_or(|id| {
+                super::collection_registry::get(&self.db, &cf_name).and_then(|r| r.ks) != Some(id)
+            })
+        });
         if let Some(engine) = &self.engine_collections {
             engine.remove(&self.collection_cf_name(collection_name));
             // `StorageEngine::system_collection` also caches `_system`
@@ -683,18 +693,33 @@ impl Database {
         // Registry first: a shared record wins over a same-name legacy column
         // family still awaiting its background drop, which reads as deleted.
         let pending = &self.pending_cf_drops;
-        let Some(ks) =
+        let keyspace = || {
             super::collection_registry::keyspace_of(&self.db, &cf_name, |cf| pending.contains(cf))
-        else {
-            return Err(DbError::CollectionNotFound(collection_name.to_string()));
         };
-
-        // Create and cache the collection
-        let collection = Collection::open(cf_name, ks, self.db.clone());
-        self.collections
-            .insert(collection_name.to_string(), collection.clone());
-
-        Ok(collection)
+        loop {
+            let Some(ks) = keyspace() else {
+                return Err(DbError::CollectionNotFound(collection_name.to_string()));
+            };
+            let id = ks.id().clone();
+            let opened = Collection::open(cf_name.clone(), ks, self.db.clone());
+            // One handle per collection: the count lives in it, and what is
+            // written through a second one is never counted. The first
+            // thread to get here caches its own, the others take that one.
+            let entry = self.collections.entry(collection_name.to_string());
+            if let Entry::Occupied(cached) = &entry {
+                if *cached.get().ks.id() == id {
+                    return Ok(cached.get().clone());
+                }
+            }
+            // Dropped, or dropped and created again, since it was looked up:
+            // the drop has emptied the cache already, and would not remove
+            // this handle.
+            if keyspace().is_none_or(|now| *now.id() != id) {
+                drop(entry);
+                continue;
+            }
+            return Ok(entry.insert(opened).clone());
+        }
     }
 
     /// Get a collection handle, creating it if it doesn't exist

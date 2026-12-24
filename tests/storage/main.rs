@@ -6,6 +6,7 @@ mod blob_storage_tests;
 mod bloom_filter_tests;
 mod codec_database_tests;
 mod collection_coverage_tests;
+mod collection_handle_tests;
 mod collection_paths_coverage_tests;
 mod collection_properties_test;
 mod columnar_coverage_tests;
