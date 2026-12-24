@@ -1,0 +1,1413 @@
+<%# Interactive in-browser SoliDB WebAssembly playground.
+    Runs solidb-wasm inside a dedicated Web Worker with IndexedDB persistence,
+    JSON/CSV import & snapshot export, Table/JSON output, URL-shareable queries,
+    and live SDBQL / SQL syntax highlighting. %>
+
+<style>
+  .pg-wrap {
+    max-width: 1160px;
+    margin: 0 auto;
+    padding: 36px 24px 72px;
+  }
+  .pg-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .pg-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--accent-text);
+    background: var(--accent-wash);
+    border: 1px solid var(--accent-border);
+    padding: 4px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+  }
+  .pg-eyebrow-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--success);
+  }
+  .pg-head h1 {
+    font-family: var(--font-display);
+    font-size: clamp(28px, 4vw, 38px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    margin: 0 0 6px;
+    line-height: 1.1;
+  }
+  .pg-head p {
+    color: var(--text-2);
+    font-size: 15px;
+    margin: 0;
+    max-width: 640px;
+  }
+  .pg-status {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    padding: 8px 12px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pg-status.ready {
+    border-color: rgba(74, 222, 128, 0.35);
+    color: var(--success);
+  }
+  .pg-status.error {
+    border-color: rgba(248, 113, 113, 0.4);
+    color: var(--error);
+  }
+  .pg-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 275px;
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 900px) {
+    .pg-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+  .pg-card {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .pg-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--rule);
+  }
+  .pg-mode {
+    display: inline-flex;
+    background: var(--sunken);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 2px;
+  }
+  .pg-mode button {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 4px 11px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .pg-mode button.active {
+    background: var(--accent-wash);
+    color: var(--accent-text);
+    box-shadow: inset 0 0 0 1px var(--accent-border);
+  }
+  .pg-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .pg-hint {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-3);
+    margin-right: 4px;
+  }
+  .pg-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--bg-band);
+  }
+  .pg-preset {
+    font-family: var(--font-sans);
+    font-size: 12px;
+    color: var(--text-2);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+    transition: border-color 0.12s, color 0.12s, background 0.12s;
+  }
+  .pg-preset:hover {
+    color: var(--text);
+    border-color: var(--rule-strong);
+    background: var(--surface-2);
+  }
+  .pg-editor-wrap {
+    position: relative;
+    background: var(--sunken);
+    min-height: 170px;
+  }
+  .pg-editor-hl,
+  .pg-editor {
+    margin: 0;
+    padding: 14px 16px;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.55;
+    tab-size: 2;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+    letter-spacing: normal;
+  }
+  .pg-editor-hl {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    color: var(--text);
+  }
+  .pg-editor {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    min-height: 170px;
+    background: transparent;
+    color: transparent;
+    caret-color: var(--text);
+    border: none;
+    outline: none;
+    resize: vertical;
+  }
+  .pg-editor::selection {
+    background: rgba(92, 180, 246, 0.25);
+  }
+  .tok-kw { color: var(--accent-text); font-weight: 500; }
+  .tok-fn { color: var(--data); }
+  .tok-str { color: var(--success); }
+  .tok-num { color: var(--warning); }
+  .tok-bind { color: #c084fc; }
+  .tok-cmt { color: var(--text-3); font-style: italic; }
+  .tok-lit { color: var(--warning); font-weight: 500; }
+  .tok-key { color: var(--data); }
+  .j-key { color: var(--data); }
+  .j-str { color: var(--success); }
+  .j-num { color: var(--warning); }
+  .j-bool { color: var(--accent-text); font-weight: 500; }
+  .j-null { color: var(--text-3); font-style: italic; }
+  .pg-bind-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--rule);
+    background: var(--surface);
+  }
+  .pg-bind-row label {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-3);
+    white-space: nowrap;
+  }
+  .pg-bind-input {
+    flex: 1;
+    background: var(--sunken);
+    color: var(--text);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    outline: none;
+  }
+  .pg-bind-input:focus {
+    border-color: var(--accent-border);
+  }
+  .pg-out-card {
+    margin-top: 16px;
+  }
+  .pg-out-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--rule);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .pg-out-meta-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .pg-out-meta .pg-badge {
+    color: var(--data);
+  }
+  .pg-out-meta .pg-err {
+    color: var(--error);
+  }
+  .pg-translated {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--bg-band);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-2);
+  }
+  .pg-translated strong {
+    color: var(--accent-text);
+    font-weight: 500;
+    margin-right: 8px;
+  }
+  .pg-out-pre {
+    margin: 0;
+    padding: 16px;
+    background: var(--sunken);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    max-height: 440px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .pg-out-pre.is-error {
+    color: var(--error);
+  }
+  .pg-table-wrap {
+    max-height: 440px;
+    overflow: auto;
+    background: var(--sunken);
+  }
+  .pg-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .pg-table th {
+    position: sticky;
+    top: 0;
+    text-align: left;
+    padding: 8px 12px;
+    background: var(--surface-2);
+    color: var(--accent-text);
+    border-bottom: 1px solid var(--rule);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .pg-table td {
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--rule);
+    color: var(--text);
+    vertical-align: top;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pg-table tr:hover td {
+    background: var(--surface);
+  }
+  .pg-side-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-3);
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--rule);
+    background: var(--surface-2);
+    margin: 0;
+  }
+  .pg-persist-badge {
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 10.5px;
+    color: var(--success);
+  }
+  .pg-coll-list {
+    list-style: none;
+    margin: 0;
+    padding: 8px;
+  }
+  .pg-coll-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 8px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .pg-coll-item:hover {
+    background: var(--surface-2);
+  }
+  .pg-coll-item-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pg-coll-drop {
+    background: transparent;
+    border: none;
+    color: var(--text-3);
+    font-size: 13px;
+    line-height: 1;
+    padding: 2px 4px;
+    border-radius: 4px;
+    cursor: pointer;
+    opacity: 0.65;
+  }
+  .pg-coll-drop:hover {
+    color: var(--error);
+    background: rgba(248, 113, 113, 0.12);
+    opacity: 1;
+  }
+  .pg-coll-idx {
+    font-size: 10px;
+    color: var(--accent-text);
+    background: var(--accent-wash);
+    border: 1px solid var(--accent-border);
+    padding: 1px 5px;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .pg-coll-col {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    color: var(--data);
+    background: var(--data-wash);
+    border: 1px solid rgba(92, 180, 246, 0.35);
+    padding: 1px 5px;
+    border-radius: 4px;
+    margin-left: 6px;
+  }
+  .pg-coll-count {
+    font-size: 11px;
+    color: var(--text-2);
+    background: var(--sunken);
+    border: 1px solid var(--rule);
+    padding: 1px 7px;
+    border-radius: 999px;
+  }
+  .pg-side-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    padding: 10px 12px;
+    border-top: 1px solid var(--rule);
+    background: var(--bg-band);
+  }
+  .pg-side-actions .btn {
+    justify-content: center;
+    font-size: 11.5px;
+    padding: 6px 8px;
+  }
+  .pg-dropzone {
+    margin: 10px 12px 12px;
+    padding: 10px;
+    border: 1px dashed var(--rule-strong);
+    border-radius: 8px;
+    text-align: center;
+    font-size: 11.5px;
+    color: var(--text-2);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .pg-dropzone.dragover {
+    border-color: var(--accent);
+    background: var(--accent-wash);
+    color: var(--text);
+  }
+  .pg-side-note {
+    padding: 11px 14px;
+    border-top: 1px solid var(--rule);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-2);
+  }
+  .pg-side-note code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--accent-text);
+  }
+  .pg-history-list {
+    list-style: none;
+    margin: 0;
+    padding: 6px 8px 8px;
+    max-height: 200px;
+    overflow: auto;
+  }
+  .pg-history-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 7px;
+    border-radius: 6px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .pg-history-item:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .pg-history-mode {
+    font-size: 9.5px;
+    text-transform: uppercase;
+    color: var(--accent-text);
+    background: var(--accent-wash);
+    border: 1px solid var(--accent-border);
+    border-radius: 4px;
+    padding: 1px 4px;
+    flex-shrink: 0;
+  }
+  .pg-history-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pg-history-empty {
+    padding: 8px 10px;
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+  .pg-out-btn {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--rule);
+    background: var(--surface);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .pg-out-btn:hover:not(:disabled) {
+    color: var(--text);
+    border-color: var(--rule-strong);
+  }
+  .pg-out-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .pg-toast {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--success);
+    min-height: 16px;
+    padding: 0 12px 8px;
+    text-align: center;
+  }
+</style>
+
+<div class="pg-wrap">
+  <header class="pg-head">
+    <div>
+      <div class="pg-eyebrow">
+        <span class="pg-eyebrow-dot" aria-hidden="true"></span>
+        <span>WebAssembly · Web Worker · IndexedDB · 0 server calls</span>
+      </div>
+      <h1>SoliDB WASM Playground</h1>
+      <p>
+        Run the real Rust <code>solidb-storage</code>, <code>solidb-sdbql</code>, and <code>solidb-sql</code>
+        crates inside a Web Worker. Drop in your own JSON or CSV files and query them privately in-browser.
+      </p>
+    </div>
+    <div id="pg-status" class="pg-status" role="status" aria-live="polite">
+      Starting Web Worker…
+    </div>
+  </header>
+
+  <div class="pg-grid">
+    <div>
+      <section class="pg-card" aria-label="Query editor">
+        <div class="pg-toolbar">
+          <div class="pg-mode" role="tablist" aria-label="Query language">
+            <button type="button" id="pg-mode-sdbql" class="active" role="tab" aria-selected="true">SDBQL</button>
+            <button type="button" id="pg-mode-sql" role="tab" aria-selected="false">SQL</button>
+          </div>
+          <div class="pg-actions">
+            <span class="pg-hint">Ctrl/⌘ + Enter</span>
+            <button type="button" id="pg-share" class="btn btn-ghost btn-sm">Share link</button>
+            <button type="button" id="pg-reset" class="btn btn-ghost btn-sm" disabled>Reset DB</button>
+            <button type="button" id="pg-explain" class="btn btn-ghost btn-sm" disabled>Explain</button>
+            <button type="button" id="pg-run" class="btn btn-primary btn-sm" disabled>Run query</button>
+          </div>
+        </div>
+
+        <div class="pg-presets" id="pg-presets" aria-label="Example queries"></div>
+
+        <div class="pg-editor-wrap">
+          <pre id="pg-editor-hl" class="pg-editor-hl" aria-hidden="true"></pre>
+          <textarea id="pg-editor" class="pg-editor" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Query input">FOR u IN users
+  FILTER u.active == true
+  SORT u.name ASC
+  RETURN { key: u._key, name: u.name, country: u.country, role: u.role }</textarea>
+        </div>
+
+        <div class="pg-bind-row" id="pg-bind-row">
+          <label for="pg-bind">bind_vars</label>
+          <input id="pg-bind" class="pg-bind-input" type="text" placeholder='e.g. {"country": "FR"}' autocomplete="off" spellcheck="false">
+        </div>
+      </section>
+
+      <section class="pg-card pg-out-card" aria-label="Query output">
+        <div class="pg-out-meta">
+          <span id="pg-out-summary">Waiting for query…</span>
+          <div class="pg-out-meta-right">
+            <span id="pg-out-time" class="pg-badge"></span>
+            <button type="button" id="pg-copy-out" class="pg-out-btn" disabled>Copy</button>
+            <button type="button" id="pg-dl-out" class="pg-out-btn" disabled>Download</button>
+            <div class="pg-mode" role="tablist" aria-label="Output format">
+              <button type="button" id="pg-view-json" class="active" role="tab" aria-selected="true">JSON</button>
+              <button type="button" id="pg-view-table" role="tab" aria-selected="false">Table</button>
+            </div>
+          </div>
+        </div>
+        <div id="pg-translated" class="pg-translated" hidden></div>
+        <pre id="pg-output" class="pg-out-pre">Booting solidb_wasm in Web Worker…</pre>
+        <div id="pg-table-wrap" class="pg-table-wrap" hidden></div>
+      </section>
+    </div>
+
+    <aside class="pg-card" aria-label="Database explorer">
+      <h2 class="pg-side-title">
+        <span>Database: demo</span>
+        <span id="pg-persist-badge" class="pg-persist-badge">IndexedDB</span>
+      </h2>
+      <ul id="pg-collections" class="pg-coll-list">
+        <li class="pg-coll-item"><span>Loading…</span></li>
+      </ul>
+      <div class="pg-side-actions">
+        <button type="button" id="pg-export" class="btn btn-ghost btn-sm" disabled>Export JSON</button>
+        <button type="button" id="pg-import-btn" class="btn btn-ghost btn-sm" disabled>Import file</button>
+      </div>
+      <div id="pg-dropzone" class="pg-dropzone" role="button" tabindex="0">
+        Drop <strong>.json</strong> or <strong>.csv</strong> here to load a collection
+      </div>
+      <div id="pg-toast" class="pg-toast" role="status" aria-live="polite"></div>
+      <input id="pg-file-input" type="file" accept=".json,.csv,application/json,text/csv" hidden>
+      <div class="pg-side-note">
+        Mutations auto-save to <code>IndexedDB</code> in this browser.
+        Click a collection above to inspect its documents.
+      </div>
+      <h2 class="pg-side-title" style="border-top:1px solid var(--rule);">
+        <span>Recent queries</span>
+        <button type="button" id="pg-hist-clear" class="pg-coll-drop" title="Clear history" style="font-size:10.5px;">Clear</button>
+      </h2>
+      <ul id="pg-history" class="pg-history-list">
+        <li class="pg-history-empty">No queries yet</li>
+      </ul>
+    </aside>
+  </div>
+</div>
+
+<script type="module">
+  const WORKER_URL = "<%= public_path("wasm/worker.js") %>";
+  const IDB_NAME = "solidb_wasm_playground";
+  const IDB_STORE = "snapshots";
+  const IDB_KEY = "demo_v6";
+
+  const PRESETS = [
+    {
+      label: "Active users",
+      mode: "sdbql",
+      query: `FOR u IN users\n  FILTER u.active == true\n  SORT u.name ASC\n  RETURN { key: u._key, name: u.name, country: u.country, role: u.role }`,
+      bind: ""
+    },
+    {
+      label: "Join users + orders",
+      mode: "sdbql",
+      query: `FOR u IN users\n  LET total = SUM(\n    FOR o IN orders\n      FILTER o.user == u._key AND o.status == "paid"\n      RETURN o.amount\n  )\n  SORT total DESC\n  RETURN { name: u.name, country: u.country, paid_total: total }`,
+      bind: ""
+    },
+    {
+      label: "Revenue by country",
+      mode: "sdbql",
+      query: `FOR o IN orders\n  FILTER o.status == "paid"\n  LET u = DOCUMENT("users", o.user)\n  COLLECT country = u.country\n  AGGREGATE revenue = SUM(o.amount), orders = LENGTH(1)\n  SORT revenue DESC\n  RETURN { country, orders, revenue }`,
+      bind: ""
+    },
+    {
+      label: "Bind var filter",
+      mode: "sdbql",
+      query: `FOR u IN users\n  FILTER u.country == @country\n  RETURN { name: u.name, role: u.role }`,
+      bind: `{"country": "FR"}`
+    },
+    {
+      label: "Insert user",
+      mode: "sdbql",
+      query: `INSERT { _key: "frank", name: "Frank Meyer", country: "DE", role: "engineer", active: true } INTO users\nRETURN NEW`,
+      bind: ""
+    },
+    {
+      label: "Graph traversal",
+      mode: "sdbql",
+      query: `FOR v, e IN 1..2 OUTBOUND "users/alice" follows\n  RETURN { person: v.name, country: v.country, since: e.since }`,
+      bind: ""
+    },
+    {
+      label: "Vector similarity",
+      mode: "sdbql",
+      query: `FOR a IN articles\n  LET score = VECTOR_SIMILARITY(a.embedding, [0.40, 0.90, 0.72, 0.50])\n  SORT score DESC\n  RETURN { title: a.title, topic: a.topic, score }`,
+      bind: ""
+    },
+    {
+      label: "Full-text search",
+      mode: "sdbql",
+      query: `FOR hit IN FULLTEXT("articles", "title", "search")\n  RETURN hit`,
+      bind: ""
+    },
+    {
+      label: "Columnar aggregate",
+      mode: "sdbql",
+      query: `FOR m IN metrics\n  COLLECT region = m.region\n  AGGREGATE total_req = SUM(m.requests), avg_latency = AVG(m.latency_ms)\n  SORT total_req DESC\n  RETURN { region, total_req, avg_latency }`,
+      bind: ""
+    },
+    {
+      label: "SQL SELECT",
+      mode: "sql",
+      query: `SELECT name, country, role FROM users WHERE active = true ORDER BY name ASC`,
+      bind: ""
+    },
+    {
+      label: "SQL GROUP BY",
+      mode: "sql",
+      query: `SELECT country, COUNT(*) AS users FROM users GROUP BY country`,
+      bind: ""
+    }
+  ];
+
+  // ---------- IndexedDB snapshot helpers ----------
+  function openIdb() {
+    return new Promise((resolve, reject) => {
+      if (!("indexedDB" in window)) return reject(new Error("IndexedDB unavailable"));
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(IDB_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbGet() {
+    try {
+      const db = await openIdb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readonly");
+        const req = tx.objectStore(IDB_STORE).get(IDB_KEY);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function idbSet(snapshot) {
+    try {
+      const db = await openIdb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).put(snapshot, IDB_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function idbClear() {
+    try {
+      const db = await openIdb();
+      await new Promise((resolve) => {
+        const tx = db.transaction(IDB_STORE, "readwrite");
+        tx.objectStore(IDB_STORE).delete(IDB_KEY);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    } catch (_) {}
+  }
+
+  // ---------- Worker RPC ----------
+  const worker = new Worker(WORKER_URL, { type: "module" });
+  let nextId = 1;
+  const pending = new Map();
+
+  worker.onmessage = (e) => {
+    const { id, ok, data, error } = e.data;
+    const entry = pending.get(id);
+    if (!entry) return;
+    pending.delete(id);
+    if (ok) entry.resolve(data);
+    else entry.reject(new Error(error));
+  };
+
+  worker.onerror = (e) => {
+    statusEl.classList.add("error");
+    statusEl.textContent = "Worker error";
+    summaryEl.innerHTML = `<span class="pg-err">Worker error</span>`;
+    outputEl.classList.add("is-error");
+    outputEl.textContent = e.message || String(e);
+  };
+
+  function rpc(type, payload = {}) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      worker.postMessage({ id, type, payload });
+    });
+  }
+
+  // ---------- DOM refs ----------
+  let mode = "sdbql";
+  let viewMode = "json";
+  let lastRows = null;
+
+  const statusEl = document.getElementById("pg-status");
+  const editorEl = document.getElementById("pg-editor");
+  const editorHlEl = document.getElementById("pg-editor-hl");
+  const bindEl = document.getElementById("pg-bind");
+  const bindRowEl = document.getElementById("pg-bind-row");
+  const runBtn = document.getElementById("pg-run");
+  const explainBtn = document.getElementById("pg-explain");
+  const resetBtn = document.getElementById("pg-reset");
+  const shareBtn = document.getElementById("pg-share");
+  const exportBtn = document.getElementById("pg-export");
+  const importBtn = document.getElementById("pg-import-btn");
+  const fileInput = document.getElementById("pg-file-input");
+  const dropzone = document.getElementById("pg-dropzone");
+  const toastEl = document.getElementById("pg-toast");
+  const persistBadge = document.getElementById("pg-persist-badge");
+  const modeSdbqlBtn = document.getElementById("pg-mode-sdbql");
+  const modeSqlBtn = document.getElementById("pg-mode-sql");
+  const viewJsonBtn = document.getElementById("pg-view-json");
+  const viewTableBtn = document.getElementById("pg-view-table");
+  const copyOutBtn = document.getElementById("pg-copy-out");
+  const dlOutBtn = document.getElementById("pg-dl-out");
+  const historyEl = document.getElementById("pg-history");
+  const histClearBtn = document.getElementById("pg-hist-clear");
+  const presetsEl = document.getElementById("pg-presets");
+  const summaryEl = document.getElementById("pg-out-summary");
+  const timeEl = document.getElementById("pg-out-time");
+  const translatedEl = document.getElementById("pg-translated");
+  const outputEl = document.getElementById("pg-output");
+  const tableWrapEl = document.getElementById("pg-table-wrap");
+  const collectionsEl = document.getElementById("pg-collections");
+
+  let toastTimer = null;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { toastEl.textContent = ""; }, 2800);
+  }
+
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  // ---------- Syntax highlighting ----------
+  const SDBQL_KEYWORDS = new Set([
+    "FOR","IN","FILTER","RETURN","SORT","LIMIT","INSERT","UPDATE","REMOVE","UPSERT",
+    "REPLACE","WITH","INTO","LET","COLLECT","AGGREGATE","GRAPH","OUTBOUND","INBOUND",
+    "ANY","ALL","NONE","AND","OR","NOT","LIKE","DISTINCT","ASC","DESC","NEW","OLD",
+    "OPTIONS","PRUNE","SHORTEST_PATH","K_SHORTEST_PATHS","WINDOW","CREATE","DROP",
+    "STREAM","TUMBLING","SLIDING","SIZE","AS","IF","ELSE","THEN","KEEP","NULL"
+  ]);
+  const SQL_KEYWORDS = new Set([
+    "SELECT","FROM","WHERE","GROUP","BY","ORDER","HAVING","LIMIT","OFFSET","AS",
+    "JOIN","INNER","LEFT","RIGHT","OUTER","ON","AND","OR","NOT","IN","IS","NULL",
+    "INSERT","INTO","VALUES","UPDATE","SET","DELETE","DISTINCT","ASC","DESC","LIKE",
+    "BETWEEN","CASE","WHEN","THEN","ELSE","END","UNION","ALL","EXISTS","COUNT","SUM",
+    "AVG","MIN","MAX"
+  ]);
+  const SDBQL_LITS = new Set(["true","false","null"]);
+  const TOKEN_RE = /(\/\/[^\n]*|--[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|@@?[a-zA-Z_][a-zA-Z0-9_]*|\b\d+(?:\.\d+)?\b|\b[a-zA-Z_][a-zA-Z0-9_]*\b(?=\s*\()|\b[a-zA-Z_][a-zA-Z0-9_]*\b)/g;
+
+  function highlightQuery(src, lang) {
+    const kwSet = lang === "sql" ? SQL_KEYWORDS : SDBQL_KEYWORDS;
+    let out = "";
+    let last = 0;
+    TOKEN_RE.lastIndex = 0;
+    let m;
+    while ((m = TOKEN_RE.exec(src)) !== null) {
+      if (m.index > last) out += escapeHtml(src.slice(last, m.index));
+      const tok = m[0];
+      if (tok.startsWith("//") || tok.startsWith("/*") || (lang === "sql" && tok.startsWith("--"))) {
+        out += `<span class="tok-cmt">${escapeHtml(tok)}</span>`;
+      } else if (tok.startsWith('"') || tok.startsWith("'")) {
+        out += `<span class="tok-str">${escapeHtml(tok)}</span>`;
+      } else if (tok.startsWith("@")) {
+        out += `<span class="tok-bind">${escapeHtml(tok)}</span>`;
+      } else if (/^\d/.test(tok)) {
+        out += `<span class="tok-num">${escapeHtml(tok)}</span>`;
+      } else if (SDBQL_LITS.has(tok.toLowerCase())) {
+        out += `<span class="tok-lit">${escapeHtml(tok)}</span>`;
+      } else if (kwSet.has(tok.toUpperCase())) {
+        out += `<span class="tok-kw">${escapeHtml(tok)}</span>`;
+      } else if (src[m.index + tok.length] === "(" || /^\s*\(/.test(src.slice(m.index + tok.length, m.index + tok.length + 4))) {
+        out += `<span class="tok-fn">${escapeHtml(tok)}</span>`;
+      } else if (tok === "_key" || tok === "_id" || tok === "_rev") {
+        out += `<span class="tok-key">${escapeHtml(tok)}</span>`;
+      } else {
+        out += escapeHtml(tok);
+      }
+      last = m.index + tok.length;
+    }
+    if (last < src.length) out += escapeHtml(src.slice(last));
+    if (src.endsWith("\n")) out += " ";
+    return out;
+  }
+
+  function syncHighlight() {
+    editorHlEl.innerHTML = highlightQuery(editorEl.value, mode);
+    editorHlEl.scrollTop = editorEl.scrollTop;
+    editorHlEl.scrollLeft = editorEl.scrollLeft;
+  }
+
+  function setMode(next) {
+    mode = next === "sql" ? "sql" : "sdbql";
+    modeSdbqlBtn.classList.toggle("active", mode === "sdbql");
+    modeSqlBtn.classList.toggle("active", mode === "sql");
+    modeSdbqlBtn.setAttribute("aria-selected", String(mode === "sdbql"));
+    modeSqlBtn.setAttribute("aria-selected", String(mode === "sql"));
+    bindRowEl.style.display = mode === "sdbql" ? "flex" : "none";
+    syncHighlight();
+  }
+
+  const HIST_KEY = "solidb_wasm_pg_history";
+  const HIST_MAX = 15;
+
+  function loadHistory() {
+    try {
+      const raw = localStorage.getItem(HIST_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveHistoryEntry(entryMode, query, bind) {
+    const list = loadHistory().filter(
+      (h) => !(h.mode === entryMode && h.query === query && (h.bind || "") === (bind || ""))
+    );
+    list.unshift({ mode: entryMode, query, bind: bind || "" });
+    const trimmed = list.slice(0, HIST_MAX);
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(trimmed)); } catch (_) {}
+    renderHistory(trimmed);
+  }
+
+  function renderHistory(list = loadHistory()) {
+    historyEl.innerHTML = "";
+    if (!list.length) {
+      const li = document.createElement("li");
+      li.className = "pg-history-empty";
+      li.textContent = "No queries yet";
+      historyEl.appendChild(li);
+      return;
+    }
+    for (const item of list) {
+      const li = document.createElement("li");
+      li.className = "pg-history-item";
+      li.title = item.query;
+      const badge = document.createElement("span");
+      badge.className = "pg-history-mode";
+      badge.textContent = item.mode;
+      const text = document.createElement("span");
+      text.className = "pg-history-text";
+      text.textContent = item.query.replace(/\s+/g, " ").trim();
+      li.appendChild(badge);
+      li.appendChild(text);
+      li.addEventListener("click", () => {
+        setMode(item.mode);
+        editorEl.value = item.query;
+        bindEl.value = item.bind || "";
+        syncHighlight();
+        runQuery();
+      });
+      historyEl.appendChild(li);
+    }
+  }
+
+  const JSON_TOK_RE = /("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+
+  function highlightJson(obj) {
+    const json = JSON.stringify(obj, null, 2);
+    if (json === undefined) return "";
+    let out = "";
+    let last = 0;
+    JSON_TOK_RE.lastIndex = 0;
+    let m;
+    while ((m = JSON_TOK_RE.exec(json)) !== null) {
+      if (m.index > last) out += escapeHtml(json.slice(last, m.index));
+      if (m[1] !== undefined) {
+        if (m[2] !== undefined) {
+          out += `<span class="j-key">${escapeHtml(m[1])}</span>${escapeHtml(m[2])}`;
+        } else {
+          out += `<span class="j-str">${escapeHtml(m[1])}</span>`;
+        }
+      } else if (m[3] === "null") {
+        out += `<span class="j-null">null</span>`;
+      } else if (m[3] !== undefined) {
+        out += `<span class="j-bool">${m[3]}</span>`;
+      } else {
+        out += `<span class="j-num">${m[0]}</span>`;
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < json.length) out += escapeHtml(json.slice(last));
+    return out;
+  }
+
+  function renderOutput() {
+    if (lastRows === null) return;
+    if (viewMode === "table" && Array.isArray(lastRows) && lastRows.length > 0 && lastRows.every((r) => r && typeof r === "object" && !Array.isArray(r))) {
+      const cols = [];
+      const seen = new Set();
+      for (const r of lastRows) {
+        for (const k of Object.keys(r)) {
+          if (!seen.has(k)) { seen.add(k); cols.push(k); }
+        }
+      }
+      const thead = `<thead><tr>${cols.map((c) => `<th>${escapeHtml(c)}</th>`).join("")}</tr></thead>`;
+      const tbody = `<tbody>${lastRows.map((r) => `<tr>${cols.map((c) => {
+        const v = r[c];
+        const s = v === undefined ? "" : (typeof v === "object" ? JSON.stringify(v) : String(v));
+        return `<td title="${escapeHtml(s)}">${escapeHtml(s)}</td>`;
+      }).join("")}</tr>`).join("")}</tbody>`;
+      tableWrapEl.innerHTML = `<table class="pg-table">${thead}${tbody}</table>`;
+      tableWrapEl.hidden = false;
+      outputEl.hidden = true;
+    } else {
+      outputEl.innerHTML = highlightJson(lastRows);
+      outputEl.hidden = false;
+      tableWrapEl.hidden = true;
+    }
+  }
+
+  function setViewMode(next) {
+    viewMode = next;
+    viewJsonBtn.classList.toggle("active", viewMode === "json");
+    viewTableBtn.classList.toggle("active", viewMode === "table");
+    viewJsonBtn.setAttribute("aria-selected", String(viewMode === "json"));
+    viewTableBtn.setAttribute("aria-selected", String(viewMode === "table"));
+    renderOutput();
+  }
+
+  function renderCollections(list) {
+    collectionsEl.innerHTML = "";
+    for (const { name, count, indexCount, isColumnar } of list) {
+      const li = document.createElement("li");
+      li.className = "pg-coll-item";
+      const label = document.createElement("span");
+      label.textContent = name;
+      if (isColumnar) {
+        const tag = document.createElement("span");
+        tag.className = "pg-coll-col";
+        tag.textContent = "col";
+        label.appendChild(tag);
+      }
+      const right = document.createElement("span");
+      right.className = "pg-coll-item-right";
+      if (indexCount > 0) {
+        const idxBtn = document.createElement("button");
+        idxBtn.type = "button";
+        idxBtn.className = "pg-coll-idx";
+        idxBtn.title = `Inspect ${indexCount} index(es) on ${name}`;
+        idxBtn.textContent = `${indexCount} idx`;
+        idxBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          try {
+            const info = await rpc("list_indexes", { collection: name });
+            lastRows = info;
+            copyOutBtn.disabled = false;
+            dlOutBtn.disabled = false;
+            translatedEl.hidden = true;
+            outputEl.classList.remove("is-error");
+            summaryEl.innerHTML = `Indexes on <span class="pg-badge">${escapeHtml(name)}</span>`;
+            timeEl.textContent = "";
+            setViewMode("json");
+          } catch (err) {
+            toast(`Index error: ${err.message}`);
+          }
+        });
+        right.appendChild(idxBtn);
+      }
+      const badge = document.createElement("span");
+      badge.className = "pg-coll-count";
+      badge.textContent = String(count);
+      const dropBtn = document.createElement("button");
+      dropBtn.type = "button";
+      dropBtn.className = "pg-coll-drop";
+      dropBtn.title = `Drop collection ${name}`;
+      dropBtn.setAttribute("aria-label", `Drop collection ${name}`);
+      dropBtn.textContent = "×";
+      dropBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        if (!window.confirm(`Drop collection "${name}"?`)) return;
+        try {
+          const res = await rpc("drop_collection", { name });
+          renderCollections(res.collections);
+          await persistSnapshot();
+          toast(`Dropped ${name}`);
+        } catch (err) {
+          toast(`Drop failed: ${err.message}`);
+        }
+      });
+      right.appendChild(badge);
+      right.appendChild(dropBtn);
+      li.appendChild(label);
+      li.appendChild(right);
+      li.addEventListener("click", () => {
+        setMode("sdbql");
+        editorEl.value = `FOR doc IN \`${name}\`\n  LIMIT 50\n  RETURN doc`;
+        bindEl.value = "";
+        syncHighlight();
+        runQuery();
+      });
+      collectionsEl.appendChild(li);
+    }
+  }
+
+  async function persistSnapshot() {
+    const { snapshot } = await rpc("export");
+    const saved = await idbSet(snapshot);
+    persistBadge.textContent = saved ? "Saved locally" : "In-memory";
+  }
+
+  async function runQuery() {
+    const src = editorEl.value.trim();
+    if (!src) return;
+    translatedEl.hidden = true;
+    outputEl.classList.remove("is-error");
+    outputEl.hidden = false;
+    tableWrapEl.hidden = true;
+
+    try {
+      const data = await rpc("query", {
+        mode,
+        src,
+        bind: mode === "sdbql" ? (bindEl.value.trim() || null) : null
+      });
+      if (data.sdbql) {
+        translatedEl.innerHTML = `<strong>SDBQL</strong>${highlightQuery(data.sdbql, "sdbql")}`;
+        translatedEl.hidden = false;
+      }
+      lastRows = data.result;
+      copyOutBtn.disabled = false;
+      dlOutBtn.disabled = false;
+      const count = Array.isArray(lastRows) ? lastRows.length : 1;
+      summaryEl.innerHTML = `<span class="pg-badge">${count}</span> ${count === 1 ? "result" : "results"}`;
+      timeEl.textContent = `${data.ms} ms`;
+      renderOutput();
+      renderCollections(data.collections);
+      saveHistoryEntry(mode, src, mode === "sdbql" ? bindEl.value.trim() : "");
+      if (data.mutated) {
+        await persistSnapshot();
+      }
+    } catch (err) {
+      lastRows = null;
+      copyOutBtn.disabled = true;
+      dlOutBtn.disabled = true;
+      summaryEl.innerHTML = `<span class="pg-err">Query error</span>`;
+      timeEl.textContent = "";
+      outputEl.classList.add("is-error");
+      outputEl.textContent = err.message || String(err);
+    }
+  }
+
+  // ---------- CSV parser (simple RFC 4180) ----------
+  function parseCsv(text) {
+    const rows = [];
+    let row = [];
+    let field = "";
+    let inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (inQuotes) {
+        if (ch === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (ch === '"') inQuotes = false;
+        else field += ch;
+      } else {
+        if (ch === '"') inQuotes = true;
+        else if (ch === ",") { row.push(field); field = ""; }
+        else if (ch === "\n" || ch === "\r") {
+          if (ch === "\r" && text[i + 1] === "\n") i++;
+          row.push(field); field = "";
+          if (row.some((c) => c.length > 0)) rows.push(row);
+          row = [];
+        } else field += ch;
+      }
+    }
+    if (field.length > 0 || row.length > 0) {
+      row.push(field);
+      if (row.some((c) => c.length > 0)) rows.push(row);
+    }
+    if (rows.length < 2) return [];
+    const headers = rows[0].map((h) => h.trim());
+    return rows.slice(1).map((r) => {
+      const obj = {};
+      headers.forEach((h, idx) => {
+        const raw = (r[idx] ?? "").trim();
+        if (raw === "") obj[h] = null;
+        else if (raw === "true") obj[h] = true;
+        else if (raw === "false") obj[h] = false;
+        else if (/^-?\d+(\.\d+)?$/.test(raw)) obj[h] = Number(raw);
+        else obj[h] = raw;
+      });
+      return obj;
+    });
+  }
+
+  async function handleFile(file) {
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const baseName = file.name.replace(/\.(json|csv)$/i, "");
+      if (file.name.toLowerCase().endsWith(".csv")) {
+        const docs = parseCsv(text);
+        if (!docs.length) throw new Error("No data rows found in CSV");
+        const res = await rpc("import_collection", { name: baseName, docs });
+        renderCollections(res.collections);
+        await persistSnapshot();
+        toast(`Loaded ${res.inserted} rows → ${res.name}`);
+        setMode("sdbql");
+        editorEl.value = `FOR doc IN \`${res.name}\`\n  LIMIT 50\n  RETURN doc`;
+        syncHighlight();
+        runQuery();
+      } else {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && parsed.collections) {
+          const res = await rpc("import_snapshot", { snapshot: text });
+          renderCollections(res.collections);
+          await persistSnapshot();
+          toast(`Restored ${res.collections.length} collections`);
+        } else if (Array.isArray(parsed)) {
+          const res = await rpc("import_collection", { name: baseName, docs: parsed });
+          renderCollections(res.collections);
+          await persistSnapshot();
+          toast(`Loaded ${res.inserted} docs → ${res.name}`);
+          setMode("sdbql");
+          editorEl.value = `FOR doc IN \`${res.name}\`\n  LIMIT 50\n  RETURN doc`;
+          syncHighlight();
+          runQuery();
+        } else {
+          throw new Error("Expected a JSON array of docs or a snapshot export");
+        }
+      }
+    } catch (err) {
+      toast(`Import failed: ${err.message}`);
+    }
+  }
+
+  // ---------- URL query hydration ----------
+  const params = new URLSearchParams(window.location.search);
+  if (params.get("mode")) setMode(params.get("mode"));
+  if (params.get("q")) editorEl.value = params.get("q");
+  if (params.get("b")) bindEl.value = params.get("b");
+  syncHighlight();
+
+  // ---------- Events ----------
+  for (const p of PRESETS) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "pg-preset";
+    btn.textContent = p.label;
+    btn.addEventListener("click", () => {
+      setMode(p.mode);
+      editorEl.value = p.query;
+      bindEl.value = p.bind;
+      syncHighlight();
+      runQuery();
+    });
+    presetsEl.appendChild(btn);
+  }
+
+  modeSdbqlBtn.addEventListener("click", () => setMode("sdbql"));
+  modeSqlBtn.addEventListener("click", () => setMode("sql"));
+  viewJsonBtn.addEventListener("click", () => setViewMode("json"));
+  viewTableBtn.addEventListener("click", () => setViewMode("table"));
+  copyOutBtn.addEventListener("click", async () => {
+    if (lastRows === null) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(lastRows, null, 2));
+      copyOutBtn.textContent = "Copied!";
+      setTimeout(() => { copyOutBtn.textContent = "Copy"; }, 1400);
+    } catch (_) {
+      toast("Clipboard unavailable");
+    }
+  });
+  dlOutBtn.addEventListener("click", () => {
+    if (lastRows === null) return;
+    const blob = new Blob([JSON.stringify(lastRows, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "solidb-result.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+  histClearBtn.addEventListener("click", () => {
+    try { localStorage.removeItem(HIST_KEY); } catch (_) {}
+    renderHistory([]);
+  });
+  renderHistory();
+  explainBtn.addEventListener("click", async () => {
+    const src = editorEl.value.trim();
+    if (!src) return;
+    if (mode !== "sdbql") {
+      toast("Switch to SDBQL to explain");
+      return;
+    }
+    translatedEl.hidden = true;
+    outputEl.classList.remove("is-error");
+    try {
+      const data = await rpc("explain", { src, bind: bindEl.value.trim() || null });
+      lastRows = data.plan;
+      copyOutBtn.disabled = false;
+      dlOutBtn.disabled = false;
+      summaryEl.innerHTML = `<span class="pg-badge">EXPLAIN</span> plan`;
+      timeEl.textContent = `${data.ms} ms`;
+      setViewMode("json");
+    } catch (err) {
+      lastRows = null;
+      summaryEl.innerHTML = `<span class="pg-err">Explain error</span>`;
+      timeEl.textContent = "";
+      outputEl.classList.add("is-error");
+      outputEl.hidden = false;
+      tableWrapEl.hidden = true;
+      outputEl.textContent = err.message || String(err);
+    }
+  });
+  runBtn.addEventListener("click", runQuery);
+
+  resetBtn.addEventListener("click", async () => {
+    await idbClear();
+    const res = await rpc("reset");
+    renderCollections(res.collections);
+    persistBadge.textContent = "IndexedDB";
+    toast("Reset to seed data");
+    runQuery();
+  });
+
+  shareBtn.addEventListener("click", async () => {
+    const u = new URL(window.location.href);
+    u.searchParams.set("mode", mode);
+    u.searchParams.set("q", editorEl.value);
+    if (bindEl.value.trim()) u.searchParams.set("b", bindEl.value.trim());
+    else u.searchParams.delete("b");
+    window.history.replaceState({}, "", u.toString());
+    try {
+      await navigator.clipboard.writeText(u.toString());
+      shareBtn.textContent = "Copied!";
+      setTimeout(() => { shareBtn.textContent = "Share link"; }, 1600);
+    } catch (_) {
+      toast("URL updated in address bar");
+    }
+  });
+
+  exportBtn.addEventListener("click", async () => {
+    const { snapshot } = await rpc("export");
+    const blob = new Blob([snapshot], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "solidb-demo-snapshot.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    toast("Exported snapshot JSON");
+  });
+
+  importBtn.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); }
+  });
+  fileInput.addEventListener("change", () => {
+    handleFile(fileInput.files[0]);
+    fileInput.value = "";
+  });
+  dropzone.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+  dropzone.addEventListener("drop", (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+    handleFile(e.dataTransfer.files[0]);
+  });
+
+  editorEl.addEventListener("input", syncHighlight);
+  editorEl.addEventListener("scroll", () => {
+    editorHlEl.scrollTop = editorEl.scrollTop;
+    editorHlEl.scrollLeft = editorEl.scrollLeft;
+  });
+  editorEl.addEventListener("keydown", (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+      e.preventDefault();
+      runQuery();
+    }
+  });
+
+  async function boot() {
+    try {
+      const saved = await idbGet();
+      const data = await rpc("init", { snapshot: saved });
+      renderCollections(data.collections);
+      persistBadge.textContent = data.restored ? "Restored" : "IndexedDB";
+      statusEl.classList.add("ready");
+      statusEl.textContent = `Worker ready (${data.ms} ms)`;
+      runBtn.disabled = false;
+      explainBtn.disabled = false;
+      resetBtn.disabled = false;
+      exportBtn.disabled = false;
+      importBtn.disabled = false;
+      runQuery();
+    } catch (err) {
+      statusEl.classList.add("error");
+      statusEl.textContent = "Failed to load WASM";
+      summaryEl.innerHTML = `<span class="pg-err">Initialization error</span>`;
+      outputEl.classList.add("is-error");
+      outputEl.textContent = err.message || String(err);
+    }
+  }
+
+  boot();
+</script>

@@ -271,6 +271,39 @@ jobs:
           cargo clippy --manifest-path tray/Cargo.toml --all-targets -- -D warnings
           cargo test --manifest-path tray/Cargo.toml
 
+  # The in-browser build behind /playground (crates/solidb-wasm, a workspace of
+  # its own, so no job above compiles it): it must still build for wasm32 and
+  # answer queries under Node. deploy-www.yml builds the copy the site serves.
+  wasm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # rust-cache, for the reasons spelled out on the `test` job above. The key is
+      # shared with deploy-www.yml, which only reads it.
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: wasm
+          workspaces: crates/solidb-wasm -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The CLI must be at the exact version of the crate in the lockfile.
+      - name: Install wasm-bindgen
+        run: |
+          want="$(scripts/build_wasm.sh --bindgen-version)"
+          [ "$(wasm-bindgen --version 2>/dev/null)" = "wasm-bindgen $want" ] \
+            || cargo install wasm-bindgen-cli --version "$want" --locked --force
+
+      - name: Build and smoke-test
+        run: scripts/build_wasm.sh
+
   clippy:
     runs-on: ubuntu-latest
     steps:
@@ -410,6 +443,23 @@ jobs:
       - name: Check server and Windows tray lockfiles
         run: python3 -B .github/scripts/release_audit.py
 
+  # The long passes run at night, not here: a release needs the latest full
+  # nightly on main to be green. After a fix, run the nightly by hand, then
+  # re-run this job.
+  nightly-green:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - name: Check the latest nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -B .github/scripts/check_nightly.py
+
   release:
     permissions:
       contents: write
@@ -420,8 +470,10 @@ jobs:
     # mention it is how the site fell three versions behind.
     # `faults` gates it (card #1179): a release must survive being killed
     # while it writes, and keep its isolation.
+    # `nightly-green` gates it because v3.10.0 shipped on a nightly that had
+    # been red for days.
     # Verify both the workspace policy and the binaries being released.
-    needs: [test, clippy, fmt, msrv, docs-sync, faults, audit, release-audit]
+    needs: [test, clippy, fmt, msrv, docs-sync, faults, audit, release-audit, nightly-green]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

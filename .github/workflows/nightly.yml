@@ -175,6 +175,7 @@ jobs:
           FAULTS_SECS: "30"
           FAULTS_CLUSTER: "1"
           FAULTS_SHARDS: "1"
+          FAULTS_ZONES: "1"
         run: faults/ci.sh target/ci/solidb faults/target/release/solidb-faults faults-out
 
       - name: Keep what the failed runs left

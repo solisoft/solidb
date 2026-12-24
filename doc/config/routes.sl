@@ -25,4 +25,7 @@ get("/blog", "blog#index")
 get("/blog/feed.xml", "blog#feed")
 get("/blog/:slug", "blog#show")
 
+# Interactive in-browser WebAssembly playground
+get("/playground", "playground#index")
+
 print("Routes loaded!")

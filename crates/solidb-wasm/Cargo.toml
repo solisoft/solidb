@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "solidb-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Embedded in-memory SoliDB running in WebAssembly (SDBQL + SQL + documents + columnar + vectors)"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+solidb-kv = { path = "../solidb-kv", default-features = false, features = ["engine-memory"] }
+solidb-sdbql = { path = "../solidb-sdbql", default-features = false, features = ["engine-memory"] }
+solidb-sql = { path = "../solidb-sql" }
+solidb-storage = { path = "../solidb-storage", default-features = false, features = ["engine-memory"] }
+solidb-types = { path = "../solidb-types" }
+wasm-bindgen = "0.2.126"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true

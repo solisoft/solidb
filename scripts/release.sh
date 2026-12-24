@@ -54,6 +54,13 @@ if ! ./scripts/check_docs_sync.sh; then
     exit 1
 fi
 
+# CI refuses to publish on a red nightly: find out before there is a tag.
+echo ""
+echo "Checking the latest nightly is green..."
+if ! .github/scripts/check_nightly.py; then
+    exit 1
+fi
+
 # Show current versions
 echo ""
 echo "Current versions:"

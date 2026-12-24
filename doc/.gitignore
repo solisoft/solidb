@@ -33,3 +33,6 @@ Thumbs.db
 coverage/
 .coverage
 .env.test
+
+# Dev server state (pid, port, token)
+/.soli/

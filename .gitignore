@@ -1,5 +1,8 @@
 /target
 /faults/target
+/crates/solidb-wasm/target
+# Built by scripts/build_wasm.sh, in CI for the live site (worker.js is source)
+/doc/public/wasm/solidb_wasm*
 /data*
 *.pid
 *.log

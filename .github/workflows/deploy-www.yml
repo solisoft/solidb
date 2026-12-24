@@ -20,12 +20,15 @@ permissions:
 on:
   push:
     branches: [main]
-    # The site is doc/. A Rust database change only affects the server binary,
-    # not what the docs site serves, so redeploying for one would take the
-    # site through a blue-green switch for no reason.
+    # The site is doc/. A Rust database change mostly affects the server
+    # binary, so redeploying for each one would take the site through a
+    # blue-green switch for little. The playground does embed the engine: it
+    # catches up at the next change to doc/, which every release makes.
     paths:
       - 'doc/**'
       - 'deploy/www/**'
+      - 'crates/solidb-wasm/**'
+      - 'scripts/build_wasm.sh'
       - '.github/workflows/deploy-www.yml'
   workflow_dispatch:
 
@@ -116,9 +119,49 @@ jobs:
         continue-on-error: true
         run: soli lint
 
+  # The playground's WebAssembly bundle is not committed (10 MB a build): it is
+  # built here, from the commit being deployed. In a job of its own, so that no
+  # dependency's build script runs beside the deployment secrets.
+  wasm:
+    name: build the playground
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # Read only: ci.yml's `wasm` job writes this entry.
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: wasm
+          workspaces: crates/solidb-wasm -> target
+          save-if: false
+
+      # The CLI must be at the exact version of the crate in the lockfile.
+      - name: Install wasm-bindgen
+        run: |
+          want="$(scripts/build_wasm.sh --bindgen-version)"
+          [ "$(wasm-bindgen --version 2>/dev/null)" = "wasm-bindgen $want" ] \
+            || cargo install wasm-bindgen-cli --version "$want" --locked --force
+
+      - name: Build and smoke-test
+        run: scripts/build_wasm.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: wasm
+          path: doc/public/wasm/solidb_wasm*
+          retention-days: 7
+          if-no-files-found: error
+
   deploy:
     name: deploy the site
-    needs: verify
+    needs: [verify, wasm]
     runs-on: ubuntu-latest
     environment:
       name: www
@@ -157,6 +200,14 @@ jobs:
         curl -s -o /dev/null -w "%{http_code}" -m 5 "http://127.0.0.1:$p/up"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+
+      # Before the sync: its --delete-delay would otherwise remove the bundle
+      # from the server.
+      - name: Fetch the playground's bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: wasm
+          path: doc/public/wasm
 
       # Nothing is configured on this repository yet, so the job reports what is
       # missing and stops rather than failing. Adding this workflow must not turn

@@ -133,9 +133,26 @@ false`): a release ships the GitHub release, the binaries and the Docker
 image. Bump the version of the root crate, of the seven `crates/*` and of
 the root's path dependencies on them together.
 
+A release also needs the latest full nightly on `main` to be green:
+`.github/scripts/check_nightly.py` runs as the `nightly-green` CI job (which gates
+`release`) and in `scripts/release.sh`. After fixing a red one, run
+`gh workflow run nightly.yml --ref main`, and tag once it has passed; if the
+tag is already pushed, re-run the failed job of its CI run. The Saturday
+mutation pass and runs of a single job do not count, and neither does a run
+more than seven days old.
+
 Tag releases as annotated tags on the release commit (`git tag -a vX.Y.Z`),
 matching the existing `v0.32.1` style — CI's `release` job triggers on
 `refs/tags/v*`.
+
+## WebAssembly Playground (`crates/solidb-wasm/`)
+
+A workspace of its own, so the root `cargo` commands never compile it.
+`scripts/build_wasm.sh` builds it into `doc/public/wasm` and runs a smoke test
+under Node; run it once to use `/playground` locally. The bundle is gitignored:
+the `wasm` job of `ci.yml` checks that it builds, and `deploy-www.yml` builds
+the one the live site serves, so the playground gets engine changes at the next
+push that touches `doc/`.
 
 ## System Dependencies
 
