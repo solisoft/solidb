@@ -61,7 +61,7 @@ fn verify_request(
 
 /// Verify that migrated documents are accessible at their new locations
 #[allow(clippy::too_many_arguments)]
-async fn verify_migrated_documents(
+pub(super) async fn verify_migrated_documents(
     storage: &StorageEngine,
     db_name: &str,
     coll_name: &str,

@@ -11,6 +11,8 @@ pub mod distribution;
 pub mod export_stream;
 pub mod healing;
 pub mod migration;
+#[cfg(test)]
+mod peer_move_tests;
 pub mod rebalance;
 #[cfg(test)]
 mod repro_issue;
