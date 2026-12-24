@@ -183,22 +183,24 @@ async fn the_nodes_are_told_of_each_removed_shard() {
 async fn cleanup_drops_the_shards_held_elsewhere_and_tells_the_other_nodes() {
     let (storage, _tmp) = storage();
     let db = storage.get_database("d").unwrap();
-    for name in ["c", "c_s0", "c_s1", "free_s0"] {
+    for name in ["c", "c_s0", "c_s1", "c_s12", "c_s012", "c_s13", "free_s0"] {
         db.create_collection(name.to_string(), None).unwrap();
     }
     let mut assignments = on("me");
-    assignments.insert(
-        1,
-        ShardAssignment {
-            shard_id: 1,
-            primary_node: "other".to_string(),
-            replica_nodes: vec![],
-        },
-    );
+    for shard_id in 1..13 {
+        assignments.insert(
+            shard_id,
+            ShardAssignment {
+                shard_id,
+                primary_node: "other".to_string(),
+                replica_nodes: vec![],
+            },
+        );
+    }
     let table = ShardTable {
         database: "d".to_string(),
         collection: "c".to_string(),
-        num_shards: 2,
+        num_shards: 13,
         replication_factor: 1,
         shard_key: "_key".to_string(),
         assignments,
@@ -234,12 +236,15 @@ async fn cleanup_drops_the_shards_held_elsewhere_and_tells_the_other_nodes() {
     broadcast_cleanup_orphaned_shards(&storage, &None, &shards(0), "me", "s3cret")
         .await
         .unwrap();
-    assert_eq!(local(), ["c_s0", "c_s1", "free_s0"]);
+    assert_eq!(
+        local(),
+        ["c_s0", "c_s012", "c_s1", "c_s12", "c_s13", "free_s0"]
+    );
 
     broadcast_cleanup_orphaned_shards(&storage, &cluster, &shards(1), "me", "s3cret")
         .await
         .unwrap();
-    assert_eq!(local(), ["c_s0", "free_s0"]);
+    assert_eq!(local(), ["c_s0", "c_s012", "c_s13", "free_s0"]);
     let told = told.lock().unwrap().clone();
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].0, "/_api/cluster/cleanup");

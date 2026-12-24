@@ -53,54 +53,59 @@ pub async fn cleanup_orphaned_shards(
         let collections = db.list_collections();
 
         for coll_name in collections {
-            // Check if this looks like a physical shard collection (ends with _s<N>)
-            if let Some(base_name) = coll_name.strip_suffix(|c: char| c.is_ascii_digit()) {
-                if let Some(base) = base_name.strip_suffix("_s") {
-                    // This is a physical shard collection
-                    // Extract shard ID
-                    let shard_suffix = &coll_name[base.len() + 2..];
-                    let shard_id: u16 = match shard_suffix.parse() {
-                        Ok(id) => id,
-                        Err(_) => continue,
-                    };
+            // Only a physical shard collection: `<base>_s<N>`, N as it is
+            // written when the shard is created.
+            let Some((base, number)) = coll_name.rsplit_once("_s") else {
+                continue;
+            };
+            let Ok(shard_id) = number.parse::<u16>() else {
+                continue;
+            };
+            if base.is_empty() || shard_id.to_string() != number {
+                continue;
+            }
 
-                    // Check if we should have this shard
-                    let key = format!("{}.{}", db_name, base);
-                    let tables = shard_tables
-                        .read()
-                        .map_err(|_| DbError::InternalError("Lock poisoned".to_string()))?;
+            // Check if we should have this shard
+            let key = format!("{}.{}", db_name, base);
+            let tables = shard_tables
+                .read()
+                .map_err(|_| DbError::InternalError("Lock poisoned".to_string()))?;
 
-                    // Only a published table (version 1 and up, decided
-                    // by the placement authority) says what this node no
-                    // longer holds: a table this node worked out alone
-                    // could drop data it does hold (card #1093). A node
-                    // still being filled keeps its copy (`syncing`).
-                    let is_assigned_to_us = match tables.get(&key) {
-                        Some(table) if table.version > 0 => {
-                            table.holders(shard_id).iter().any(|n| n == my_node_id)
-                        }
-                        // No published table: we can't tell; keep it.
-                        _ => true,
-                    };
+            // Only a published table (version 1 and up, decided
+            // by the placement authority) says what this node no
+            // longer holds: a table this node worked out alone
+            // could drop data it does hold (card #1093). A node
+            // still being filled keeps its copy (`syncing`). A number past
+            // the table's shards is not one of them: a user may have named
+            // a collection so (`check_new_shard_names` refuses the others),
+            // and a node drops the shards of a count that went down when it
+            // takes the new table (`adopt_table`).
+            let is_assigned_to_us = match tables.get(&key) {
+                Some(table) if table.version > 0 && shard_id < table.num_shards => {
+                    table.holders(shard_id).iter().any(|n| n == my_node_id)
+                }
+                // No published table, or none of its shards: keep it.
+                _ => true,
+            };
 
-                    if !is_assigned_to_us {
-                        // This shard is not assigned to us - clean it up
-                        tracing::warn!(
-                            "CLEANUP: Removing orphaned shard collection {}/{} (not assigned to node {})",
-                            db_name, coll_name, my_node_id
-                        );
+            if !is_assigned_to_us {
+                // This shard is not assigned to us - clean it up
+                tracing::warn!(
+                    "CLEANUP: Removing orphaned shard collection {}/{} (not assigned to node {})",
+                    db_name,
+                    coll_name,
+                    my_node_id
+                );
 
-                        if let Err(e) = db.delete_collection(&coll_name) {
-                            tracing::error!(
-                                "CLEANUP: Failed to delete orphaned shard {}/{}: {}",
-                                db_name,
-                                coll_name,
-                                e
-                            );
-                        } else {
-                            cleaned_count += 1;
-                        }
-                    }
+                if let Err(e) = db.delete_collection(&coll_name) {
+                    tracing::error!(
+                        "CLEANUP: Failed to delete orphaned shard {}/{}: {}",
+                        db_name,
+                        coll_name,
+                        e
+                    );
+                } else {
+                    cleaned_count += 1;
                 }
             }
         }
