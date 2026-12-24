@@ -906,8 +906,10 @@ impl<'a> QueryExecutor<'a> {
                         max_distance,
                         phrase_slop,
                     )
-                    .map_err(|e| {
-                        DbError::ExecutionError(format!("Fulltext search failed: {}", e))
+                    .map_err(|e| match e {
+                        // The index is being built: worth another try.
+                        DbError::Unavailable(_) => e,
+                        e => DbError::ExecutionError(format!("Fulltext search failed: {}", e)),
                     })?;
                 let mut results: Vec<(f64, Value)> = Vec::with_capacity(matches.len());
                 for m in matches {

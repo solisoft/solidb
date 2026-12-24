@@ -87,13 +87,11 @@ impl Collection {
         let vector_results = self.vector_search(vector_index, query_vector, overfetch, None)?;
 
         // Step 2: Fulltext search (same over-fetch as the vector leg)
-        let fulltext_results = self
-            .fulltext_search(
-                text_query,
-                Some(vec![fulltext_field.to_string()]),
-                overfetch,
-            )
-            .unwrap_or_default();
+        let fulltext_results = self.fulltext_search(
+            text_query,
+            Some(vec![fulltext_field.to_string()]),
+            overfetch,
+        )?;
 
         // Step 3: Normalize vector scores to 0-1 range, 1 for the nearest.
         // A Euclidean index scores by distance, smaller nearer: through

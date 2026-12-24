@@ -606,10 +606,19 @@ mod tests {
         let search = |field: &str| coll.fulltext_search("graph", Some(vec![field.into()]), 99);
         assert!(matches!(search("text"), Err(DbError::Unavailable(_))));
         assert_eq!(search("tag").unwrap().len(), 0);
+        let vectors = json!({"name": "vec", "field": "v", "dimension": 2, "metric": "Cosine"});
+        coll.create_vector_index(serde_json::from_value(vectors).unwrap())
+            .unwrap();
+        let hybrid = || {
+            let options = HybridSearchOptions::default();
+            coll.hybrid_search("vec", "text", &[1.0, 0.0], "graph", &options)
+        };
+        assert!(matches!(hybrid(), Err(DbError::Unavailable(_))));
         coll.backfill_entries(&IndexMetaSnapshot::of_fulltext(words))
             .unwrap();
         build.finish();
         assert_eq!(search("text").unwrap().len(), 50);
+        assert!(!hybrid().unwrap().is_empty());
     }
 
     /// A rebuild adds what is missing and removes what no document calls
