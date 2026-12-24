@@ -7,6 +7,7 @@ use crate::storage::kv::{Direction, IterMode, KvReadOptions, KvSnapshot};
 use crate::storage::serializer::{
     deserialize_doc, deserialize_doc_as_value, deserialize_doc_projected, serialize_doc,
 };
+use crate::storage::unlogged;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::Ordering;
@@ -598,6 +599,13 @@ impl Collection {
             self.add_insert_entries(&mut batch, &cf, &key, &doc_value)?;
         }
 
+        unlogged::note(
+            db,
+            &mut batch,
+            &self.name,
+            false,
+            [key.as_str()].into_iter(),
+        );
         // Atomic write: document + indexes together
         self.write_numbered(batch, &cf, numbering)
             .map_err(|e| DbError::InternalError(format!("Failed to insert document: {}", e)))?;
@@ -1158,6 +1166,7 @@ impl Collection {
 
         self.add_update_entries(&mut batch, &cf, key, old_value, new_value)?;
 
+        unlogged::note(db, &mut batch, &self.name, false, [key].into_iter());
         // Atomic write: document + all index updates together
         db.write(batch)
             .map_err(|e| DbError::InternalError(format!("Failed to update document: {}", e)))?;
@@ -1260,6 +1269,8 @@ impl Collection {
             batch.delete_ks(&cf, extra);
         }
 
+        let keys = docs.iter().map(|(key, _)| key.as_str());
+        unlogged::note(db, &mut batch, &self.name, true, keys);
         // Atomic write: document deletions + index removals together
         db.write(batch)
             .map_err(|e| DbError::InternalError(format!("Failed to delete document: {}", e)))?;
@@ -1560,6 +1571,8 @@ impl Collection {
 
         let count = written.len();
 
+        let keys = written.iter().map(|(key, ..)| key.as_str());
+        unlogged::note(&self.db, &mut batch, &self.name, false, keys);
         // Write all documents in one batch operation
         self.write_numbered(batch, &cf, numbering.as_ref())
             .map_err(|e| DbError::InternalError(format!("Failed to batch upsert: {}", e)))?;
@@ -1750,11 +1763,12 @@ impl Collection {
 
     /// Whether a write to a stored document has nothing to maintain beside
     /// the document: no index of any kind, no counter, no foreign key, no
-    /// history, and nobody subscribed to the collection's changes. A batch
-    /// of updates then writes the documents and nothing else.
+    /// history, no trigger, and nobody subscribed to the collection's
+    /// changes. A batch of updates then writes the documents and nothing else.
     fn holds_documents_only(&self) -> bool {
         let (caps, _) = self.capabilities();
         !caps.intersects(super::caps::CollectionCaps::DOCUMENTS_ONLY_BLOCKERS)
+            && crate::storage::change_hook::hook_for(&self.db, &self.name).is_none()
     }
 
     /// The end of [`Self::write_existing_batch`] for a collection that
@@ -1774,6 +1788,8 @@ impl Collection {
             batch.put_ks(cf, Self::doc_key(&update.key), &bytes);
             written.push(update.new);
         }
+        let keys = written.iter().map(|doc| doc.key.as_str());
+        unlogged::note(&self.db, &mut batch, &self.name, false, keys);
         self.db
             .write(batch)
             .map_err(|e| DbError::InternalError(format!("Failed to batch update: {}", e)))?;
@@ -1988,6 +2004,8 @@ impl Collection {
             return Ok((Vec::new(), moved));
         }
 
+        let keys = written.iter().map(|update| update.key.as_str());
+        unlogged::note(db, &mut batch, &self.name, false, keys);
         // Commit batch atomically: all document updates + index updates together
         db.write(batch)
             .map_err(|e| DbError::InternalError(format!("Failed to batch update: {}", e)))?;
@@ -2313,6 +2331,9 @@ impl Collection {
             batch
                 .append(extra)
                 .map_err(|_| DbError::InternalError("Cannot combine view batches".into()))?;
+        } else {
+            let keys = inserted_docs.iter().map(|doc| doc.key.as_str());
+            unlogged::note(&self.db, &mut batch, &self.name, false, keys);
         }
         self.write_numbered(batch, &cf, numbering.as_ref().map(|(_, n)| n))
             .map_err(|e| DbError::InternalError(format!("Failed to batch insert: {}", e)))?;

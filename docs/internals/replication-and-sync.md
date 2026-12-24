@@ -176,9 +176,25 @@ cluster of one), `Unknown` (no writer right now: wait, answer 503), or
     (`unlogged_commit:<id>`, `PreparedCommit::commit_under`), and the record
     goes once it is. At start, `routes::log_unlogged_commits` logs what a
     killed process left, before the node takes part in an election. The
-    marker's `commit` field in the log tells the ones logged already. Only
-    transactions of a cluster's writer: a statement outside one can still be
-    stored and not logged by a node killed in between.
+    marker's `commit` field in the log tells the ones logged already. That is
+    for the transactions of a cluster's writer; a write outside one has its
+    own record, below.
+  - **A write outside a transaction** (card #1399) has the same gap, seconds
+    wide for a bulk insert: a node killed in it kept the documents alone.
+    `storage::unlogged`: the batch storing the documents puts a `_meta`
+    record `unlogged_write:<id>` (log sequence, collection, keys), only
+    while the calling thread holds a `Watch` (`SyncLog::watch`, or
+    `watch_log` in the handlers and the driver). `SyncLog::append` frees the
+    thread's records; the next noted batch, or a 5 s tick, deletes them.
+    At start `routes::log_unlogged_writes` logs what is recorded and not in
+    the log after that sequence: the document as stored now, or its delete.
+    - A write path that logs after storing takes the watch **before** it
+      stores, on the thread that stores; a new path in `crud.rs` calls
+      `unlogged::note` on its batch. Forgetting either is silent:
+      `tests/cluster/unlogged_write_tests.rs` stops each path in the gap.
+    - An append for something else on that thread goes under
+      `Unrelated::begin()` (the cascade observer), or it frees the record.
+    - Not covered: truncate, DDL and blob metadata.
   - A pull past a commit does not prove the peer kept it. `await_majority`
     answers 504 unless the lease still holds for the commit's term.
 - **A renewal elects nobody.** Its answers are dropped once the node no

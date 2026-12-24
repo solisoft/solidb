@@ -28,6 +28,7 @@ pub mod keyspace;
 pub mod keyspace_gc;
 pub mod keyspace_migration;
 pub mod unique_arbiter;
+pub mod unlogged;
 pub use solidb_kv as kv;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod llm_client;

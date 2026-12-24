@@ -211,6 +211,101 @@ pub fn log_unlogged_commits(storage: &StorageEngine, log: &crate::sync::log::Syn
     }
 }
 
+/// Put in the replication log the documents this node wrote outside a
+/// transaction and was stopped before logging (`storage::unlogged`), as they
+/// are stored now. A document is logged if the last entry about it since
+/// holds its revision, or, when it is gone, deletes it.
+pub fn log_unlogged_writes(storage: &StorageEngine, log: &crate::sync::log::SyncLog) {
+    use crate::sync::log::LogEntry;
+    use crate::sync::protocol::Operation;
+    if !log.is_active() {
+        return;
+    }
+    let (writes, records) = storage.unlogged_writes();
+    if records.is_empty() {
+        return;
+    }
+    // A record outlives its log entry by seconds. One older than what the
+    // log still holds was logged, and its entry pruned.
+    let end = log.current_sequence();
+    let oldest = log.oldest_sequence().unwrap_or(end + 1);
+    // Whether each document's revision is logged: `None` until an entry is
+    // about it.
+    let mut documents: std::collections::BTreeMap<
+        (String, String, String),
+        (bool, Option<LogEntry>),
+    > = Default::default();
+    let mut after = end;
+    for write in writes.into_iter().filter(|w| w.after + 1 >= oldest) {
+        after = after.min(write.after);
+        for key in write.keys {
+            let document = (write.database.clone(), write.collection.clone(), key);
+            documents.entry(document).or_default().0 |= write.deleted;
+        }
+    }
+    while after < end {
+        let run = log.get_entries_after(after, 1_000);
+        let Some(last) = run.last() else { break };
+        after = last.sequence;
+        for mut entry in run {
+            let document = (
+                std::mem::take(&mut entry.database),
+                std::mem::take(&mut entry.collection),
+                std::mem::take(&mut entry.key),
+            );
+            if entry.operation == Operation::TruncateCollection {
+                for (_, (_, last)) in documents
+                    .iter_mut()
+                    .filter(|((db, coll, _), _)| (db, coll) == (&document.0, &document.1))
+                {
+                    *last = Some(entry.clone());
+                }
+            } else if let Some((_, last)) = documents.get_mut(&document) {
+                *last = Some(entry);
+            }
+        }
+    }
+    let mut entries = Vec::new();
+    for ((database, collection, key), (deleted, last)) in documents {
+        let Ok(stored) = storage.get_collection(&format!("{database}:{collection}")) else {
+            continue;
+        };
+        let (operation, data) = match stored.get(&key) {
+            Ok(document) => {
+                let logged = last.and_then(|entry| {
+                    let data = serde_json::from_slice::<serde_json::Value>(&entry.data?).ok()?;
+                    data.get("_rev")?.as_str().map(str::to_string)
+                });
+                if logged.as_deref() == Some(document.rev.as_str()) {
+                    continue;
+                }
+                let data = serde_json::to_vec(&document.to_value()).ok();
+                (Operation::Update, data)
+            }
+            // Gone without a delete of ours: expired, or truncated.
+            Err(crate::error::DbError::DocumentNotFound(_)) if deleted => {
+                if last.is_some_and(|entry| entry.data.is_none()) {
+                    continue;
+                }
+                (Operation::Delete, None)
+            }
+            Err(_) => continue,
+        };
+        entries.push(LogEntry::new_op(database, collection, operation, key, data));
+    }
+    if !entries.is_empty() {
+        tracing::warn!(
+            "{} document(s) written and not logged before the last stop: logging them",
+            entries.len()
+        );
+        while !entries.is_empty() {
+            let rest = entries.split_off(entries.len().min(1_000));
+            log.append_batch(std::mem::replace(&mut entries, rest));
+        }
+    }
+    storage.forget_unlogged_writes(records);
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn create_router(
     storage: StorageEngine,
@@ -247,6 +342,7 @@ pub fn create_router(
                 Some(commit) => Some(commit.term),
                 None => writer.as_ref().and_then(|m| m.term_if_writer()),
             };
+            let _cascaded = crate::storage::unlogged::Unrelated::begin();
             log.append_batch(commit_entries(writes, term, commit.as_ref()));
             if let (Some(manager), Some(commit)) = (writer.as_ref(), commit) {
                 manager.note_late_commit(commit.term);
@@ -257,6 +353,7 @@ pub fn create_router(
     // place with has to be in the log to be taken back.
     if let Some(log) = replication_log.as_ref() {
         log_unlogged_commits(&storage, log);
+        log_unlogged_writes(&storage, log);
     }
 
     // On a cluster, a unique value is claimed on the writer node, not only

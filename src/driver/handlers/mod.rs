@@ -1552,6 +1552,20 @@ impl DriverHandler {
     /// Log a driver mutation to the replication log, mirroring the HTTP
     /// handlers' behavior (physical shard collections are partitioned, not
     /// replicated — same rule as `server/handlers/documents.rs`).
+    /// Held around a write that [`Self::log_replication`] logs next, so that
+    /// a process killed in between logs it when it starts again.
+    pub(crate) fn watch_log(
+        &self,
+        database: &str,
+        collection: &str,
+    ) -> Option<crate::storage::unlogged::Watch> {
+        let log = self.replication.as_ref()?;
+        if self.storage.is_physical_shard(database, collection) {
+            return None;
+        }
+        log.watch()
+    }
+
     pub(crate) fn log_replication(
         &self,
         database: &str,

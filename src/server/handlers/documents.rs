@@ -173,6 +173,22 @@ pub struct CopyShardRequest {
 
 // ==================== Handlers ====================
 
+/// Held around a write that is appended to the replication log next, so
+/// that a process killed in between logs it when it starts again. `None` for
+/// a sharded collection, whose documents are not logged.
+fn watch_log(
+    state: &AppState,
+    collection: &crate::storage::Collection,
+    database: &str,
+    name: &str,
+) -> Option<crate::storage::unlogged::Watch> {
+    let log = state.replication_log.as_ref()?;
+    if state.storage.is_physical_shard(database, name) || collection.get_shard_config().is_some() {
+        return None;
+    }
+    log.watch()
+}
+
 pub async fn insert_document(
     State(state): State<AppState>,
     claims: Option<axum::Extension<crate::server::auth::Claims>>,
@@ -310,6 +326,7 @@ pub async fn insert_document(
             .pop()
             .ok_or_else(|| DbError::InternalError("Missing inserted row".into()))?
     } else {
+        let _unlogged = watch_log(&state, &collection, &db_name, &coll_name);
         collection.insert(data)?
     };
     // A write to this node's copy of a shard, as its primary: the
@@ -1021,6 +1038,7 @@ pub async fn update_document(
     // Try update, or insert if upsert=true and document not found
     // Whether the write was an insert: triggers learn it from storage now
     // (card #1215).
+    let unlogged = watch_log(&state, &collection, &db_name, &coll_name);
     let (doc, _upserted) = if replace {
         (
             collection.replace_existing(&key, if_match.as_deref(), data.clone())?,
@@ -1042,6 +1060,7 @@ pub async fn update_document(
             },
         }
     };
+    drop(unlogged);
 
     if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
@@ -1151,7 +1170,10 @@ pub async fn delete_document(
             coordinator.check_primary(&db_name, &coll_name)?;
         }
     }
-    collection.delete(&key)?;
+    {
+        let _unlogged = watch_log(&state, &collection, &db_name, &coll_name);
+        collection.delete(&key)?;
+    }
     if state.storage.is_physical_shard(&db_name, &coll_name) {
         if let Some(ref coordinator) = state.shard_coordinator {
             coordinator

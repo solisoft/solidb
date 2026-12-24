@@ -242,6 +242,10 @@ impl<'a> QueryExecutor<'a> {
     /// Execute query and return full results with mutation statistics
     pub fn execute_with_stats(&self, query: &Query) -> DbResult<QueryExecutionResult> {
         let _reads = crate::storage::collection::index_drops::IndexReads::begin();
+        let _unlogged = match self.replication {
+            Some(log) if self.database.is_some() && query.has_mutations() => log.watch(),
+            _ => None,
+        };
         // Writes may inspect stored rows through uninstrumented writer handles.
         if self.document_reads.is_some() && query.has_mutations() {
             self.unmeasured_read();

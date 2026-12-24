@@ -71,6 +71,9 @@ pub mod sync {
             pub fn is_active(&self) -> bool {
                 false
             }
+            pub fn watch(&self) -> Option<()> {
+                None
+            }
             pub fn append(&self, _entry: LogEntry) -> u64 {
                 0
             }

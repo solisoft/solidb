@@ -1325,6 +1325,7 @@ async fn async_main(args: Args) -> anyhow::Result<()> {
                 solidb::storage::collection::flush_dirty_vector_indexes,
             )
             .await;
+            let _ = tokio::task::spawn_blocking(solidb::storage::unlogged::forget_logged).await;
         }
     });
 

@@ -1427,6 +1427,17 @@ impl StorageEngine {
         super::group_commit::forget_unlogged(&self.db, commit)
     }
 
+    /// The writes a previous run stored and may not have logged, and the
+    /// records to give [`Self::forget_unlogged_writes`] once they are.
+    pub fn unlogged_writes(&self) -> (Vec<super::unlogged::UnloggedWrite>, Vec<String>) {
+        super::unlogged::unlogged_writes(&self.db)
+    }
+
+    /// See [`Self::unlogged_writes`].
+    pub fn forget_unlogged_writes(&self, records: Vec<String>) {
+        super::unlogged::forget(&self.db, records)
+    }
+
     /// Say when the observer of [`Self::observe_cascades`] wants the writes
     /// of a transaction's commit, which it is told of whole: a commit
     /// copies its documents for it only while `listening` answers yes.

@@ -84,6 +84,17 @@ fn every_write_path_fires_the_trigger_once() {
         "FOR i IN 1..3 INSERT {_key: CONCAT('b', i)} INTO users",
     );
     sdbql(&storage, "UPDATE 'q1' WITH {n: 5} IN users");
+    // Several documents in one write, on a collection without an index.
+    sdbql(
+        &storage,
+        "FOR u IN users FILTER u._key IN ['b2', 'b3'] UPDATE u WITH {n: 6} IN users",
+    );
+    users
+        .update_batch(&[
+            ("b2".to_string(), json!({"n": 7})),
+            ("b3".to_string(), json!({"n": 7})),
+        ])
+        .unwrap();
     sdbql(&storage, "REMOVE 'b1' IN users");
     users
         .insert_batch(vec![json!({"_key": "batch1"}), json!({"_key": "batch2"})])
@@ -103,6 +114,10 @@ fn every_write_path_fires_the_trigger_once() {
             "insert batch2",
             "insert q1",
             "update api",
+            "update b2",
+            "update b2",
+            "update b3",
+            "update b3",
             "update q1",
         ]
     );

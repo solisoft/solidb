@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A server killed (`kill -9`, out of memory) between storing a write and logging it for replication sends that write to the other nodes when it starts again. The documents stayed on that node alone. With inserts of 3,000 documents, 2 of 24 kills left a whole insert on one node; none does now.
+- A bulk `UPDATE` in SDBQL fires the collection's triggers for each document when the collection has no secondary index. It fired none.
+
 ## [3.11.1](https://github.com/solisoft/solidb/compare/v3.11.0...v3.11.1) (2026-12-24)
 
 Fixes wrong results from queries run while an index is created, rebuilt or dropped, and writes cut when a server stops.

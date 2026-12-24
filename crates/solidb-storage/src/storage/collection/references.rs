@@ -219,6 +219,10 @@ impl Collection {
             return Ok(0);
         }
 
+        let keys: Vec<String> = match crate::storage::unlogged::watching() {
+            true => operations.iter().map(|o| o.key().to_string()).collect(),
+            false => Vec::new(),
+        };
         let mut prepared = crate::storage::group_commit::prepare(
             &self.db,
             operations,
@@ -238,6 +242,14 @@ impl Collection {
                 prepared.batch.delete_ks(&cf, extra);
             }
         }
+        crate::storage::unlogged::note(
+            &self.db,
+            &mut prepared.batch,
+            &self.name,
+            true,
+            keys.iter().map(String::as_str),
+        );
+        prepared.note_cascaded(&self.db);
         self.db
             .write(std::mem::take(&mut prepared.batch))
             .map_err(|e| DbError::InternalError(format!("Failed to delete document: {}", e)))?;

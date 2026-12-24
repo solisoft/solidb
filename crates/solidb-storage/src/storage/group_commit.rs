@@ -327,6 +327,23 @@ impl PreparedCommit {
         Ok(())
     }
 
+    /// Note in the batch that what the deletes cascaded into is not logged
+    /// yet, as the delete itself is (`super::unlogged`).
+    pub(super) fn note_cascaded(&mut self, db: &Arc<DB>) {
+        if !super::unlogged::watching() {
+            return;
+        }
+        let mut documents: std::collections::BTreeMap<_, Vec<&str>> = Default::default();
+        for write in &self.cascaded {
+            let name = format!("{}:{}", write.database, write.collection);
+            let keys = documents.entry((name, write.document.is_none()));
+            keys.or_default().push(&write.key);
+        }
+        for ((name, deleted), keys) in documents {
+            super::unlogged::note(db, &mut self.batch, &name, deleted, keys.into_iter());
+        }
+    }
+
     /// The batch is written: count it, release the locks, move the
     /// generations and publish the changes, then open the gates.
     pub fn finish(self) {

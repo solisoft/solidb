@@ -310,7 +310,16 @@ impl SyncLog {
             cache.pop_front();
         }
 
+        crate::storage::unlogged::logged(*seq);
         *seq
+    }
+
+    /// The writes this thread makes until the guard goes are ones it appends
+    /// here next: a process killed in between logs them when it starts again
+    /// (`storage::unlogged`). `None` while the log keeps no entries.
+    pub fn watch(&self) -> Option<crate::storage::unlogged::Watch> {
+        self.is_active()
+            .then(|| crate::storage::unlogged::Watch::begin(self.current_sequence()))
     }
 
     /// Log a document-level operation (insert/update/delete) for replication.
@@ -380,6 +389,7 @@ impl SyncLog {
             }
         }
 
+        crate::storage::unlogged::logged(*seq);
         *seq
     }
 

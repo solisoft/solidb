@@ -52,6 +52,7 @@ pub fn handle_insert(
                     obj.insert("_key".to_string(), serde_json::json!(k));
                 }
             }
+            let _unlogged = handler.watch_log(&database, &collection);
             match coll.insert_value(doc_data) {
                 Ok((key, value)) => {
                     handler.log_replication(
@@ -80,6 +81,7 @@ pub fn handle_update(
 ) -> Response {
     match handler.get_collection_for_write(&database, &collection) {
         Ok(coll) => {
+            let _unlogged = handler.watch_log(&database, &collection);
             let result = if merge {
                 // The stored document's fields with the given ones over them,
                 // read and written under the key's lock.
@@ -113,13 +115,16 @@ pub fn handle_delete(
     key: String,
 ) -> Response {
     match handler.get_collection_for_write(&database, &collection) {
-        Ok(coll) => match coll.delete(&key) {
-            Ok(_) => {
-                handler.log_replication(&database, &collection, Operation::Delete, &key, None);
-                Response::ok_empty()
+        Ok(coll) => {
+            let _unlogged = handler.watch_log(&database, &collection);
+            match coll.delete(&key) {
+                Ok(_) => {
+                    handler.log_replication(&database, &collection, Operation::Delete, &key, None);
+                    Response::ok_empty()
+                }
+                Err(e) => Response::error(DriverError::DatabaseError(e.to_string())),
             }
-            Err(e) => Response::error(DriverError::DatabaseError(e.to_string())),
-        },
+        }
         Err(e) => Response::error(e),
     }
 }
@@ -159,6 +164,7 @@ pub fn handle_bulk_insert(
     match handler.get_collection_for_write(&database, &collection) {
         Ok(coll) => {
             // Use batch insert for efficiency
+            let _unlogged = handler.watch_log(&database, &collection);
             match coll.insert_batch(documents) {
                 Ok(docs) => {
                     handler.log_replication_batch(&database, &collection, Operation::Insert, &docs);

@@ -75,6 +75,7 @@ pub async fn restore_collection(
     let log = state.replication_log.clone();
     let (db, name) = (db_name.clone(), coll_name.clone());
     let restored = tokio::task::spawn_blocking(move || {
+        let _unlogged = log.as_deref().and_then(|log| log.watch());
         let restored = collection.restore_as_of(at, req.keys.as_deref())?;
         if let Some(log) = log.as_deref() {
             let now = chrono::Utc::now().timestamp_millis() as u64;
