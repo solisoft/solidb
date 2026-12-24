@@ -515,3 +515,88 @@ async fn admin_password_child() {
     ])
     .await;
 }
+
+// ---------------------------------------------------------------- index autopilot
+
+#[test]
+fn the_autopilot_builds_an_index_and_measures_it() {
+    let on = [
+        ("SOLIDB_AUTOPILOT_DATABASE", "d"),
+        ("SOLIDB_AUTOPILOT_MIN_MS", "1"),
+    ];
+    for budget in ["100000000", "1"] {
+        let mut envs = on.to_vec();
+        envs.push(("SOLIDB_AUTOPILOT_BYTES", budget));
+        run_child("autopilot_child", &envs);
+    }
+}
+
+/// A slow filter repeated on the allowed database gets an index, and the
+/// report says what it gained; over the budget nothing is built. Another
+/// database is left alone.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "run by the_autopilot_builds_an_index_and_measures_it"]
+async fn autopilot_child() {
+    let Some(budget) = env("SOLIDB_AUTOPILOT_BYTES") else {
+        return;
+    };
+    let app = App::new();
+    for db in ["d", "other"] {
+        app.db(db, &["c"]).await;
+        let docs: Vec<Value> = (0..40_000)
+            .map(|i| json!({"_key": format!("k{i}"), "tenant": i, "pad": "x".repeat(100)}))
+            .collect();
+        let database = app.engine.get_database(db).unwrap();
+        let coll = database.get_collection("c").unwrap();
+        coll.insert_batch(docs).unwrap();
+    }
+    let read = |db: &str| {
+        post(
+            &format!("/_api/database/{db}/cursor"),
+            json!({"query": "FOR d IN c FILTER d.tenant == 7 RETURN d._key", "cache": false}),
+            200,
+            r#"["k7"]"#,
+        )
+    };
+    let trials = |db: &'static str| {
+        let app = &app;
+        async move {
+            let path = format!("/_api/database/{db}/query/advisor");
+            let (status, report) = app.json("GET", &path, Value::Null).await;
+            assert_eq!(status, 200, "{report}");
+            report["autopilot"]["trials"].clone()
+        }
+    };
+    let wanted: &[&str] = if budget == "1" {
+        &["skipped"]
+    } else {
+        &["validated", "unconfirmed"]
+    };
+    let mut trial = Value::Null;
+    for _ in 0..200 {
+        app.assert_rows(vec![read("d"), read("other")]).await;
+        trial = trials("d").await[0]["trial"].clone();
+        if wanted.iter().any(|w| trial["status"] == *w) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(
+        wanted.iter().any(|w| trial["status"] == *w),
+        "{wanted:?}: {trial}"
+    );
+    assert_eq!(trial["fields"], json!(["tenant"]), "{trial}");
+    let indexes = |db: &str| {
+        let database = app.engine.get_database(db).unwrap();
+        database.get_collection("c").unwrap().get_all_indexes()
+    };
+    if budget == "1" {
+        assert!(trial["error"].is_string(), "{trial}");
+        assert!(indexes("d").is_empty());
+    } else {
+        assert_eq!(trial["index"], json!(indexes("d")[0].name), "{trial}");
+        assert!(trial["after_ms"].is_number(), "{trial}");
+    }
+    assert_eq!(trials("other").await, json!([]));
+    assert!(indexes("other").is_empty());
+}

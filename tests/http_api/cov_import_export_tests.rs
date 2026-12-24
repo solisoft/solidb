@@ -341,3 +341,110 @@ async fn blob_uploads_refuse_a_document_collection() {
     ])
     .await;
 }
+
+/// A plain and a columnar collection come out as Parquet and as an Arrow
+/// stream, and go back in with the same documents.
+#[tokio::test(flavor = "multi_thread")]
+async fn typed_exports_round_trip_over_http() {
+    let app = App::new();
+    app.db("d", &["c"]).await;
+    let docs: Vec<Value> = (0..2500)
+        .map(|i| json!({"_key": format!("k{i:04}"), "n": i, "s": format!("text {i}")}))
+        .collect();
+    let c = app.engine.get_database("d").unwrap();
+    c.get_collection("c").unwrap().insert_batch(docs).unwrap();
+    let rows: Vec<Value> = (0..50).map(|i| json!({"n": i, "s": "x"})).collect();
+    app.assert_rows(vec![
+        post(
+            &format!("{D}/columnar"),
+            json!({"name": "col", "columns": [
+                {"name": "n", "type": "int64"},
+                {"name": "s", "type": "string"}
+            ]}),
+            200,
+            "",
+        ),
+        post(
+            &format!("{D}/columnar/col/insert"),
+            json!({ "rows": rows }),
+            200,
+            "",
+        ),
+    ])
+    .await;
+
+    let addr = app.serve().await;
+    let client = reqwest::Client::new();
+    for (format, extension, media) in [
+        ("parquet", "parquet", "application/vnd.apache.parquet"),
+        ("arrow", "arrows", "application/vnd.apache.arrow.stream"),
+    ] {
+        for (path, name, count) in [("collection/c", "c", 2500), ("columnar/col", "col", 50)] {
+            let answer = client
+                .get(format!("http://{addr}{D}/{path}/export?format={format}"))
+                .bearer_auth(&app.token)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status(), 200, "{path} {format}");
+            assert_eq!(answer.headers()["content-type"], media);
+            assert_eq!(
+                answer.headers()["content-disposition"],
+                format!("attachment; filename=\"{name}.{extension}\"")
+            );
+            let bytes = answer.bytes().await.unwrap();
+            let back = format!("{name}_{format}");
+            app.assert_rows(vec![
+                upload(
+                    &format!("{D}/collection/{back}/import"),
+                    file(&bytes),
+                    200,
+                    &format!(r#""count":{count}"#),
+                ),
+                get(
+                    &format!("{D}/collection/{back}/count"),
+                    200,
+                    &format!(r#""count":{count}"#),
+                ),
+            ])
+            .await;
+        }
+        app.assert_rows(vec![get(
+            &format!("{D}/document/c_{format}/k2499"),
+            200,
+            r#""s":"text 2499""#,
+        )])
+        .await;
+        // Again: every key is taken, and the answer says so.
+        let again = client
+            .get(format!(
+                "http://{addr}{D}/collection/c/export?format={format}"
+            ))
+            .bearer_auth(&app.token)
+            .send()
+            .await
+            .unwrap();
+        let bytes = again.bytes().await.unwrap();
+        app.assert_rows(vec![upload(
+            &format!("{D}/collection/c_{format}/import"),
+            file(&bytes),
+            200,
+            r#""failed":2500"#,
+        )])
+        .await;
+    }
+}
+
+/// A file that is one JSON object, and lines whose keys are taken.
+#[tokio::test(flavor = "multi_thread")]
+async fn import_counts_the_batches_it_could_not_write() {
+    let app = App::new();
+    app.db("d", &["c"]).await;
+    let import = format!("{D}/collection/c/import");
+    app.assert_rows(vec![
+        upload(&import, file(b"{\"_key\":\"a\"}\n"), 200, r#""count":1"#),
+        upload(&import, file(b"{\"_key\":\"a\"}\n"), 200, r#""failed":1"#),
+        get(&format!("{D}/collection/c/count"), 200, r#""count":1"#),
+    ])
+    .await;
+}

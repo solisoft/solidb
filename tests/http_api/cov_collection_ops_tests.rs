@@ -269,3 +269,44 @@ async fn enabling_shards_cannot_strand_existing_or_pending_rows() {
     ])
     .await;
 }
+
+/// A schema and its mode are properties too: each may change alone, and a
+/// schema that is not one changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn properties_set_the_schema_and_its_mode() {
+    let app = App::new();
+    app.db("d", &["c"]).await;
+    let props = format!("{C}/c/properties");
+    let doc = "/_api/database/d/document/c";
+    let schema = json!({
+        "type": "object",
+        "properties": {"age": {"type": "integer"}},
+        "required": ["age"]
+    });
+    app.assert_rows(vec![
+        put(
+            &props,
+            json!({"validationMode": "strict"}),
+            400,
+            "validationMode requires a schema",
+        ),
+        put(
+            &props,
+            json!({"schema": schema, "validationMode": "sometimes"}),
+            400,
+            "",
+        ),
+        put(&props, json!({"schema": {"type": 12}}), 400, ""),
+        post(doc, json!({"_key": "free", "age": "old"}), 200, "free"),
+        // No mode given: strict.
+        put(&props, json!({"schema": schema}), 200, "updated"),
+        post(doc, json!({"_key": "bad", "age": "old"}), 400, ""),
+        post(doc, json!({"_key": "good", "age": 4}), 200, "good"),
+        // The mode alone keeps the schema.
+        put(&props, json!({"validationMode": "off"}), 200, "updated"),
+        post(doc, json!({"_key": "off", "age": "old"}), 200, "off"),
+        put(&props, json!({"validationMode": "strict"}), 200, "updated"),
+        post(doc, json!({"_key": "bad", "age": "old"}), 400, ""),
+    ])
+    .await;
+}
