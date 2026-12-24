@@ -1,0 +1,43 @@
+name = "PLURALIZE"
+category = "string"
+signature = "PLURALIZE(count, singular, plural?)"
+summary = "Returns the singular or plural form for a count."
+since = "3.11.0"
+see_also = ["FORMAT", "TEMPLATE"]
+
+description = '''
+Returns `singular` when `|count| == 1`, otherwise returns `plural` when provided or `singular` with a trailing `s`. Returns `null` when `count` is `null`.
+'''
+
+notes = '''
+- Pass an explicit `plural` for irregular words.
+'''
+
+[[params]]
+name = "count"
+type = "number"
+desc = "Item count."
+
+[[params]]
+name = "singular"
+type = "string"
+desc = "Singular word form."
+
+[[params]]
+name = "plural"
+type = "string"
+optional = true
+desc = "Plural word form (default singular + 's')."
+
+[returns]
+type = "string"
+desc = "Selected singular or plural form."
+
+[[examples]]
+title = "Pluralize regular and irregular words"
+query = '''
+RETURN [PLURALIZE(1, "item"), PLURALIZE(3, "item"), PLURALIZE(2, "child", "children")]
+'''
+result = '''
+["item", "items", "children"]
+'''

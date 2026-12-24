@@ -121,8 +121,8 @@
   }
  ],
  "prev": {
-  "name": "IS_SIRET",
-  "href": "/docs/sdbql/functions/is_siret"
+  "name": "IS_SLUG",
+  "href": "/docs/sdbql/functions/is_slug"
  },
  "next": {
   "name": "IS_UUID",

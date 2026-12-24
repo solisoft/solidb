@@ -121,8 +121,8 @@
   }
  ],
  "prev": {
-  "name": "IS_EMAIL",
-  "href": "/docs/sdbql/functions/is_email"
+  "name": "IS_HEX_COLOR",
+  "href": "/docs/sdbql/functions/is_hex_color"
  },
  "next": {
   "name": "IS_IP",

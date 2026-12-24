@@ -1,0 +1,32 @@
+name = "BASE64URL_ENCODE"
+category = "crypto"
+signature = "BASE64URL_ENCODE(text)"
+summary = "Encodes text as URL-safe Base64 without padding."
+since = "3.11.0"
+see_also = ["BASE64URL_DECODE", "BASE64_ENCODE", "JWT_DECODE"]
+
+description = '''
+Uses the RFC 4648 URL-safe alphabet (`-` and `_` instead of `+` and `/`) and omits trailing `=` padding, matching JWT, OAuth/PKCE, and WebAuthn formats. Returns `null` when given `null`.
+'''
+
+notes = '''
+- Combine with `TO_JSON` to build compact pagination cursors for URLs.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "UTF-8 text to encode."
+
+[returns]
+type = "string"
+desc = "Unpadded Base64URL string, or null if input is null."
+
+[[examples]]
+title = "Encode a URL-safe token"
+query = '''
+RETURN BASE64URL_ENCODE("hello?world/1+2")
+'''
+result = '''
+"aGVsbG8_d29ybGQvMSsy"
+'''

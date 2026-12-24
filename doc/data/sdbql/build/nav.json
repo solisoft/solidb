@@ -1,11 +1,11 @@
 {
- "functions": 589,
+ "functions": 611,
  "categories": [
   {
    "slug": "string",
    "title": "Text",
    "icon": "fa-font",
-   "count": 62,
+   "count": 70,
    "href": "/docs/sdbql/functions/string"
   },
   {
@@ -19,7 +19,7 @@
    "slug": "validation",
    "title": "Validation and formats",
    "icon": "fa-circle-check",
-   "count": 27,
+   "count": 35,
    "href": "/docs/sdbql/functions/validation"
   },
   {
@@ -75,7 +75,7 @@
    "slug": "json",
    "title": "JSON",
    "icon": "fa-code",
-   "count": 10,
+   "count": 12,
    "href": "/docs/sdbql/functions/json"
   },
   {
@@ -96,7 +96,7 @@
    "slug": "crypto",
    "title": "Hashing and encoding",
    "icon": "fa-lock",
-   "count": 16,
+   "count": 20,
    "href": "/docs/sdbql/functions/crypto"
   },
   {

@@ -1,0 +1,38 @@
+name = "READING_TIME"
+category = "string"
+signature = "READING_TIME(text, wpm?)"
+summary = "Estimates reading time in minutes."
+since = "3.11.0"
+see_also = ["STRIP_MARKDOWN", "WORD_COUNT"]
+
+description = '''
+Strips Markdown syntax, counts words, divides by `wpm` (default `200`), and rounds up. Returns `0` for empty or blank text, at least `1` for any non-empty text, and `null` when given `null`.
+'''
+
+notes = '''
+- `wpm` must be a positive number.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Plain text or Markdown content."
+
+[[params]]
+name = "wpm"
+type = "number"
+optional = true
+desc = "Reading speed in words per minute (default 200)."
+
+[returns]
+type = "number"
+desc = "Estimated reading time in minutes."
+
+[[examples]]
+title = "Estimate reading time"
+query = '''
+RETURN [READING_TIME(""), READING_TIME("one two three")]
+'''
+result = '''
+[0, 1]
+'''

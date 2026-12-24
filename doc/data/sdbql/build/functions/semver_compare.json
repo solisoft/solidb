@@ -116,8 +116,8 @@
   }
  ],
  "prev": {
-  "name": "QUERY_STRING",
-  "href": "/docs/sdbql/functions/query_string"
+  "name": "REGISTERABLE_DOMAIN",
+  "href": "/docs/sdbql/functions/registerable_domain"
  },
  "next": {
   "name": "SEMVER_SATISFIES",

@@ -72,6 +72,18 @@ class BlogController < Controller
   def posts
     return [
       {
+        "slug": "chaos-testing-solidb-with-faults",
+        "title": "How we chaos-test SoliDB's replication, sharding, and durability",
+        "date": "2026-12-23",
+        "display_date": "December 23, 2026",
+        "summary": "Inside faults/, SoliDB's standalone black-box chaos harness: crash and LazyFS "
+        + "power-loss tests, torn WAL corruption, Elle isolation checks, TCP relay partitions, "
+        + "shard migrations, and zero-fallback chaos verification for documents, blobs, and columnar "
+        + "collections — plus how it cut writer-cut failover from 11.5 s to 7.5 s.",
+        "tags": ["Reliability", "Chaos testing", "Clustering"],
+        "read_minutes": 10
+      },
+      {
         "slug": "splitting-solidb-into-eight-crates",
         "title": "Splitting a 220,000-line Rust database into eight crates",
         "date": "2026-11-29",

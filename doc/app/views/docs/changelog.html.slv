@@ -24,7 +24,45 @@
   <!-- Unreleased -->
   <section id="unreleased" class="mb-16 scroll-mt-24">
     <h2 class="text-3xl font-bold text-white mb-4">Unreleased</h2>
-    <p>No unreleased changes yet.</p>
+    <p>Adds 22 web-development SDBQL functions covering HTML escaping, Base64URL/JWT/constant-time comparison, email and URL normalization, validation, Markdown stripping, reading time, initials, privacy masking, and pluralization.</p>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Security and authentication</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Escape and unescape HTML entities with <a href="/docs/sdbql/functions/escape_html" class="text-cyan-400 hover:underline">ESCAPE_HTML</a> and <a href="/docs/sdbql/functions/unescape_html" class="text-cyan-400 hover:underline">UNESCAPE_HTML</a>.</li>
+      <li>Encode and decode RFC 4648 unpadded URL-safe Base64 with <a href="/docs/sdbql/functions/base64url_encode" class="text-cyan-400 hover:underline">BASE64URL_ENCODE</a> and <a href="/docs/sdbql/functions/base64url_decode" class="text-cyan-400 hover:underline">BASE64URL_DECODE</a>.</li>
+      <li>Reject unsafe URL schemes (<code>javascript:</code>, <code>vbscript:</code>, <code>data:</code>, <code>file:</code>) with <a href="/docs/sdbql/functions/is_safe_url" class="text-cyan-400 hover:underline">IS_SAFE_URL</a>.</li>
+      <li>Inspect JWT headers and payloads without signature verification using <a href="/docs/sdbql/functions/jwt_decode" class="text-cyan-400 hover:underline">JWT_DECODE</a>.</li>
+      <li>Compare webhook signatures and tokens in constant time using <a href="/docs/sdbql/functions/constant_time_eq" class="text-cyan-400 hover:underline">CONSTANT_TIME_EQ</a>.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Emails, URLs and domains</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Canonicalize email addresses for duplicate detection with <a href="/docs/sdbql/functions/normalize_email" class="text-cyan-400 hover:underline">NORMALIZE_EMAIL</a>.</li>
+      <li>Strip tracking parameters, remove fragments, sort query parameters, and drop trailing slashes with <a href="/docs/sdbql/functions/normalize_url" class="text-cyan-400 hover:underline">NORMALIZE_URL</a>.</li>
+      <li>Extract the registerable domain (eTLD+1) with <a href="/docs/sdbql/functions/registerable_domain" class="text-cyan-400 hover:underline">REGISTERABLE_DOMAIN</a> and resolve relative URLs with <a href="/docs/sdbql/functions/url_join" class="text-cyan-400 hover:underline">URL_JOIN</a>.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Validation and lenient JSON parsing</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Check and safely parse JSON text without aborting a query with <a href="/docs/sdbql/functions/is_json" class="text-cyan-400 hover:underline">IS_JSON</a> and <a href="/docs/sdbql/functions/try_parse_json" class="text-cyan-400 hover:underline">TRY_PARSE_JSON</a>.</li>
+      <li>Validate domain names, lowercase URL slugs, and CSS hex colors with <a href="/docs/sdbql/functions/is_domain" class="text-cyan-400 hover:underline">IS_DOMAIN</a>, <a href="/docs/sdbql/functions/is_slug" class="text-cyan-400 hover:underline">IS_SLUG</a>, and <a href="/docs/sdbql/functions/is_hex_color" class="text-cyan-400 hover:underline">IS_HEX_COLOR</a>.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">UI, CMS and privacy</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>Flatten Markdown to plain text with <a href="/docs/sdbql/functions/strip_markdown" class="text-cyan-400 hover:underline">STRIP_MARKDOWN</a> and estimate reading time in minutes with <a href="/docs/sdbql/functions/reading_time" class="text-cyan-400 hover:underline">READING_TIME</a>.</li>
+      <li>Generate avatar initials with <a href="/docs/sdbql/functions/initials" class="text-cyan-400 hover:underline">INITIALS</a> and pick singular/plural forms with <a href="/docs/sdbql/functions/pluralize" class="text-cyan-400 hover:underline">PLURALIZE</a>.</li>
+      <li>Apply privacy-friendly masks with <a href="/docs/sdbql/functions/mask_email" class="text-cyan-400 hover:underline">MASK_EMAIL</a> and <a href="/docs/sdbql/functions/mask_phone" class="text-cyan-400 hover:underline">MASK_PHONE</a>.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Cluster and SQL fixes</h3>
+    <ul class="list-disc pl-6 space-y-2">
+      <li>A replica no longer keeps the fields a document lost on its origin. Copies that already differ are corrected by the next write to the document.</li>
+      <li>A commit from a writer node that was paused before logging it is set aside whole. The other nodes could apply part of its transaction.</li>
+      <li>A transaction that the writer node stored just before it was killed is replicated or undone at its next start. It used to stay on that node alone.</li>
+      <li>A writer node that steps down stays down. A late renewal answer could elect it again and prolong the outage.</li>
+      <li><code>COLLECTION_COUNT</code> stays exact when a server stops during writes, and when a collection is recounted during writes.</li>
+      <li>SQL refuses a function name that SDBQL cannot read, with an error that names it.</li>
+      <li>SQL runs a subquery without <code>FROM</code>, such as <code>SELECT (SELECT 1) FROM t</code>.</li>
+      <li>Queries with subqueries nested in <code>JOIN</code> conditions no longer take exponential time to parse.</li>
+    </ul>
+    <h3 class="text-xl font-semibold text-white mt-6 mb-2">Try it in the browser</h3>
+    <p>The <a href="/playground" class="text-cyan-400 hover:underline">playground</a> runs SoliDB compiled to WebAssembly in your browser: SDBQL, SQL, documents, graphs and indexes, on your own JSON or CSV files. Nothing is sent to a server, and the data is kept in the browser.</p>
   </section>
 
   <!-- 3.10.0 -->

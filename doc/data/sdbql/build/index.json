@@ -1,6 +1,6 @@
 {
- "functions": 589,
- "names": 665,
+ "functions": 611,
+ "names": 687,
  "categories": [
   {
    "slug": "string",
@@ -9,7 +9,7 @@
    "summary_html": "Build, cut, pad, case and format text; search and replace with patterns and regular expressions.",
    "icon": "fa-font",
    "href": "/docs/sdbql/functions/string",
-   "count": 62,
+   "count": 70,
    "functions": [
     {
      "name": "BUILD_URL",
@@ -153,6 +153,17 @@
      ]
     },
     {
+     "name": "ESCAPE_HTML",
+     "href": "/docs/sdbql/functions/escape_html",
+     "signature": "ESCAPE_HTML(text)",
+     "summary": "Escapes HTML special characters to entities.",
+     "summary_html": "Escapes HTML special characters to entities.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "FIND_FIRST",
      "href": "/docs/sdbql/functions/find_first",
      "signature": "FIND_FIRST(text, search, start?, end?)",
@@ -195,6 +206,17 @@
      "signature": "HUMAN_BYTES(bytes, binary?, decimals?)",
      "summary": "Writes a number of bytes as a readable size, such as 1.5 MB.",
      "summary_html": "Writes a number of bytes as a readable size, such as <code>1.5 MB</code>.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "INITIALS",
+     "href": "/docs/sdbql/functions/initials",
+     "signature": "INITIALS(name, max_len?)",
+     "summary": "Extracts uppercase initials from a name.",
+     "summary_html": "Extracts uppercase initials from a name.",
      "aliases": [],
      "forms": [
       "function"
@@ -281,6 +303,28 @@
      ]
     },
     {
+     "name": "MASK_EMAIL",
+     "href": "/docs/sdbql/functions/mask_email",
+     "signature": "MASK_EMAIL(email)",
+     "summary": "Masks an email address for privacy-friendly display.",
+     "summary_html": "Masks an email address for privacy-friendly display.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "MASK_PHONE",
+     "href": "/docs/sdbql/functions/mask_phone",
+     "signature": "MASK_PHONE(phone)",
+     "summary": "Masks a phone number keeping only the trailing digits.",
+     "summary_html": "Masks a phone number keeping only the trailing digits.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "NORMALIZE_UNICODE",
      "href": "/docs/sdbql/functions/normalize_unicode",
      "signature": "NORMALIZE_UNICODE(text, form?)",
@@ -345,6 +389,28 @@
      "signature": "PARSE_CSV(text, delimiter?)",
      "summary": "Parses CSV records into arrays of strings.",
      "summary_html": "Parses CSV records into arrays of strings.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "PLURALIZE",
+     "href": "/docs/sdbql/functions/pluralize",
+     "signature": "PLURALIZE(count, singular, plural?)",
+     "summary": "Returns the singular or plural form for a count.",
+     "summary_html": "Returns the singular or plural form for a count.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "READING_TIME",
+     "href": "/docs/sdbql/functions/reading_time",
+     "signature": "READING_TIME(text, wpm?)",
+     "summary": "Estimates reading time in minutes.",
+     "summary_html": "Estimates reading time in minutes.",
      "aliases": [],
      "forms": [
       "function"
@@ -562,6 +628,17 @@
      ]
     },
     {
+     "name": "STRIP_MARKDOWN",
+     "href": "/docs/sdbql/functions/strip_markdown",
+     "signature": "STRIP_MARKDOWN(text)",
+     "summary": "Removes common Markdown syntax to produce plain text.",
+     "summary_html": "Removes common Markdown syntax to produce plain text.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "SUBSTITUTE",
      "href": "/docs/sdbql/functions/substitute",
      "signature": "SUBSTITUTE(text, search, replace?, limit?)",
@@ -683,6 +760,17 @@
      "signature": "UNACCENT(text)",
      "summary": "Removes the accents from Latin letters and leaves everything else as it is.",
      "summary_html": "Removes the accents from Latin letters and leaves everything else as it is.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "UNESCAPE_HTML",
+     "href": "/docs/sdbql/functions/unescape_html",
+     "signature": "UNESCAPE_HTML(text)",
+     "summary": "Decodes common and numeric HTML entities.",
+     "summary_html": "Decodes common and numeric HTML entities.",
      "aliases": [],
      "forms": [
       "function"
@@ -1034,7 +1122,7 @@
    "summary_html": "Recognise and normalise emails, URLs, phone numbers, IP addresses, IBANs, versions and other formatted values.",
    "icon": "fa-circle-check",
    "href": "/docs/sdbql/functions/validation",
-   "count": 27,
+   "count": 35,
    "functions": [
     {
      "name": "CIDR_CONTAINS",
@@ -1081,6 +1169,17 @@
      ]
     },
     {
+     "name": "IS_DOMAIN",
+     "href": "/docs/sdbql/functions/is_domain",
+     "signature": "IS_DOMAIN(text)",
+     "summary": "Checks whether a string is a valid domain name.",
+     "summary_html": "Checks whether a string is a valid domain name.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "IS_EAN",
      "href": "/docs/sdbql/functions/is_ean",
      "signature": "IS_EAN(value)",
@@ -1097,6 +1196,17 @@
      "signature": "IS_EMAIL(value)",
      "summary": "Tells whether a value is text shaped like an email address.",
      "summary_html": "Tells whether a value is text shaped like an email address.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "IS_HEX_COLOR",
+     "href": "/docs/sdbql/functions/is_hex_color",
+     "signature": "IS_HEX_COLOR(text)",
+     "summary": "Checks whether a string is a CSS hex color.",
+     "summary_html": "Checks whether a string is a CSS hex color.",
      "aliases": [],
      "forms": [
       "function"
@@ -1191,6 +1301,17 @@
      ]
     },
     {
+     "name": "IS_SAFE_URL",
+     "href": "/docs/sdbql/functions/is_safe_url",
+     "signature": "IS_SAFE_URL(url)",
+     "summary": "Checks that a URL does not use an unsafe scheme.",
+     "summary_html": "Checks that a URL does not use an unsafe scheme.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "IS_SIREN",
      "href": "/docs/sdbql/functions/is_siren",
      "signature": "IS_SIREN(value)",
@@ -1207,6 +1328,17 @@
      "signature": "IS_SIRET(value)",
      "summary": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
      "summary_html": "Tells whether a value is a well-formed SIRET, the fourteen-digit number of a French company's establishment.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "IS_SLUG",
+     "href": "/docs/sdbql/functions/is_slug",
+     "signature": "IS_SLUG(text)",
+     "summary": "Checks whether a string is a lowercase URL slug.",
+     "summary_html": "Checks whether a string is a lowercase URL slug.",
      "aliases": [],
      "forms": [
       "function"
@@ -1257,11 +1389,33 @@
      ]
     },
     {
+     "name": "NORMALIZE_EMAIL",
+     "href": "/docs/sdbql/functions/normalize_email",
+     "signature": "NORMALIZE_EMAIL(email)",
+     "summary": "Normalizes an email address for deduplication.",
+     "summary_html": "Normalizes an email address for deduplication.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "NORMALIZE_PHONE",
      "href": "/docs/sdbql/functions/normalize_phone",
      "signature": "NORMALIZE_PHONE(text, country?, format?)",
      "summary": "Rewrites a phone number in one standard form, E.164 by default, or returns null when it is not a valid number.",
      "summary_html": "Rewrites a phone number in one standard form, E.164 by default, or returns <code>null</code> when it is not a valid number.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "NORMALIZE_URL",
+     "href": "/docs/sdbql/functions/normalize_url",
+     "signature": "NORMALIZE_URL(url)",
+     "summary": "Normalizes a URL by removing tracking parameters and fragments.",
+     "summary_html": "Normalizes a URL by removing tracking parameters and fragments.",
      "aliases": [],
      "forms": [
       "function"
@@ -1312,6 +1466,17 @@
      ]
     },
     {
+     "name": "REGISTERABLE_DOMAIN",
+     "href": "/docs/sdbql/functions/registerable_domain",
+     "signature": "REGISTERABLE_DOMAIN(url_or_host)",
+     "summary": "Extracts the registerable domain (eTLD+1) from a URL or hostname.",
+     "summary_html": "Extracts the registerable domain (eTLD+1) from a URL or hostname.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
      "name": "SEMVER_COMPARE",
      "href": "/docs/sdbql/functions/semver_compare",
      "signature": "SEMVER_COMPARE(a, b)",
@@ -1328,6 +1493,17 @@
      "signature": "SEMVER_SATISFIES(version, range)",
      "summary": "Tells whether a semantic version falls inside a range written the way npm writes them.",
      "summary_html": "Tells whether a semantic version falls inside a range written the way npm writes them.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "URL_JOIN",
+     "href": "/docs/sdbql/functions/url_join",
+     "signature": "URL_JOIN(base, path)",
+     "summary": "Resolves a relative URL against a base URL.",
+     "summary_html": "Resolves a relative URL against a base URL.",
      "aliases": [],
      "forms": [
       "function"
@@ -4433,8 +4609,19 @@
    "summary_html": "Parse and write JSON text, follow a JSON Pointer, apply a patch.",
    "icon": "fa-code",
    "href": "/docs/sdbql/functions/json",
-   "count": 10,
+   "count": 12,
    "functions": [
+    {
+     "name": "IS_JSON",
+     "href": "/docs/sdbql/functions/is_json",
+     "signature": "IS_JSON(text)",
+     "summary": "Checks whether a string is valid JSON.",
+     "summary_html": "Checks whether a string is valid JSON.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
     {
      "name": "JSON_DIFF",
      "href": "/docs/sdbql/functions/json_diff",
@@ -4544,6 +4731,17 @@
      "signature": "MERGE_PATCH(document, patch)",
      "summary": "Applies an RFC 7386 merge patch: objects merge key by key, and a null in the patch removes the key.",
      "summary_html": "Applies an RFC 7386 merge patch: objects merge key by key, and a <code>null</code> in the patch removes the key.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "TRY_PARSE_JSON",
+     "href": "/docs/sdbql/functions/try_parse_json",
+     "signature": "TRY_PARSE_JSON(text)",
+     "summary": "Parses a JSON string and returns null on failure.",
+     "summary_html": "Parses a JSON string and returns null on failure.",
      "aliases": [],
      "forms": [
       "function"
@@ -4845,7 +5043,7 @@
    "summary_html": "Digests, HMAC, password hashes, Base64 and hexadecimal.",
    "icon": "fa-lock",
    "href": "/docs/sdbql/functions/crypto",
-   "count": 16,
+   "count": 20,
    "functions": [
     {
      "name": "ARGON2_HASH",
@@ -4864,6 +5062,28 @@
      "signature": "ARGON2_VERIFY(hash, password)",
      "summary": "Tells whether a password matches a stored Argon2 hash in PHC string format.",
      "summary_html": "Tells whether a password matches a stored Argon2 hash in PHC string format.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "BASE64URL_DECODE",
+     "href": "/docs/sdbql/functions/base64url_decode",
+     "signature": "BASE64URL_DECODE(encoded)",
+     "summary": "Decodes URL-safe Base64 text.",
+     "summary_html": "Decodes URL-safe Base64 text.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "BASE64URL_ENCODE",
+     "href": "/docs/sdbql/functions/base64url_encode",
+     "signature": "BASE64URL_ENCODE(text)",
+     "summary": "Encodes text as URL-safe Base64 without padding.",
+     "summary_html": "Encodes text as URL-safe Base64 without padding.",
      "aliases": [],
      "forms": [
       "function"
@@ -4901,6 +5121,17 @@
      "signature": "BCRYPT_VERIFY(hash, password)",
      "summary": "Tells whether a password matches a stored bcrypt hash, for accounts imported from a system that hashed with bcrypt.",
      "summary_html": "Tells whether a password matches a stored bcrypt hash, for accounts imported from a system that hashed with bcrypt.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "CONSTANT_TIME_EQ",
+     "href": "/docs/sdbql/functions/constant_time_eq",
+     "signature": "CONSTANT_TIME_EQ(a, b)",
+     "summary": "Compares two strings in constant time.",
+     "summary_html": "Compares two strings in constant time.",
      "aliases": [],
      "forms": [
       "function"
@@ -4982,6 +5213,17 @@
      "signature": "HMAC_SHA512(key, message)",
      "summary": "Returns the HMAC-SHA512 signature of a message under a secret key, as 128 lower-case hexadecimal characters.",
      "summary_html": "Returns the HMAC-SHA512 signature of a message under a secret key, as 128 lower-case hexadecimal characters.",
+     "aliases": [],
+     "forms": [
+      "function"
+     ]
+    },
+    {
+     "name": "JWT_DECODE",
+     "href": "/docs/sdbql/functions/jwt_decode",
+     "signature": "JWT_DECODE(token)",
+     "summary": "Decodes a JWT header and payload without verifying the signature.",
+     "summary_html": "Decodes a JWT header and payload without verifying the signature.",
      "aliases": [],
      "forms": [
       "function"
@@ -6968,6 +7210,8 @@
   "average_if": "avg_if",
   "avg": "avg",
   "avg_if": "avg_if",
+  "base64url_decode": "base64url_decode",
+  "base64url_encode": "base64url_encode",
   "base64_decode": "base64_decode",
   "base64_encode": "base64_encode",
   "bcrypt_verify": "bcrypt_verify",
@@ -7018,6 +7262,7 @@
   "concat_separator": "concat_separator",
   "concat_ws": "concat_separator",
   "connected_components": "connected_components",
+  "constant_time_eq": "constant_time_eq",
   "contains": "contains",
   "contains_all": "contains_all",
   "contains_any": "contains_any",
@@ -7137,6 +7382,7 @@
   "encode_uri_component": "encode_uri",
   "ends_with": "ends_with",
   "entries": "entries",
+  "escape_html": "escape_html",
   "every": "every",
   "exists": "exists",
   "exp": "exp",
@@ -7225,6 +7471,7 @@
   "index_by": "index_by",
   "index_of": "index_of",
   "initcap": "title_case",
+  "initials": "initials",
   "interleave": "interleave",
   "intersection": "intersection",
   "intersection_count": "intersection_count",
@@ -7240,9 +7487,11 @@
   "is_datestring": "is_date",
   "is_datetime": "is_date",
   "is_document": "is_object",
+  "is_domain": "is_domain",
   "is_ean": "is_ean",
   "is_email": "is_email",
   "is_empty": "is_empty",
+  "is_hex_color": "is_hex_color",
   "is_iban": "is_iban",
   "is_int": "is_integer",
   "is_integer": "is_integer",
@@ -7250,6 +7499,7 @@
   "is_ipv4": "is_ipv4",
   "is_ipv6": "is_ipv6",
   "is_isbn": "is_isbn",
+  "is_json": "is_json",
   "is_key": "is_key",
   "is_list": "is_array",
   "is_nir": "is_nir",
@@ -7259,9 +7509,11 @@
   "is_object": "is_object",
   "is_phone": "is_phone",
   "is_postcode": "is_postcode",
+  "is_safe_url": "is_safe_url",
   "is_same_collection": "is_same_collection",
   "is_siren": "is_siren",
   "is_siret": "is_siret",
+  "is_slug": "is_slug",
   "is_string": "is_string",
   "is_url": "is_url",
   "is_uuid": "is_uuid",
@@ -7278,6 +7530,7 @@
   "json_schema_valid": "json_schema_valid",
   "json_stringify": "json_stringify",
   "json_stringify_pretty": "json_stringify_pretty",
+  "jwt_decode": "jwt_decode",
   "kebab_case": "kebab_case",
   "keep": "keep",
   "keep_recursive": "keep_recursive",
@@ -7313,6 +7566,8 @@
   "map_keys": "map_keys",
   "map_values": "map_values",
   "mask": "mask",
+  "mask_email": "mask_email",
+  "mask_phone": "mask_phone",
   "matches": "matches",
   "match_seq": "match_seq",
   "max": "max",
@@ -7349,8 +7604,10 @@
   "ngram_positional_similarity": "ngram_positional_similarity",
   "ngram_similarity": "ngram_similarity",
   "none": "none",
+  "normalize_email": "normalize_email",
   "normalize_phone": "normalize_phone",
   "normalize_unicode": "normalize_unicode",
+  "normalize_url": "normalize_url",
   "not_null": "coalesce",
   "now": "date_now",
   "now_iso": "now_iso",
@@ -7389,6 +7646,7 @@
   "pi": "pi",
   "pick_by": "pick_by",
   "pivot": "pivot",
+  "pluralize": "pluralize",
   "pop": "pop",
   "position": "position",
   "pow": "pow",
@@ -7410,6 +7668,7 @@
   "rank": "rank",
   "rate": "rate",
   "ratio_to_report": "ratio_to_report",
+  "reading_time": "reading_time",
   "redact": "redact",
   "reduce": "reduce",
   "regex_capture": "regex_capture",
@@ -7420,6 +7679,7 @@
   "regex_replace": "regex_replace",
   "regex_split": "regex_split",
   "regex_test": "regex_test",
+  "registerable_domain": "registerable_domain",
   "regr_intercept": "regr_intercept",
   "regr_r2": "regr_r2",
   "regr_slope": "regr_slope",
@@ -7494,6 +7754,7 @@
   "stddev_sample": "stddev_sample",
   "string_agg": "string_agg",
   "strip_html": "strip_html",
+  "strip_markdown": "strip_markdown",
   "substitute": "substitute",
   "substr": "substring",
   "substring": "substring",
@@ -7542,6 +7803,7 @@
   "truncate_words": "truncate_words",
   "try": "try",
   "try_cast": "try_cast",
+  "try_parse_json": "try_parse_json",
   "typename": "typename",
   "typeof": "typename",
   "type_of": "typename",
@@ -7549,6 +7811,7 @@
   "ulid": "ulid",
   "ulid_timestamp": "ulid_timestamp",
   "unaccent": "unaccent",
+  "unescape_html": "unescape_html",
   "unflatten_object": "unflatten_object",
   "union": "union",
   "union_count": "union_count",
@@ -7563,6 +7826,7 @@
   "upper": "upper",
   "url_decode": "url_decode",
   "url_encode": "encode_uri",
+  "url_join": "url_join",
   "uuid": "uuid",
   "uuidv4": "uuid",
   "uuidv5": "uuidv5",

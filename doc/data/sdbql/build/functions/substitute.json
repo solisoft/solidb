@@ -158,8 +158,8 @@
   }
  ],
  "prev": {
-  "name": "STRIP_HTML",
-  "href": "/docs/sdbql/functions/strip_html"
+  "name": "STRIP_MARKDOWN",
+  "href": "/docs/sdbql/functions/strip_markdown"
  },
  "next": {
   "name": "SUBSTRING",

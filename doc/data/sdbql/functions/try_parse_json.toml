@@ -1,0 +1,32 @@
+name = "TRY_PARSE_JSON"
+category = "json"
+signature = "TRY_PARSE_JSON(text)"
+summary = "Parses a JSON string and returns null on failure."
+since = "3.11.0"
+see_also = ["IS_JSON", "JSON_PARSE", "TRY_CAST"]
+
+description = '''
+Lenient counterpart to `JSON_PARSE`: parses valid JSON text into its value and returns `null` instead of raising an error if the input is malformed or not a string.
+'''
+
+notes = '''
+- Prevents a single corrupted document from failing an entire query.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "JSON text to parse."
+
+[returns]
+type = "any"
+desc = "Parsed JSON value, or null on failure."
+
+[[examples]]
+title = "Parse safely with fallback"
+query = '''
+RETURN [TRY_PARSE_JSON("[1,2]"), TRY_PARSE_JSON("{bad")]
+'''
+result = '''
+[[1, 2], null]
+'''

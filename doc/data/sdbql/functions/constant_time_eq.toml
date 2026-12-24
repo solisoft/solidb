@@ -1,0 +1,37 @@
+name = "CONSTANT_TIME_EQ"
+category = "crypto"
+signature = "CONSTANT_TIME_EQ(a, b)"
+summary = "Compares two strings in constant time."
+since = "3.11.0"
+see_also = ["HMAC_SHA256", "HMAC_SHA512"]
+
+description = '''
+Performs a byte-wise XOR accumulation across both strings without returning early on a mismatch, suitable for comparing webhook signatures or API tokens. Returns `false` if either argument is not a string.
+'''
+
+notes = '''
+- Combine with `HMAC_SHA256` when checking request signatures.
+'''
+
+[[params]]
+name = "a"
+type = "string"
+desc = "First string."
+
+[[params]]
+name = "b"
+type = "string"
+desc = "Second string."
+
+[returns]
+type = "boolean"
+desc = "true if both strings are identical."
+
+[[examples]]
+title = "Compare two signatures"
+query = '''
+RETURN CONSTANT_TIME_EQ("abc", "abc")
+'''
+result = '''
+true
+'''

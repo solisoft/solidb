@@ -1,0 +1,32 @@
+name = "IS_HEX_COLOR"
+category = "validation"
+signature = "IS_HEX_COLOR(text)"
+summary = "Checks whether a string is a CSS hex color."
+since = "3.11.0"
+see_also = ["IS_SLUG", "IS_DOMAIN"]
+
+description = '''
+Matches `#RGB`, `#RGBA`, `#RRGGBB`, and `#RRGGBBAA` with case-insensitive hexadecimal digits.
+'''
+
+notes = '''
+- The leading `#` is required.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Color string to validate."
+
+[returns]
+type = "boolean"
+desc = "true if the text is a valid CSS hex color."
+
+[[examples]]
+title = "Validate CSS hex colors"
+query = '''
+RETURN [IS_HEX_COLOR("#fff"), IS_HEX_COLOR("#1A2b3C80"), IS_HEX_COLOR("fff")]
+'''
+result = '''
+[true, true, false]
+'''

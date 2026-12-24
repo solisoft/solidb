@@ -1,0 +1,86 @@
+{
+ "name": "STRIP_MARKDOWN",
+ "slug": "strip_markdown",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Removes common Markdown syntax to produce plain text.",
+ "summary_html": "Removes common Markdown syntax to produce plain text.",
+ "signatures": [
+  {
+   "text": "STRIP_MARKDOWN(text)",
+   "html": "<span class=\"sg-fn\">STRIP_MARKDOWN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Markdown text to flatten."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Plain text, or null if input is null."
+ },
+ "description_html": "<p>Strips code fences, headings, blockquotes, list markers, horizontal rules, inline code backticks, bold/italic/strikethrough markers, and converts images and links to their alt/label text. Returns <code>null</code> when given <code>null</code>.</p>",
+ "notes_html": "<ul><li>Code, in a fence or between backticks, is copied as it is written.</li><li><code>_</code> and <code>*</code> inside a word or a product are text: <code>my_var_name</code> and <code>2*3*4</code> are unchanged. A backslash escape (<code>\\*</code>) gives the character.</li><li><code>[text][label]</code> is a link only when the text defines <code>[label]: url</code>. HTML tags are kept: see <code>STRIP_HTML</code>.</li><li>Useful for generating search snippets, meta descriptions, and previews from Markdown content.</li></ul>",
+ "examples": [
+  {
+   "title": "Flatten Markdown for a preview",
+   "text_html": "",
+   "query": "RETURN STRIP_MARKDOWN(\"# Title\\n\\nHello **world** with [link](https://example.com).\")",
+   "bind": [],
+   "result": "\"Title\\n\\nHello world with link.\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Names and code keep their characters",
+   "text_html": "",
+   "query": "RETURN STRIP_MARKDOWN(\"Set **my_var_name** to `a_b * 2`, or _leave it_.\")",
+   "bind": [],
+   "result": "\"Set my_var_name to a_b * 2, or leave it.\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "STRIP_HTML",
+   "href": "/docs/sdbql/functions/strip_html",
+   "summary": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own.",
+   "summary_html": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own."
+  },
+  {
+   "name": "READING_TIME",
+   "href": "/docs/sdbql/functions/reading_time",
+   "summary": "Estimates reading time in minutes.",
+   "summary_html": "Estimates reading time in minutes."
+  },
+  {
+   "name": "TRUNCATE_WORDS",
+   "href": "/docs/sdbql/functions/truncate_words",
+   "summary": "Keeps the first words of a string.",
+   "summary_html": "Keeps the first words of a string."
+  }
+ ],
+ "prev": {
+  "name": "STRIP_HTML",
+  "href": "/docs/sdbql/functions/strip_html"
+ },
+ "next": {
+  "name": "SUBSTITUTE",
+  "href": "/docs/sdbql/functions/substitute"
+ }
+}

@@ -765,6 +765,9 @@
   .flex-1 {
     flex: 1;
   }
+  .flex-shrink {
+    flex-shrink: 1;
+  }
   .flex-shrink-0 {
     flex-shrink: 0;
   }
@@ -998,6 +1001,11 @@
       border-color: var(--color-gray-700);
     }
   }
+  .divide-gray-800 {
+    :where(& > :not(:last-child)) {
+      border-color: var(--color-gray-800);
+    }
+  }
   .divide-white\/5 {
     :where(& > :not(:last-child)) {
       border-color: var(--color-white);
@@ -1165,6 +1173,9 @@
     @supports (color: color-mix(in lab, red, red)) {
       border-color: color-mix(in oklab, var(--color-fuchsia-500) 20%, transparent);
     }
+  }
+  .border-gray-700 {
+    border-color: var(--color-gray-700);
   }
   .border-green-500\/10 {
     border-color: color-mix(in srgb, oklch(72.3% 0.219 149.579) 10%, transparent);

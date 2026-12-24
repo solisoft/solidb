@@ -104,8 +104,8 @@
   }
  ],
  "prev": {
-  "name": "IS_BIC",
-  "href": "/docs/sdbql/functions/is_bic"
+  "name": "IS_DOMAIN",
+  "href": "/docs/sdbql/functions/is_domain"
  },
  "next": {
   "name": "IS_EMAIL",

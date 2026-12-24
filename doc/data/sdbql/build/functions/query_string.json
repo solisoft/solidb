@@ -138,7 +138,7 @@
   "href": "/docs/sdbql/functions/phone_country"
  },
  "next": {
-  "name": "SEMVER_COMPARE",
-  "href": "/docs/sdbql/functions/semver_compare"
+  "name": "REGISTERABLE_DOMAIN",
+  "href": "/docs/sdbql/functions/registerable_domain"
  }
 }

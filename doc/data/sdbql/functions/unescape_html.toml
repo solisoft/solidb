@@ -1,0 +1,32 @@
+name = "UNESCAPE_HTML"
+category = "string"
+signature = "UNESCAPE_HTML(text)"
+summary = "Decodes common and numeric HTML entities."
+since = "3.11.0"
+see_also = ["ESCAPE_HTML", "STRIP_HTML"]
+
+description = '''
+Decodes `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` (as space), decimal entities (`&#65;`), and hexadecimal entities (`&#x42;`). Returns `null` when given `null`.
+'''
+
+notes = '''
+- Unknown or malformed entity sequences are left untouched.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "HTML text containing entities."
+
+[returns]
+type = "string"
+desc = "Decoded text, or null if input is null."
+
+[[examples]]
+title = "Decode named and numeric entities"
+query = '''
+RETURN UNESCAPE_HTML("Tom &amp; Jerry &#x21;")
+'''
+result = '''
+"Tom & Jerry !"
+'''

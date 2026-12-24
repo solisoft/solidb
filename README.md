@@ -132,6 +132,13 @@ Requires the MSVC build tools, CMake, and LLVM (bindgen needs `libclang`):
 winget install Microsoft.VisualStudio.2022.BuildTools Kitware.CMake LLVM.LLVM
 ```
 
+## 🛡️ Reliability, Security & Operations
+
+- **Guarantees & Known Limits**: [`docs/RELIABILITY.md`](docs/RELIABILITY.md) — ACID scope, cluster boundaries, `faults/` (Elle + power-loss) harness, 9 `fuzz/` targets, and zero lock-in export strategy.
+- **Production Runbook**: [`docs/RUNBOOK.md`](docs/RUNBOOK.md) — pre-prod checklist, backup/restore drill, Prometheus `/metrics`, alert conditions, and upgrade flow.
+- **Security Policy**: [`SECURITY.md`](SECURITY.md) — vulnerability reporting, supported versions, `deny.toml` / CI audits, and hardening baseline.
+- **Integrity Review Log**: [`docs/internals/integrity-matrix.md`](docs/internals/integrity-matrix.md) — cross-component verification matrix and reproducible scripts.
+
 ## 📚 Learn More
 
 Visit the **[full documentation](https://solidb.solisoft.net/docs/)** for:

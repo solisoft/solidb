@@ -1,0 +1,83 @@
+{
+ "name": "PLURALIZE",
+ "slug": "pluralize",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Returns the singular or plural form for a count.",
+ "summary_html": "Returns the singular or plural form for a count.",
+ "signatures": [
+  {
+   "text": "PLURALIZE(count, singular, plural?)",
+   "html": "<span class=\"sg-fn\">PLURALIZE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"count\">count</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"singular\">singular</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"plural\">plural</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "count",
+   "type": "number",
+   "optional": false,
+   "default": null,
+   "desc_html": "Item count."
+  },
+  {
+   "name": "singular",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Singular word form."
+  },
+  {
+   "name": "plural",
+   "type": "string",
+   "optional": true,
+   "default": null,
+   "desc_html": "Plural word form (default singular + 's')."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Selected singular or plural form."
+ },
+ "description_html": "<p>Returns <code>singular</code> when <code>|count| == 1</code>, otherwise returns <code>plural</code> when provided or <code>singular</code> with a trailing <code>s</code>. Returns <code>null</code> when <code>count</code> is <code>null</code>.</p>",
+ "notes_html": "<ul><li>Pass an explicit <code>plural</code> for irregular words.</li></ul>",
+ "examples": [
+  {
+   "title": "Pluralize regular and irregular words",
+   "text_html": "",
+   "query": "RETURN [PLURALIZE(1, \"item\"), PLURALIZE(3, \"item\"), PLURALIZE(2, \"child\", \"children\")]",
+   "bind": [],
+   "result": "[\"item\", \"items\", \"children\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "FORMAT",
+   "href": "/docs/sdbql/functions/format",
+   "summary": "Builds a text from a template, replacing each % conversion with one of the values that follow, as printf does.",
+   "summary_html": "Builds a text from a template, replacing each <code>%</code> conversion with one of the values that follow, as <code>printf</code> does."
+  },
+  {
+   "name": "TEMPLATE",
+   "href": "/docs/sdbql/functions/template",
+   "summary": "Substitutes scalar fields into a text template.",
+   "summary_html": "Substitutes scalar fields into a text template."
+  }
+ ],
+ "prev": {
+  "name": "PARSE_CSV",
+  "href": "/docs/sdbql/functions/parse_csv"
+ },
+ "next": {
+  "name": "READING_TIME",
+  "href": "/docs/sdbql/functions/reading_time"
+ }
+}

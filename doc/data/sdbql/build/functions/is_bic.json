@@ -125,7 +125,7 @@
   "href": "/docs/sdbql/functions/ipv4_to_number"
  },
  "next": {
-  "name": "IS_EAN",
-  "href": "/docs/sdbql/functions/is_ean"
+  "name": "IS_DOMAIN",
+  "href": "/docs/sdbql/functions/is_domain"
  }
 }

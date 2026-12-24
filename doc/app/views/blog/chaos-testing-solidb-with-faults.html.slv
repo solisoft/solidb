@@ -1,0 +1,206 @@
+<article class="post">
+<header class="post-header wrap-narrow">
+  <span class="eyebrow">Reliability · Chaos Testing</span>
+  <h1><%= post["title"] %></h1>
+  <p class="post-meta"><time datetime="<%= post["date"] %>"><%= post["display_date"] %></time> · <%= post["read_minutes"] %> min read</p>
+  <p class="post-lede">Unit tests check what you remember to mock. They do not kill your database mid-commit, drop its page cache to simulate a power cut, or sever a leader&rsquo;s inbound TCP port while its outbound renewals keep succeeding. SoliDB ships a standalone fault-injection harness in <code>faults/</code> that runs real server binaries through crashes, network faults, disk corruption, isolation checks, and shard migrations — and it regularly finds bugs that nothing else catches.</p>
+  <p class="post-note">Every command, scenario, invariant, and measurement below comes straight from <code>faults/</code>, <code>cluster.rs</code>, <code>shards.rs</code>, and our December 22–23, 2026 runs on SoliDB 3.10.0 (seeds <code>7</code> and <code>11</code>).</p>
+</header>
+<div class="wrap-narrow"><%- partial("blog/cover", {"post": post, "css_class": "post-cover", "loading": "eager"}) %></div>
+
+<div class="post-body wrap-narrow">
+<nav class="post-toc" aria-label="In this post">
+  <p class="post-toc-title">In this post</p>
+  <ol>
+    <li><a href="#why">Why a standalone binary harness</a></li>
+    <li><a href="#suite">What lives inside <code>faults/</code></a></li>
+    <li><a href="#cluster">Cluster chaos and the TCP relay trick</a></li>
+    <li><a href="#shards">Shard migrations under fire</a></li>
+    <li><a href="#storage-types">Documents, blobs, and columnar under chaos</a></li>
+    <li><a href="#durability">Power loss, torn logs, and Elle</a></li>
+    <li><a href="#writer-cut">Case study: cutting <code>writer-cut</code> failover from 11.5&nbsp;s to 7.5&nbsp;s</a></li>
+    <li><a href="#run">Running it yourself</a></li>
+  </ol>
+</nav>
+
+<section id="why"><h2>Why a standalone binary harness</h2>
+<p><code>faults/</code> is its own Cargo workspace, excluded from the server&rsquo;s build. It knows nothing about internal structs or mutexes. Instead, it launches real <code>solidb</code> binaries on temporary data directories, hits them over HTTP and the MessagePack driver protocol, sends real POSIX signals (<code>SIGKILL</code>, <code>SIGSTOP</code>, <code>SIGCONT</code>, <code>SIGTERM</code>), corrupts real files on disk, and restarts the server to verify what survived.</p>
+<p>That black-box boundary buys two things at once: it catches bugs in startup recovery, protocol codecs, and process lifecycle that in-process tests bypass completely, and it lets us run the exact same harness against older release binaries during rolling-upgrade tests.</p>
+</section>
+
+<section id="suite"><h2>What lives inside <code>faults/</code></h2>
+<p>Rather than one monolithic test, the harness splits failure modes into focused subcommands, each emitting one JSONL line per scenario with counts, recovery timings, and violations:</p>
+
+<figure class="post-figure"><svg viewBox="0 0 680 310" role="img" aria-labelledby="chaos-map-t">
+<title id="chaos-map-t">SoliDB chaos testing harness architecture: solidb-faults drives real solidb processes across six failure domains — crash and mixed writes, LazyFS power loss, file corruption, Elle isolation, multi-node cluster faults via TCP relays, and shard and zone resilience.</title>
+<defs>
+  <marker id="ch-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+    <path d="M0,1 L9,5 L0,9 z" fill="#f5a623"/>
+  </marker>
+</defs>
+
+<text x="16" y="22" font-family="Inter, sans-serif" font-size="12.5" fill="#9ba39c">solidb-faults black-box test architecture (real solidb binaries, real OS signals &amp; sockets)</text>
+
+<!-- Top driver box -->
+<rect x="210" y="38" width="260" height="44" rx="6" fill="#141d1b" stroke="#f5a623" stroke-width="1.6"/>
+<text x="340" y="58" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="13" font-weight="600" fill="#ece6d6">solidb-faults</text>
+<text x="340" y="73" text-anchor="middle" font-family="JetBrains Mono, monospace" font-size="10.5" fill="#9ba39c">HTTP + MessagePack + JSONL verifier</text>
+
+<!-- Connectors -->
+<path d="M270,82 L115,118" fill="none" stroke="#f5a623" stroke-width="1.2" marker-end="url(#ch-arr)"/>
+<path d="M315,82 L340,118" fill="none" stroke="#f5a623" stroke-width="1.2" marker-end="url(#ch-arr)"/>
+<path d="M410,82 L565,118" fill="none" stroke="#f5a623" stroke-width="1.2" marker-end="url(#ch-arr)"/>
+<path d="M240,82 L115,212" fill="none" stroke="#f5a623" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#ch-arr)"/>
+<path d="M340,82 L340,212" fill="none" stroke="#f5a623" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#ch-arr)"/>
+<path d="M440,82 L565,212" fill="none" stroke="#f5a623" stroke-width="1.1" stroke-dasharray="4 3" marker-end="url(#ch-arr)"/>
+
+<!-- Row 1: Single-node durability & isolation -->
+<rect x="20" y="120" width="190" height="68" rx="6" fill="#101716" stroke="#3a4541" stroke-width="1.3"/>
+<text x="34" y="142" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600" fill="#4fd1c5">crash &amp; mixed</text>
+<text x="34" y="159" font-family="Inter, sans-serif" font-size="11" fill="#ece6d6">SIGKILL mid-tx &amp; bulk writes</text>
+<text x="34" y="174" font-family="Inter, sans-serif" font-size="10.5" fill="#9ba39c">Atomic prefix + index checks</text>
+
+<rect x="245" y="120" width="190" height="68" rx="6" fill="#101716" stroke="#3a4541" stroke-width="1.3"/>
+<text x="259" y="142" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600" fill="#4fd1c5">power &amp; corrupt</text>
+<text x="259" y="159" font-family="Inter, sans-serif" font-size="11" fill="#ece6d6">LazyFS cache drop, torn WAL</text>
+<text x="259" y="174" font-family="Inter, sans-serif" font-size="10.5" fill="#9ba39c">Flipped bytes, ulimit -f full disk</text>
+
+<rect x="470" y="120" width="190" height="68" rx="6" fill="#101716" stroke="#3a4541" stroke-width="1.3"/>
+<text x="484" y="142" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600" fill="#4fd1c5">isolation (Elle)</text>
+<text x="484" y="159" font-family="Inter, sans-serif" font-size="11" fill="#ece6d6">list-append histories</text>
+<text x="484" y="174" font-family="Inter, sans-serif" font-size="10.5" fill="#9ba39c">cursor, sdbql, doc, driver</text>
+
+<!-- Row 2: Distributed chaos -->
+<rect x="20" y="214" width="190" height="72" rx="6" fill="#141d1b" stroke="#f5a623" stroke-width="1.3"/>
+<text x="34" y="236" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600" fill="#f5a623">cluster (14 scenarios)</text>
+<text x="34" y="253" font-family="Inter, sans-serif" font-size="11" fill="#ece6d6">3 nodes + netproxy TCP relays</text>
+<text x="34" y="268" font-family="Inter, sans-serif" font-size="10.5" fill="#9ba39c">Cuts, freezes, disk loss, quorum</text>
+
+<rect x="245" y="214" width="190" height="72" rx="6" fill="#141d1b" stroke="#f5a623" stroke-width="1.3"/>
+<text x="259" y="236" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600" fill="#f5a623">shards (15 scenarios)</text>
+<text x="259" y="253" font-family="Inter, sans-serif" font-size="11" fill="#ece6d6">6–8 shards, 2 copies, 3–4 nodes</text>
+<text x="259" y="268" font-family="Inter, sans-serif" font-size="10.5" fill="#9ba39c">Reshard/rebalance kills, wipe</text>
+
+<rect x="470" y="214" width="190" height="72" rx="6" fill="#101716" stroke="#3a4541" stroke-width="1.3"/>
+<text x="484" y="236" font-family="JetBrains Mono, monospace" font-size="12" font-weight="600" fill="#4fd1c5">zones &amp; soak</text>
+<text x="484" y="253" font-family="Inter, sans-serif" font-size="11" fill="#ece6d6">5-node residency + RSS/FD drift</text>
+<text x="484" y="268" font-family="Inter, sans-serif" font-size="10.5" fill="#9ba39c">Data-file leak scan, p99 guard</text>
+</svg></figure>
+
+<p>Every push runs the short pass in <code>faults/ci.sh</code>: kill cycles on both durability modes (<code>eventual</code> and <code>full</code>), damaged-file recovery, and five seconds of isolation checking across every query path. The nightly workflow runs the long cluster, shard, Elle, LazyFS power-loss, and soak suites.</p>
+</section>
+
+<section id="cluster"><h2>Cluster chaos and the TCP relay trick</h2>
+<p>Each cluster scenario in <code>faults/src/cluster.rs</code> starts three real <code>solidb</code> processes with a shared keyfile and drives four concurrent workloads across every node — roaming clients plus one client pinned to each node, mimicking a load balancer that does not know which node is sick:</p>
+<ul>
+  <li><strong>Serializable transfers</strong> moving money between 20 accounts and appending a row to <code>ledger</code>. At the end, every node must agree on every document, balances must sum to 20,000, and each balance must match <code>1,000 + ledger credits - ledger debits</code>.</li>
+  <li><strong>Unique events</strong> inserted outside transactions with a unique index on <code>uid</code>.</li>
+  <li><strong>Raced claims</strong> where all three nodes try to claim the same email every 25&nbsp;ms. No email may ever be held by two users.</li>
+  <li><strong>Hot document replaces</strong> using <code>replace=true</code> and disjoint field names (<code>f0</code>..<code>f6</code>) across 10 shared keys, specifically designed to catch replication paths that merge instead of replacing dropped fields.</li>
+</ul>
+<p>For network faults, <code>faults/src/netproxy.rs</code> places a lightweight Tokio TCP relay in front of each node. Nodes advertise their relay port and dial peers through theirs, while clients still hit every node directly. Cutting a relay drops active sockets and refuses new inbound connections without touching the process — which creates nasty asymmetric partitions where a cut writer can still reach its peers even though nobody can pull from it.</p>
+
+<table class="post-table">
+  <thead>
+    <tr><th>Scenario</th><th>What it breaks</th><th>What it checks</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>writer-crash</code> / <code>writer-freeze</code></td><td><code>SIGKILL</code> or 45&nbsp;s <code>SIGSTOP</code> of the elected writer</td><td>No split-brain, failover within 12&nbsp;s, zero lost acks</td></tr>
+    <tr><td><code>writer-cut</code> / <code>replica-cut</code></td><td>Inbound TCP relay cut for 45&nbsp;s or 20&nbsp;s</td><td>Asymmetric partition handling and lease fencing</td></tr>
+    <tr><td><code>slow-links</code> / <code>flapping</code></td><td>150&nbsp;ms delay per chunk, or 1.5&nbsp;s cuts × 10</td><td>Stability under latency and churn</td></tr>
+    <tr><td><code>disk-loss</code></td><td><code>SIGKILL</code> + wipe data dir, restart empty</td><td>Full rebuild and convergence with same <code>node_id</code></td></tr>
+    <tr><td><code>partition-all</code></td><td>All three relays cut for 20&nbsp;s (alive, no quorum)</td><td>Zero split-brain, clean recovery once healed</td></tr>
+    <tr><td><code>majority-loss</code></td><td><code>SIGKILL</code> of writer + replica for 15&nbsp;s (1/3 left)</td><td>No un-quorumed writes, full convergence on restart</td></tr>
+    <tr><td><code>rolling-upgrade</code></td><td>Restart one node at a time from <code>--old-bin</code></td><td>Mixed-version cluster stays consistent and live</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section id="shards"><h2>Shard migrations under fire</h2>
+<p>Single-collection replication is only half the story. <code>faults/src/shards.rs</code> spins up three to four nodes, creates a collection with 6 shards and 2 copies each, and continuously inserts and replaces versioned documents through every live node while breaking placement and topology:</p>
+<ul>
+  <li><strong>Topology changes:</strong> <code>shard-scale-out</code> (add <code>n4</code> + rebalance), <code>shard-scale-in</code> (<code>remove-node n3</code>), and <code>shard-reshard</code> (<code>numShards</code> 6 → 8).</li>
+  <li><strong>Crashes during migrations:</strong> <code>shard-reshard-kill</code> and <code>shard-rebalance-kill</code> send <code>SIGKILL</code> to <code>n2</code> 300&nbsp;ms into the migration; <code>shard-reshard-writer-kill</code> specifically finds the <em>elected writer</em>, triggers the reshard from a different node, and kills the writer 300&nbsp;ms in.</li>
+  <li><strong>Disk loss with RF=2:</strong> <code>shard-disk-loss</code> wipes the data directory of the node holding the most primaries and restarts it empty with the same <code>node_id</code>. Because every write waits for both copies of its shard, zero acknowledged writes may be lost.</li>
+</ul>
+<p>After settling, the verifier reads every key back through every surviving node in slices and checks that every copy of a shard holds the exact same keys at the exact same versions, contains only keys routing to <code>seahash(key) % shards</code>, matches <code>LENGTH</code>, and agrees on placement across the entire cluster.</p>
+</section>
+
+<section id="storage-types"><h2>Documents, blobs, and columnar under chaos</h2>
+<p>Document shards are only part of what real applications store. We extended <code>faults/src/shards.rs</code> with dedicated chaos scenarios for <strong>replicated and sharded blobs</strong> (including multi-chunk 1.2&nbsp;MiB files crossing the 1&nbsp;MiB chunk boundary), <strong>replicated and sharded columnar collections</strong>, graceful stop rebalancing, and double-restart recovery:</p>
+<ul>
+  <li><strong><code>shard-blobs-chaos</code>:</strong> uploads small (32&nbsp;KiB) and multi-chunk (1.2&nbsp;MiB) binary files concurrently across all three nodes while killing and wiping <code>n2</code>, checks that resharding a blob collection is rejected cleanly (<code>400 BadRequest</code>), and verifies every chunk byte-for-byte directly on each holder via <code>/_internal/blob/replicate/{db}/{physical}/{key}/chunk/{idx}</code> (zero cluster fallback).</li>
+  <li><strong><code>shard-columnar-chaos</code>:</strong> drives continuous batch inserts into both <code>rep_col</code> (replicated) and <code>sh_col</code> (6 shards, RF=2) across all three nodes through a <code>SIGKILL</code> + disk wipe + restart of <code>n2</code>. Before issuing any logical <code>gather()</code> query, it reads every physical shard directly on every node via <code>GET /_api/database/{db}/columnar/{sh_col_sN}/rows</code> (<code>X-Shard-Direct: true</code>) to catch missing, diverged, or orphaned copies, then verifies <code>COLLECT AGGREGATE COUNT(1)</code> on all three nodes and checks every acknowledged row.</li>
+  <li><strong><code>shard-stop-rebalance</code>:</strong> cleanly stops <code>n3</code> while it holds document and blob shards, verifies the cluster rebalances to RF=2 on <code>{n1, n2}</code>, and checks every blob chunk strictly on local disk.</li>
+  <li><strong><code>shard-double-restart</code>:</strong> kills and wipes <code>n2</code>, restarts it empty, kills it a second time mid-recovery, and asserts the durable <code>.started_empty</code> marker stays present until full replica refill completes.</li>
+</ul>
+
+<p>That zero-fallback physical check immediately paid for itself. The logical query check passed with <code>sh_missing=0</code>, yet the direct shard scan caught stale orphan copies on <code>n2</code> for shards it did not even own (<code>s2:[n1=26525, n2=14305, n3=26525]</code> and <code>s3:[n1=27901, n2=14641, n3=27901]</code>, 14 copies instead of 12). During full sync, <code>serve_full_sync</code> had been sending every local physical columnar shard to every requesting peer regardless of placement. Filtering physical columnar shards by the logical placement table eliminated the orphans cleanly.</p>
+
+<p>Alongside that fix, we hardened columnar recovery end-to-end across several review rounds with both Claude Opus 5.6 and Codex Astra: persisting <code>recovering = true</code> in the initial RocksDB metadata write on both shard recovery and full sync (cleared only at <code>FullSyncOrigins</code>), using per-shard recovery locks shared with <code>drop()</code>, reading metadata strictly in <code>set_recovering()</code>, propagating <code>apply_insert()</code> and <code>apply_create()</code> errors while treating <code>CollectionNotFound</code> as non-fatal so concurrent drops never stall replication, aborting full sync on unreadable or <code>recovering</code> columnar sources, skipping leftover metadata-less <code>_columnar_*</code> backing collections, waiting on the exact log sequence from <code>append_batch()</code>, and returning <code>504 Timeout</code> (&ldquo;read before retrying&rdquo;) on unconfirmed quorum.</p>
+
+<table class="post-table">
+  <thead>
+    <tr><th>Scenario (December 23, 2026)</th><th>Seed 7</th><th>Seed 11</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>shard-columnar-chaos</code></td><td><strong>0 violations</strong> &middot; <code>phys_ok=6/6</code>, <code>phys_copies=12</code>, <code>phys_mismatches=0</code>, <code>collect_ok=3/3</code> (494 rep / 269 sh batches acked)</td><td><strong>0 violations</strong> &middot; <code>phys_ok=6/6</code>, <code>phys_copies=12</code>, <code>phys_mismatches=0</code>, <code>collect_ok=3/3</code> (485 rep / 263 sh batches acked)</td></tr>
+    <tr><td><code>shard-blobs-chaos</code></td><td><strong>0 violations</strong> &middot; <code>rep_files_ok=613/613</code>, <code>sharded_files_ok=405/405</code>, <code>physical_chunks_ok=902/902</code></td><td><strong>0 violations</strong> &middot; <code>rep_files_ok=613/613</code>, <code>sharded_files_ok=418/418</code>, <code>physical_chunks_ok=922/922</code></td></tr>
+    <tr><td><code>shard-stop-rebalance</code></td><td><strong>0 violations</strong> &middot; <code>rebalanced=true</code>, <code>physical_chunks_ok=818/818</code></td><td><strong>0 violations</strong> &middot; <code>rebalanced=true</code>, <code>physical_chunks_ok=830/830</code></td></tr>
+    <tr><td><code>shard-double-restart</code></td><td><strong>0 violations</strong> &middot; durable <code>.started_empty</code> verified &amp; cleared</td><td><strong>0 violations</strong> &middot; durable <code>.started_empty</code> verified &amp; cleared</td></tr>
+    <tr><td><code>shard-disk-loss</code></td><td><strong>0 violations</strong></td><td><strong>0 violations</strong></td></tr>
+    <tr><td><code>shard-timeseries-chaos</code></td><td><strong>0 violations</strong> &middot; <code>rep_missing=0</code>, <code>sh_missing=0</code>, <code>phys_ok=6/6</code> (388 keyed + 195 no-key batches), <code>types_ok=6/6</code>, <code>blocks_sealed=4</code></td><td><strong>0 violations</strong> &middot; <code>rep_missing=0</code>, <code>sh_missing=0</code>, <code>phys_ok=6/6</code> (386 keyed + 195 no-key batches), <code>types_ok=6/6</code>, <code>blocks_sealed=4</code></td></tr>
+    <tr><td><code>shard-rich-types-chaos</code></td><td><strong>0 violations</strong> &middot; <code>edges=847</code>, <code>docs=847</code>, <code>vec_ok=3/3</code>, <code>ft_ok=3/3</code></td><td><strong>0 violations</strong> &middot; <code>edges=848</code>, <code>docs=848</code>, <code>vec_ok=3/3</code>, <code>ft_ok=3/3</code></td></tr>
+    <tr><td><code>shard-sql-delete-chaos</code></td><td><strong>0 violations</strong> &middot; <code>sql=795</code>, <code>crud_kept=529</code>, <code>crud_deleted=266</code>, <code>crud_zombie=0</code></td><td><strong>0 violations</strong> &middot; <code>sql=795</code>, <code>crud_kept=529</code>, <code>crud_deleted=266</code>, <code>crud_zombie=0</code></td></tr>
+  </tbody>
+</table>
+
+<p>Both independent code reviews (Claude Opus 5.6 and Codex Astra) signed off with unanimous <strong>GO</strong> and zero remaining P0 blockers.</p>
+</section>
+
+<section id="durability"><h2>Power loss, torn logs, and Elle</h2>
+<p>A <code>kill -9</code> keeps the Linux page cache intact, so it cannot tell you what vanishes when a machine actually loses power. That is why <code>faults/power.sh</code> runs the crash workload on <a href="https://github.com/dsrhaslab/lazyfs">LazyFS</a>, dropping every un-fsynced write after each kill to mimic real power loss.</p>
+<p>Alongside it, <code>faults corrupt</code> truncates the tail of a WAL (<code>torn-wal</code>), flips a byte mid-log (<code>flipped-wal</code>), flips a byte in the largest table file (<code>flipped-table</code>), and enforces a 2&nbsp;MB file cap with <code>ulimit -f</code> (<code>disk-full</code>). The rule is strict: never panic, never serve a silently wrong document, and always preserve a clean prefix of acknowledged writes.</p>
+<p>Finally, <code>faults isolation</code> records concurrent <code>list-append</code> histories across four paths (<code>cursor</code>, <code>sdbql</code>, <code>doc</code>, and the MessagePack <code>driver</code>) and feeds them to Elle (<code>elle-cli --model list-append -c serializable</code>) every night to hunt for G0, G1c, G2, lost updates, and write skew.</p>
+</section>
+
+<section id="writer-cut"><h2>Case study: cutting <code>writer-cut</code> failover from 11.5&nbsp;s to 7.5&nbsp;s</h2>
+<p>Running the full cluster and shard suites on SoliDB 3.10.0 (22 scenarios on seed <code>7</code>, plus 9 timing-sensitive scenarios on seed <code>11</code>) produced <strong>zero violations</strong> across all 31 runs. Every cluster scenario converged in 0.1–1.5&nbsp;s, and every shard scenario settled in 0.4–2.9&nbsp;s.</p>
+<p>One number stood out, though: <code>writer-cut</code> took <strong>11.5&nbsp;s</strong> on seed <code>7</code> and <strong>11.0&nbsp;s</strong> on seed <code>11</code> without a committed transfer — uncomfortably close to the harness&rsquo;s 12.0&nbsp;s availability ceiling.</p>
+<p>The math explained it to the tenth of a second. In <code>writer-cut</code>, only the writer&rsquo;s <em>inbound</em> relay is cut, so it can still send <code>renew</code> RPCs to its peers every 500&nbsp;ms. Those peers grant the renewal and push their <code>promise_until</code> out by <code>PROMISE = 4&nbsp;s</code> each time. Meanwhile, nobody can pull the writer&rsquo;s log, so <code>await_majority</code> waits <code>AWAIT_MAJORITY = 5&nbsp;s</code> before calling <code>step_down()</code>. Because the writer never told its peers it had stepped down, the peers had to wait out the full remaining 4&nbsp;s promise before electing a successor.</p>
+<p>The fix was small and rolling-upgrade safe: a dedicated internal endpoint, <code>POST /_api/cluster/writer-release</code>, sent best-effort when <code>step_down()</code> fires. Peers release <code>promise_to</code>/<code>promise_until</code> and clear the leader for that exact term (while keeping <code>voted_for</code> set so no second leader can win the same term), and older nodes simply return 404 and fall back to waiting out <code>PROMISE</code>.</p>
+
+<table class="post-table">
+  <thead>
+    <tr><th>Run</th><th>Violations</th><th>Longest gap (before)</th><th>Longest gap (after)</th><th>Delta</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><code>writer-cut</code> (seed 7)</td><td>0</td><td>11.5&nbsp;s</td><td><strong>7.2&nbsp;s</strong></td><td>&minus;4.3&nbsp;s</td></tr>
+    <tr><td><code>writer-cut</code> (seed 11)</td><td>0</td><td>11.0&nbsp;s</td><td><strong>7.5&nbsp;s</strong></td><td>&minus;3.5&nbsp;s</td></tr>
+  </tbody>
+</table>
+
+<p>That single test-driven observation shaved almost the entire <code>PROMISE</code> window off asymmetric failover without touching quorum safety or rolling-upgrade compatibility.</p>
+</section>
+
+<section id="run"><h2>Running it yourself</h2>
+<p>Everything in the harness runs locally from a checkout:</p>
+<div class="post-code"><pre>cargo build --release --manifest-path faults/Cargo.toml
+
+# Short CI pass (crash, corrupt, isolation)
+faults/ci.sh ./target/release/solidb
+
+# Full cluster and shard chaos suites
+./faults/target/release/solidb-faults cluster --bin ./target/release/solidb \
+  --engine solistore --scenarios all --seed 7 --out cluster.jsonl
+
+./faults/target/release/solidb-faults shards --bin ./target/release/solidb \
+  --engine solistore --scenarios all --seed 7 --out shards.jsonl</pre></div>
+<p>When a scenario fails, the harness keeps that scenario&rsquo;s data directories and server logs so you can inspect the exact state at failure time — and repeating the same <code>--seed</code> reproduces the workload. See <a href="/docs/reliability">Reliability &amp; Guarantees</a> for the full list of invariants and known limits.</p>
+</section>
+
+</div>
+<footer class="post-footer wrap-narrow">
+  <a href="/blog">← Back to the blog</a>
+</footer>
+</article>

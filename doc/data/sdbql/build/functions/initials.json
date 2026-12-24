@@ -1,0 +1,76 @@
+{
+ "name": "INITIALS",
+ "slug": "initials",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Extracts uppercase initials from a name.",
+ "summary_html": "Extracts uppercase initials from a name.",
+ "signatures": [
+  {
+   "text": "INITIALS(name, max_len?)",
+   "html": "<span class=\"sg-fn\">INITIALS</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"name\">name</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"max_len\">max_len</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "name",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Full name or label."
+  },
+  {
+   "name": "max_len",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "Maximum number of initials (default 2, 0 for unlimited)."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Uppercase initials string."
+ },
+ "description_html": "<p>Splits on whitespace and hyphens, takes the first alphanumeric character of each part in uppercase, and limits the result to <code>max_len</code> characters (default <code>2</code>; pass <code>0</code> for no limit). Returns <code>null</code> when given <code>null</code>.</p>",
+ "notes_html": "<ul><li>Handily populates fallback UI avatars.</li></ul>",
+ "examples": [
+  {
+   "title": "Build avatar initials",
+   "text_html": "",
+   "query": "RETURN [INITIALS(\"Marie-Claire Dupont\"), INITIALS(\"Marie-Claire Dupont\", 3)]",
+   "bind": [],
+   "result": "[\"MC\", \"MCD\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "UPPER",
+   "href": "/docs/sdbql/functions/upper",
+   "summary": "Returns the text with every letter in upper case.",
+   "summary_html": "Returns the text with every letter in upper case."
+  },
+  {
+   "name": "TITLE_CASE",
+   "href": "/docs/sdbql/functions/title_case",
+   "summary": "Returns the text with the first letter of every word in upper case and the rest in lower case.",
+   "summary_html": "Returns the text with the first letter of every word in upper case and the rest in lower case."
+  }
+ ],
+ "prev": {
+  "name": "HUMAN_BYTES",
+  "href": "/docs/sdbql/functions/human_bytes"
+ },
+ "next": {
+  "name": "JOIN",
+  "href": "/docs/sdbql/functions/join"
+ }
+}

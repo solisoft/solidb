@@ -56,7 +56,8 @@
       <a href="/#cluster">Clustering</a>
       <a href="/#limits">Limits</a>
       <a href="/docs">Docs</a>
-      <a href="/blog" aria-current="page">Blog</a>
+      <a href="/playground"<%= current_path() == "/playground" ? " aria-current=\"page\"" : "" %>>Playground</a>
+      <a href="/blog"<%= current_path() != "/playground" ? " aria-current=\"page\"" : "" %>>Blog</a>
       <a href="/docs/changelog">Changelog</a>
     </nav>
 

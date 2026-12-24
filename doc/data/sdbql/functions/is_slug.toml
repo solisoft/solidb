@@ -1,0 +1,32 @@
+name = "IS_SLUG"
+category = "validation"
+signature = "IS_SLUG(text)"
+summary = "Checks whether a string is a lowercase URL slug."
+since = "3.11.0"
+see_also = ["SLUGIFY", "IS_DOMAIN"]
+
+description = '''
+Returns `true` when the string is non-empty, contains only lowercase ASCII letters, digits, and single internal hyphens, and neither starts nor ends with a hyphen.
+'''
+
+notes = '''
+- Use alongside `SLUGIFY` to validate custom routes and handles.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Slug candidate."
+
+[returns]
+type = "boolean"
+desc = "true if the text is a valid slug."
+
+[[examples]]
+title = "Validate slugs"
+query = '''
+RETURN [IS_SLUG("my-post-2026"), IS_SLUG("My--Post")]
+'''
+result = '''
+[true, false]
+'''

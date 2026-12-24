@@ -104,8 +104,8 @@
   }
  ],
  "prev": {
-  "name": "IS_POSTCODE",
-  "href": "/docs/sdbql/functions/is_postcode"
+  "name": "IS_SAFE_URL",
+  "href": "/docs/sdbql/functions/is_safe_url"
  },
  "next": {
   "name": "IS_SIRET",

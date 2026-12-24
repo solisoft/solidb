@@ -119,7 +119,7 @@
   "href": "/docs/sdbql/functions/is_vat"
  },
  "next": {
-  "name": "NORMALIZE_PHONE",
-  "href": "/docs/sdbql/functions/normalize_phone"
+  "name": "NORMALIZE_EMAIL",
+  "href": "/docs/sdbql/functions/normalize_email"
  }
 }

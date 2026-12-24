@@ -1,0 +1,32 @@
+name = "MASK_EMAIL"
+category = "string"
+signature = "MASK_EMAIL(email)"
+summary = "Masks an email address for privacy-friendly display."
+since = "3.11.0"
+see_also = ["MASK", "MASK_PHONE", "NORMALIZE_EMAIL"]
+
+description = '''
+Applies a GDPR-friendly mask keeping the first character of the local part, the first character of the domain label, and the TLD (for example `j***@g***.com`). Returns `null` when given `null`.
+'''
+
+notes = '''
+- Use `MASK` for custom masking patterns.
+'''
+
+[[params]]
+name = "email"
+type = "string"
+desc = "Email address to mask."
+
+[returns]
+type = "string"
+desc = "Masked email string."
+
+[[examples]]
+title = "Mask an email address"
+query = '''
+RETURN MASK_EMAIL("jean.dupont@gmail.com")
+'''
+result = '''
+"j***@g***.com"
+'''

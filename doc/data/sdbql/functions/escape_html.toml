@@ -1,0 +1,32 @@
+name = "ESCAPE_HTML"
+category = "string"
+signature = "ESCAPE_HTML(text)"
+summary = "Escapes HTML special characters to entities."
+since = "3.11.0"
+see_also = ["UNESCAPE_HTML", "STRIP_HTML", "SANITIZE"]
+
+description = '''
+Replaces `&`, `<`, `>`, `"`, and `'` with `&amp;`, `&lt;`, `&gt;`, `&quot;`, and `&#39;`. Returns `null` when given `null`.
+'''
+
+notes = '''
+- Safe to run on plain text before inserting it into HTML templates.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Plain text to escape."
+
+[returns]
+type = "string"
+desc = "HTML-escaped text, or null if input is null."
+
+[[examples]]
+title = "Escape untrusted text"
+query = '''
+RETURN ESCAPE_HTML("<script>alert(\"x\")</script>")
+'''
+result = '''
+"&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"
+'''

@@ -117,8 +117,8 @@
   }
  ],
  "prev": {
-  "name": "ARGON2_VERIFY",
-  "href": "/docs/sdbql/functions/argon2_verify"
+  "name": "BASE64URL_ENCODE",
+  "href": "/docs/sdbql/functions/base64url_encode"
  },
  "next": {
   "name": "BASE64_ENCODE",

@@ -48,7 +48,7 @@ describe("BlogController", fn() {
 
   test("the index links every post, newest first", fn() {
     body = res_body(get("/blog"))
-    expect(body.split("class=\"post-card\"").length()).to_equal(27)
+    expect(body.split("class=\"post-card\"").length()).to_equal(28)
     newest = body.index_of("/blog/splitting-solidb-into-eight-crates")
     oldest = body.index_of("/blog/backups-checkpoints-vs-dumps")
     expect(newest > 0 && newest < oldest).to_equal(true)

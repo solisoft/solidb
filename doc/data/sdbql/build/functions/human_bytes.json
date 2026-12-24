@@ -133,7 +133,7 @@
   "href": "/docs/sdbql/functions/format"
  },
  "next": {
-  "name": "JOIN",
-  "href": "/docs/sdbql/functions/join"
+  "name": "INITIALS",
+  "href": "/docs/sdbql/functions/initials"
  }
 }

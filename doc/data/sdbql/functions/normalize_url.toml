@@ -1,0 +1,42 @@
+name = "NORMALIZE_URL"
+category = "validation"
+signature = "NORMALIZE_URL(url)"
+summary = "Normalizes a URL by removing tracking parameters and fragments."
+since = "3.11.0"
+see_also = ["PARSE_URL", "BUILD_URL", "URL_JOIN"]
+
+description = '''
+Lowercases scheme and host, removes default ports, strips the `#fragment`, removes common tracking parameters (`utm_*`, `fbclid`, `gclid`, `dclid`, `msclkid`, `mc_cid`, `mc_eid`, `ref_src`, `igshid`, `yclid`), sorts the remaining query parameters by name, and strips trailing slashes on non-root paths. Returns `null` for invalid URLs.
+'''
+
+notes = '''
+- The parameters kept are not rewritten: `?flag` does not become `?flag=`, and a repeated parameter (`tag=z&tag=a`) keeps its order.
+- Useful for deduplicating links, bookmarks, and crawl targets.
+'''
+
+[[params]]
+name = "url"
+type = "string"
+desc = "URL to normalize."
+
+[returns]
+type = "string"
+desc = "Normalized URL string, or null if invalid."
+
+[[examples]]
+title = "Strip tracking parameters and sort query"
+query = '''
+RETURN NORMALIZE_URL("https://EXAMPLE.com/blog/?utm_source=x&b=2&a=1#top")
+'''
+result = '''
+"https://example.com/blog?a=1&b=2"
+'''
+
+[[examples]]
+title = "Repeated parameters keep their order"
+query = '''
+RETURN NORMALIZE_URL("https://example.com/?tag=z&debug&tag=a")
+'''
+result = '''
+"https://example.com/?debug&tag=z&tag=a"
+'''

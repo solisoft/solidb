@@ -2,6 +2,50 @@
 
 ## [Unreleased]
 
+Adds 22 web-development SDBQL functions in `solidb-sdbql` covering HTML escaping, Base64URL/JWT/constant-time comparison, email and URL normalization, validation, Markdown stripping, reading time, initials, privacy masking, and pluralization.
+
+### Security and authentication
+
+- Escape and unescape HTML entities with [ESCAPE_HTML](https://solidb.solisoft.net/docs/sdbql/functions/escape_html) and [UNESCAPE_HTML](https://solidb.solisoft.net/docs/sdbql/functions/unescape_html).
+- Encode and decode RFC 4648 unpadded URL-safe Base64 with [BASE64URL_ENCODE](https://solidb.solisoft.net/docs/sdbql/functions/base64url_encode) and [BASE64URL_DECODE](https://solidb.solisoft.net/docs/sdbql/functions/base64url_decode) (for JWTs, PKCE, OAuth, and pagination cursors).
+- Reject unsafe URL schemes (`javascript:`, `vbscript:`, `data:`, `file:`) with [IS_SAFE_URL](https://solidb.solisoft.net/docs/sdbql/functions/is_safe_url).
+- Inspect JWT headers and payloads without signature verification using [JWT_DECODE](https://solidb.solisoft.net/docs/sdbql/functions/jwt_decode).
+- Compare webhook signatures and tokens without early exit using [CONSTANT_TIME_EQ](https://solidb.solisoft.net/docs/sdbql/functions/constant_time_eq).
+
+### Emails, URLs and domains
+
+- Canonicalize email addresses for duplicate detection with [NORMALIZE_EMAIL](https://solidb.solisoft.net/docs/sdbql/functions/normalize_email) (handles `googlemail.com`, Gmail dots, and `+tag` suffixes on major providers).
+- Strip tracking parameters (`utm_*`, `fbclid`, `gclid`, etc.), remove fragments, sort query parameters, and drop trailing slashes with [NORMALIZE_URL](https://solidb.solisoft.net/docs/sdbql/functions/normalize_url).
+- Extract the registerable domain (eTLD+1) with [REGISTERABLE_DOMAIN](https://solidb.solisoft.net/docs/sdbql/functions/registerable_domain), and resolve relative URLs against a base with [URL_JOIN](https://solidb.solisoft.net/docs/sdbql/functions/url_join).
+
+### Validation and lenient JSON parsing
+
+- Check and safely parse JSON text without aborting a query with [IS_JSON](https://solidb.solisoft.net/docs/sdbql/functions/is_json) and [TRY_PARSE_JSON](https://solidb.solisoft.net/docs/sdbql/functions/try_parse_json).
+- Validate domain names, lowercase URL slugs, and CSS hex colors with [IS_DOMAIN](https://solidb.solisoft.net/docs/sdbql/functions/is_domain), [IS_SLUG](https://solidb.solisoft.net/docs/sdbql/functions/is_slug), and [IS_HEX_COLOR](https://solidb.solisoft.net/docs/sdbql/functions/is_hex_color).
+
+### UI, CMS and privacy
+
+- Flatten Markdown to plain text with [STRIP_MARKDOWN](https://solidb.solisoft.net/docs/sdbql/functions/strip_markdown) and estimate reading time in minutes with [READING_TIME](https://solidb.solisoft.net/docs/sdbql/functions/reading_time).
+- Generate avatar initials with [INITIALS](https://solidb.solisoft.net/docs/sdbql/functions/initials) and pick singular/plural forms with [PLURALIZE](https://solidb.solisoft.net/docs/sdbql/functions/pluralize).
+- Apply privacy-friendly masks with [MASK_EMAIL](https://solidb.solisoft.net/docs/sdbql/functions/mask_email) and [MASK_PHONE](https://solidb.solisoft.net/docs/sdbql/functions/mask_phone).
+
+### Fixed
+
+- A replica no longer keeps the fields a document lost on its origin. A replicated document was merged into the copy already there, so after a replace that dropped a field the nodes differed for good, under the same `_rev`. Copies that already differ are corrected by the next write to the document.
+- A commit of a writer node that was paused between its lease check and its log is set aside with the others of its term. It was logged without a term, and the other nodes applied it in part: a transaction's inserts without its updates.
+- A transaction the writer node stored just before it was killed no longer stays on that node alone. It was missing from the replication log, so the other nodes never had it and nothing undid it. The next start logs it. No client had been told that it was committed.
+- A former writer finds the commits it has to give up after a restart too. It looked for them among the oldest entries of its log.
+- A node that was the writer gives up its set-aside version of a document even when that version is the newer one, and a commit is acknowledged only while the lease it was made under still holds.
+- A writer node that steps down because its commits reach no majority stays down. The answer to a renewal already on its way elected it again, and a cluster could go 30 seconds without a commit.
+- `COLLECTION_COUNT` stays exact when a server is stopped while it applies writes, when a collection is recounted during writes, and when it is truncated beside a transaction's commit.
+- SQL: a function name SDBQL cannot read, such as `F$0()` or a quoted keyword, is refused with an error that names it.
+- SQL: a subquery without `FROM`, such as `SELECT (SELECT 1) FROM t`, runs. It was translated to text that SDBQL refused.
+- A query with subqueries nested in `JOIN` conditions parses in time proportional to its size. Each level doubled the work: a 2.6 KB query took 13 seconds.
+
+### Try it in the browser
+
+- The [playground](https://solidb.solisoft.net/playground) runs SoliDB compiled to WebAssembly in your browser: SDBQL, SQL, documents, graphs and indexes, on your own JSON or CSV files. Nothing is sent to a server, and the data is kept in the browser.
+
 ## [3.10.0](https://github.com/solisoft/solidb/compare/v3.9.1...v3.10.0) (2026-12-18)
 
 SoliDB 3.10.0 adds 33 SDBQL functions. Count facets before pagination, refresh summaries from changed keys and inspect the cost of each query step.

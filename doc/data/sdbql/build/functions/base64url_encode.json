@@ -1,0 +1,75 @@
+{
+ "name": "BASE64URL_ENCODE",
+ "slug": "base64url_encode",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Encodes text as URL-safe Base64 without padding.",
+ "summary_html": "Encodes text as URL-safe Base64 without padding.",
+ "signatures": [
+  {
+   "text": "BASE64URL_ENCODE(text)",
+   "html": "<span class=\"sg-fn\">BASE64URL_ENCODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "UTF-8 text to encode."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Unpadded Base64URL string, or null if input is null."
+ },
+ "description_html": "<p>Uses the RFC 4648 URL-safe alphabet (<code>-</code> and <code>_</code> instead of <code>+</code> and <code>/</code>) and omits trailing <code>=</code> padding, matching JWT, OAuth/PKCE, and WebAuthn formats. Returns <code>null</code> when given <code>null</code>.</p>",
+ "notes_html": "<ul><li>Combine with <code>TO_JSON</code> to build compact pagination cursors for URLs.</li></ul>",
+ "examples": [
+  {
+   "title": "Encode a URL-safe token",
+   "text_html": "",
+   "query": "RETURN BASE64URL_ENCODE(\"hello?world/1+2\")",
+   "bind": [],
+   "result": "\"aGVsbG8_d29ybGQvMSsy\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BASE64URL_DECODE",
+   "href": "/docs/sdbql/functions/base64url_decode",
+   "summary": "Decodes URL-safe Base64 text.",
+   "summary_html": "Decodes URL-safe Base64 text."
+  },
+  {
+   "name": "BASE64_ENCODE",
+   "href": "/docs/sdbql/functions/base64_encode",
+   "summary": "Encodes the UTF-8 bytes of a text in standard Base64, with padding.",
+   "summary_html": "Encodes the UTF-8 bytes of a text in standard Base64, with padding."
+  },
+  {
+   "name": "JWT_DECODE",
+   "href": "/docs/sdbql/functions/jwt_decode",
+   "summary": "Decodes a JWT header and payload without verifying the signature.",
+   "summary_html": "Decodes a JWT header and payload without verifying the signature."
+  }
+ ],
+ "prev": {
+  "name": "BASE64URL_DECODE",
+  "href": "/docs/sdbql/functions/base64url_decode"
+ },
+ "next": {
+  "name": "BASE64_DECODE",
+  "href": "/docs/sdbql/functions/base64_decode"
+ }
+}

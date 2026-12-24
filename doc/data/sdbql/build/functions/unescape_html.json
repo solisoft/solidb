@@ -1,0 +1,69 @@
+{
+ "name": "UNESCAPE_HTML",
+ "slug": "unescape_html",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Decodes common and numeric HTML entities.",
+ "summary_html": "Decodes common and numeric HTML entities.",
+ "signatures": [
+  {
+   "text": "UNESCAPE_HTML(text)",
+   "html": "<span class=\"sg-fn\">UNESCAPE_HTML</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "HTML text containing entities."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Decoded text, or null if input is null."
+ },
+ "description_html": "<p>Decodes <code>&amp;amp;</code>, <code>&amp;lt;</code>, <code>&amp;gt;</code>, <code>&amp;quot;</code>, <code>&amp;apos;</code>, <code>&amp;nbsp;</code> (as space), decimal entities (<code>&amp;#65;</code>), and hexadecimal entities (<code>&amp;#x42;</code>). Returns <code>null</code> when given <code>null</code>.</p>",
+ "notes_html": "<ul><li>Unknown or malformed entity sequences are left untouched.</li></ul>",
+ "examples": [
+  {
+   "title": "Decode named and numeric entities",
+   "text_html": "",
+   "query": "RETURN UNESCAPE_HTML(\"Tom &amp; Jerry &#x21;\")",
+   "bind": [],
+   "result": "\"Tom & Jerry !\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "ESCAPE_HTML",
+   "href": "/docs/sdbql/functions/escape_html",
+   "summary": "Escapes HTML special characters to entities.",
+   "summary_html": "Escapes HTML special characters to entities."
+  },
+  {
+   "name": "STRIP_HTML",
+   "href": "/docs/sdbql/functions/strip_html",
+   "summary": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own.",
+   "summary_html": "Returns the text of an HTML fragment as a browser would show it: tags removed, character references decoded, blocks on lines of their own."
+  }
+ ],
+ "prev": {
+  "name": "UNACCENT",
+  "href": "/docs/sdbql/functions/unaccent"
+ },
+ "next": {
+  "name": "UPPER",
+  "href": "/docs/sdbql/functions/upper"
+ }
+}

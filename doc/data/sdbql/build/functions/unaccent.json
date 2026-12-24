@@ -134,7 +134,7 @@
   "href": "/docs/sdbql/functions/truncate_words"
  },
  "next": {
-  "name": "UPPER",
-  "href": "/docs/sdbql/functions/upper"
+  "name": "UNESCAPE_HTML",
+  "href": "/docs/sdbql/functions/unescape_html"
  }
 }

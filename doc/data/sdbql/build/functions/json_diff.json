@@ -65,7 +65,10 @@
    "summary_html": "Reports added, removed and updated rows by key."
   }
  ],
- "prev": null,
+ "prev": {
+  "name": "IS_JSON",
+  "href": "/docs/sdbql/functions/is_json"
+ },
  "next": {
   "name": "JSON_PARSE",
   "href": "/docs/sdbql/functions/json_parse"

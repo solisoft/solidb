@@ -166,8 +166,8 @@
   }
  ],
  "prev": {
-  "name": "ENDS_WITH",
-  "href": "/docs/sdbql/functions/ends_with"
+  "name": "ESCAPE_HTML",
+  "href": "/docs/sdbql/functions/escape_html"
  },
  "next": {
   "name": "FIND_LAST",

@@ -1,0 +1,69 @@
+{
+ "name": "IS_SLUG",
+ "slug": "is_slug",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Checks whether a string is a lowercase URL slug.",
+ "summary_html": "Checks whether a string is a lowercase URL slug.",
+ "signatures": [
+  {
+   "text": "IS_SLUG(text)",
+   "html": "<span class=\"sg-fn\">IS_SLUG</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Slug candidate."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "true if the text is a valid slug."
+ },
+ "description_html": "<p>Returns <code>true</code> when the string is non-empty, contains only lowercase ASCII letters, digits, and single internal hyphens, and neither starts nor ends with a hyphen.</p>",
+ "notes_html": "<ul><li>Use alongside <code>SLUGIFY</code> to validate custom routes and handles.</li></ul>",
+ "examples": [
+  {
+   "title": "Validate slugs",
+   "text_html": "",
+   "query": "RETURN [IS_SLUG(\"my-post-2026\"), IS_SLUG(\"My--Post\")]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "SLUGIFY",
+   "href": "/docs/sdbql/functions/slugify",
+   "summary": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens.",
+   "summary_html": "Turns a text into a URL slug: lower-case ASCII words joined by hyphens."
+  },
+  {
+   "name": "IS_DOMAIN",
+   "href": "/docs/sdbql/functions/is_domain",
+   "summary": "Checks whether a string is a valid domain name.",
+   "summary_html": "Checks whether a string is a valid domain name."
+  }
+ ],
+ "prev": {
+  "name": "IS_SIRET",
+  "href": "/docs/sdbql/functions/is_siret"
+ },
+ "next": {
+  "name": "IS_URL",
+  "href": "/docs/sdbql/functions/is_url"
+ }
+}

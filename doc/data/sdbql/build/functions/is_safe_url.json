@@ -1,0 +1,69 @@
+{
+ "name": "IS_SAFE_URL",
+ "slug": "is_safe_url",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Checks that a URL does not use an unsafe scheme.",
+ "summary_html": "Checks that a URL does not use an unsafe scheme.",
+ "signatures": [
+  {
+   "text": "IS_SAFE_URL(url)",
+   "html": "<span class=\"sg-fn\">IS_SAFE_URL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"url\">url</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "url",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "URL to check."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "true if the URL uses an allowed or relative scheme."
+ },
+ "description_html": "<p>Rejects <code>javascript:</code>, <code>vbscript:</code>, <code>data:</code>, and <code>file:</code> schemes after stripping ASCII whitespace and control characters. Allows relative URLs and <code>http:</code>, <code>https:</code>, <code>mailto:</code>, and <code>tel:</code>.</p>",
+ "notes_html": "<ul><li>Non-string and empty values return <code>false</code>.</li></ul>",
+ "examples": [
+  {
+   "title": "Reject a javascript URL",
+   "text_html": "",
+   "query": "RETURN [IS_SAFE_URL(\"https://example.com\"), IS_SAFE_URL(\"javascript:alert(1)\")]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_URL",
+   "href": "/docs/sdbql/functions/is_url",
+   "summary": "Tells whether a value is text that looks like an http:// or https:// link.",
+   "summary_html": "Tells whether a value is text that looks like an <code>http://</code> or <code>https://</code> link."
+  },
+  {
+   "name": "NORMALIZE_URL",
+   "href": "/docs/sdbql/functions/normalize_url",
+   "summary": "Normalizes a URL by removing tracking parameters and fragments.",
+   "summary_html": "Normalizes a URL by removing tracking parameters and fragments."
+  }
+ ],
+ "prev": {
+  "name": "IS_POSTCODE",
+  "href": "/docs/sdbql/functions/is_postcode"
+ },
+ "next": {
+  "name": "IS_SIREN",
+  "href": "/docs/sdbql/functions/is_siren"
+ }
+}

@@ -1,0 +1,112 @@
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+  <div class="mb-10">
+    <h1 class="text-4xl font-bold tracking-tight text-white sm:text-5xl mb-4">Production Runbook</h1>
+    <p class="text-lg text-gray-300">
+      A concise checklist for deploying, monitoring, backing up, diagnosing, and upgrading SoliDB in production.
+    </p>
+  </div>
+
+  <section class="mb-12">
+    <h2 class="text-2xl font-bold text-white mb-4">1. Pre-Production Checklist</h2>
+    <ul class="list-disc pl-6 space-y-2 text-gray-300">
+      <li>Pin the version and run on a supported release line (<code>3.10.x</code>).</li>
+      <li>Set <code>SOLIDB_ADMIN_PASSWORD</code> explicitly before first boot instead of relying on <code>&lt;data-dir&gt;/.admin_password</code>.</li>
+      <li>Disable Lua (<code>--no-lua</code> / <code>SOLIDB_NO_LUA=1</code>) if server-side scripting is not needed.</li>
+      <li>Terminate TLS at a reverse proxy or ingress; restrict peer/replication ports to a private network.</li>
+      <li>Use least-privilege API keys or scoped JWTs for application traffic and restrict <code>/metrics</code> to your monitoring network.</li>
+      <li>Mount <code>--data-dir</code> on persistent SSD storage and monitor free disk space and IOPS.</li>
+      <li>Run a full backup and restore drill into a disposable directory before going live.</li>
+    </ul>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="text-2xl font-bold text-white mb-4">2. Backup &amp; Restore Drill</h2>
+    <pre><code># All databases
+solidb-dump --all-databases -H 127.0.0.1 -P 6745 -o backup.json
+
+# Single database or collection
+solidb-dump -d mydb -H 127.0.0.1 -P 6745 -o mydb.json
+solidb-dump -d mydb -c orders -H 127.0.0.1 -P 6745 -o orders.json</code></pre>
+    <p class="text-gray-300 mt-4">
+      To test recovery: start a disposable SoliDB instance on an empty <code>--data-dir</code>, run <code>solidb-restore</code>, verify collection counts and sample documents (nested objects, Unicode strings, indexes), and record the restore time (RTO).
+      Logical dumps capture current columnar rows only — use a physical backup of <code>--data-dir</code> to preserve columnar tags, branches, and historical snapshots.
+    </p>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="text-2xl font-bold text-white mb-4">3. Monitoring (<code>/metrics</code> — Prometheus)</h2>
+    <div class="overflow-x-auto">
+      <table class="min-w-full text-sm text-left text-gray-300">
+        <thead class="text-xs uppercase text-gray-400 border-b border-gray-700">
+          <tr>
+            <th class="py-3 pr-4">Signal</th>
+            <th class="py-3 pr-4">Metrics</th>
+            <th class="py-3">What to watch</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-800">
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Availability</td>
+            <td class="py-3 pr-4"><code>solidb_uptime_seconds</code>, <code>solidb_cluster_healthy_nodes</code></td>
+            <td class="py-3">Unexpected restarts or drop in healthy cluster nodes.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Traffic</td>
+            <td class="py-3 pr-4"><code>solidb_http_requests_total</code>, <code>solidb_active_websockets</code></td>
+            <td class="py-3">Sudden spikes, drops to zero, or connection leaks.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">CPU &amp; memory</td>
+            <td class="py-3 pr-4"><code>solidb_cpu_usage_percent</code>, <code>solidb_memory_used_bytes</code>, <code>solidb_memory_available_bytes</code></td>
+            <td class="py-3">Sustained memory pressure or shrinking available RAM.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Flush backlog</td>
+            <td class="py-3 pr-4"><code>solidb_memtable_total_bytes</code> vs <code>solidb_memtable_bytes</code></td>
+            <td class="py-3">Growing gap indicates write flush backlog.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Block cache</td>
+            <td class="py-3 pr-4"><code>solidb_block_cache_bytes</code>, <code>solidb_block_cache_capacity_bytes</code>, <code>solidb_block_cache_pinned_bytes</code></td>
+            <td class="py-3">Cache saturation or high pinned bytes.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Storage</td>
+            <td class="py-3 pr-4"><code>solidb_sst_files</code>, <code>solidb_table_readers_bytes</code>, <code>solidb_cf_ops_total</code>, <code>solidb_cf_op_seconds_total</code></td>
+            <td class="py-3">Unbounded SST growth or latency regressions per column family.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Replication</td>
+            <td class="py-3 pr-4"><code>solidb_replication_lag_replicas</code></td>
+            <td class="py-3">Lagging replicas sustained beyond your RPO threshold.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Scripting</td>
+            <td class="py-3 pr-4"><code>solidb_active_scripts</code>, <code>solidb_scripts_executed_total</code></td>
+            <td class="py-3">Stuck or runaway Lua scripts.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="text-2xl font-bold text-white mb-4">4. Query Diagnosis</h2>
+    <ul class="list-disc pl-6 space-y-2 text-gray-300">
+      <li>Run <code>EXPLAIN ADVISOR &lt;query&gt;</code> to check for full scans, unindexed sorts, and large offsets without executing writes.</li>
+      <li>Run <code>EXPLAIN ANALYZE &lt;query&gt;</code> on reads to inspect row counts and operator timings.</li>
+      <li>Pass <code>profile: "counters"</code> over HTTP or the native protocol (with <code>--metrics</code> enabled) for per-query counters.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="text-2xl font-bold text-white mb-4">5. Upgrades &amp; Rollback</h2>
+    <ol class="list-decimal pl-6 space-y-2 text-gray-300">
+      <li>Take a verified backup (<code>solidb-dump</code> and/or physical snapshot of <code>--data-dir</code>).</li>
+      <li>Review <a href="/docs/changelog" class="text-cyan-400 hover:underline">Changelog</a> for storage, index, or API changes.</li>
+      <li>For 2.x to 3.x upgrades, convert RocksDB directories using <code>solidb-migrate-engine</code> from 2.16 before starting 3.x.</li>
+      <li>Upgrade one node at a time in a cluster, checking <code>solidb_cluster_healthy_nodes</code> and <code>solidb_replication_lag_replicas</code> between nodes.</li>
+      <li>Keep the previous binary and pre-upgrade backup until post-upgrade checks pass.</li>
+    </ol>
+  </section>
+</div>

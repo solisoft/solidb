@@ -1,0 +1,66 @@
+{
+ "name": "IS_JSON",
+ "slug": "is_json",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Checks whether a string is valid JSON.",
+ "summary_html": "Checks whether a string is valid JSON.",
+ "signatures": [
+  {
+   "text": "IS_JSON(text)",
+   "html": "<span class=\"sg-fn\">IS_JSON</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Text to test."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "true if the text is valid JSON."
+ },
+ "description_html": "<p>Parses the string as JSON and returns <code>true</code> if valid, <code>false</code> otherwise. Non-string values return <code>false</code>.</p>",
+ "notes_html": "<ul><li>Pair with <code>TRY_PARSE_JSON</code> to filter and parse safely in the same query.</li></ul>",
+ "examples": [
+  {
+   "title": "Check valid and invalid JSON",
+   "text_html": "",
+   "query": "RETURN [IS_JSON(\"{\\\"a\\\":1}\"), IS_JSON(\"{bad\")]",
+   "bind": [],
+   "result": "[true, false]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "TRY_PARSE_JSON",
+   "href": "/docs/sdbql/functions/try_parse_json",
+   "summary": "Parses a JSON string and returns null on failure.",
+   "summary_html": "Parses a JSON string and returns null on failure."
+  },
+  {
+   "name": "JSON_PARSE",
+   "href": "/docs/sdbql/functions/json_parse",
+   "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+   "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON."
+  }
+ ],
+ "prev": null,
+ "next": {
+  "name": "JSON_DIFF",
+  "href": "/docs/sdbql/functions/json_diff"
+ }
+}

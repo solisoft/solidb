@@ -101,9 +101,8 @@ and are always HTML-escaped.
 <%- f.select("status", choices) %>
 ```
 
-Two gotchas: build the pairs in a `<% %>` code block (complex nested literals
-don't parse inside output tags), and put a space between the brackets —
-a leading `[[` lexes as a Lua-style raw string, not a nested array.
+One gotcha: build the pairs in a `<% %>` code block (complex nested literals
+don't parse inside output tags).
 
 Top-level field names are flat (`name="title"` → `params["title"]`), and
 bracket names **nest**: the server parses `author[name]` into

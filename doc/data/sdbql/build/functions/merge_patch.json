@@ -138,5 +138,8 @@
   "name": "JSON_STRINGIFY_PRETTY",
   "href": "/docs/sdbql/functions/json_stringify_pretty"
  },
- "next": null
+ "next": {
+  "name": "TRY_PARSE_JSON",
+  "href": "/docs/sdbql/functions/try_parse_json"
+ }
 }

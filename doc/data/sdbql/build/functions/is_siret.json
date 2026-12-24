@@ -108,7 +108,7 @@
   "href": "/docs/sdbql/functions/is_siren"
  },
  "next": {
-  "name": "IS_URL",
-  "href": "/docs/sdbql/functions/is_url"
+  "name": "IS_SLUG",
+  "href": "/docs/sdbql/functions/is_slug"
  }
 }

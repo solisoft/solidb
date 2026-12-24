@@ -131,7 +131,7 @@
   "href": "/docs/sdbql/functions/argon2_hash"
  },
  "next": {
-  "name": "BASE64_DECODE",
-  "href": "/docs/sdbql/functions/base64_decode"
+  "name": "BASE64URL_DECODE",
+  "href": "/docs/sdbql/functions/base64url_decode"
  }
 }

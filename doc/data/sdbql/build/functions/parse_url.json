@@ -115,8 +115,8 @@
   }
  ],
  "prev": {
-  "name": "NORMALIZE_PHONE",
-  "href": "/docs/sdbql/functions/normalize_phone"
+  "name": "NORMALIZE_URL",
+  "href": "/docs/sdbql/functions/normalize_url"
  },
  "next": {
   "name": "PARSE_USER_AGENT",

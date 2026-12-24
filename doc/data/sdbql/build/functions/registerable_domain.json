@@ -1,0 +1,80 @@
+{
+ "name": "REGISTERABLE_DOMAIN",
+ "slug": "registerable_domain",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Extracts the registerable domain (eTLD+1) from a URL or hostname.",
+ "summary_html": "Extracts the registerable domain (eTLD+1) from a URL or hostname.",
+ "signatures": [
+  {
+   "text": "REGISTERABLE_DOMAIN(url_or_host)",
+   "html": "<span class=\"sg-fn\">REGISTERABLE_DOMAIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"url_or_host\">url_or_host</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "url_or_host",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "URL or hostname."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Registerable domain, or null if not applicable."
+ },
+ "description_html": "<p>Accepts a full URL or a bare hostname (with optional user, port and path), lowercases it, and handles common multi-part public suffixes such as <code>co.uk</code>, <code>com.au</code>, <code>co.jp</code>, <code>com.br</code>, <code>gouv.fr</code>, <code>github.io</code>, <code>vercel.app</code>, and <code>netlify.app</code>. Returns <code>null</code> for IP addresses, for invalid hosts, and for a public suffix on its own (<code>co.uk</code>), which nobody can register.</p>",
+ "notes_html": "<ul><li>Only common suffixes are known, not the whole Public Suffix List: under any other, the last two labels are returned.</li><li>An internationalized name comes back in its ASCII form (<code>xn--…</code>).</li><li>Useful for grouping analytics referrers and matching multi-tenant domains.</li></ul>",
+ "examples": [
+  {
+   "title": "Extract eTLD+1 from a multi-part suffix",
+   "text_html": "",
+   "query": "RETURN REGISTERABLE_DOMAIN(\"https://sub.shop.co.uk:8080/cart\")",
+   "bind": [],
+   "result": "\"shop.co.uk\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "A public suffix is not a domain",
+   "text_html": "",
+   "query": "RETURN [REGISTERABLE_DOMAIN(\"co.uk\"), REGISTERABLE_DOMAIN(\"www.shop.co.uk.\")]",
+   "bind": [],
+   "result": "[null, \"shop.co.uk\"]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_URL",
+   "href": "/docs/sdbql/functions/parse_url",
+   "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+   "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+  },
+  {
+   "name": "IS_DOMAIN",
+   "href": "/docs/sdbql/functions/is_domain",
+   "summary": "Checks whether a string is a valid domain name.",
+   "summary_html": "Checks whether a string is a valid domain name."
+  }
+ ],
+ "prev": {
+  "name": "QUERY_STRING",
+  "href": "/docs/sdbql/functions/query_string"
+ },
+ "next": {
+  "name": "SEMVER_COMPARE",
+  "href": "/docs/sdbql/functions/semver_compare"
+ }
+}

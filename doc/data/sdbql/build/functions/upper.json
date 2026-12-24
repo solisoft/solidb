@@ -120,8 +120,8 @@
   }
  ],
  "prev": {
-  "name": "UNACCENT",
-  "href": "/docs/sdbql/functions/unaccent"
+  "name": "UNESCAPE_HTML",
+  "href": "/docs/sdbql/functions/unescape_html"
  },
  "next": {
   "name": "URL_DECODE",

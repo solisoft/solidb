@@ -124,5 +124,8 @@
   "name": "SEMVER_COMPARE",
   "href": "/docs/sdbql/functions/semver_compare"
  },
- "next": null
+ "next": {
+  "name": "URL_JOIN",
+  "href": "/docs/sdbql/functions/url_join"
+ }
 }

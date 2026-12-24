@@ -1,0 +1,32 @@
+name = "BASE64URL_DECODE"
+category = "crypto"
+signature = "BASE64URL_DECODE(encoded)"
+summary = "Decodes URL-safe Base64 text."
+since = "3.11.0"
+see_also = ["BASE64URL_ENCODE", "BASE64_DECODE", "JWT_DECODE"]
+
+description = '''
+Decodes RFC 4648 URL-safe Base64 strings with or without `=` padding into UTF-8 text. Returns `null` when given `null`.
+'''
+
+notes = '''
+- Raises an error on invalid Base64URL input or non-UTF-8 bytes.
+'''
+
+[[params]]
+name = "encoded"
+type = "string"
+desc = "Base64URL-encoded string."
+
+[returns]
+type = "string"
+desc = "Decoded UTF-8 text, or null if input is null."
+
+[[examples]]
+title = "Decode a Base64URL string"
+query = '''
+RETURN BASE64URL_DECODE("aGVsbG8_d29ybGQvMSsy")
+'''
+result = '''
+"hello?world/1+2"
+'''

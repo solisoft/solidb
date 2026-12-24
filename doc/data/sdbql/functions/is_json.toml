@@ -1,0 +1,32 @@
+name = "IS_JSON"
+category = "json"
+signature = "IS_JSON(text)"
+summary = "Checks whether a string is valid JSON."
+since = "3.11.0"
+see_also = ["TRY_PARSE_JSON", "JSON_PARSE"]
+
+description = '''
+Parses the string as JSON and returns `true` if valid, `false` otherwise. Non-string values return `false`.
+'''
+
+notes = '''
+- Pair with `TRY_PARSE_JSON` to filter and parse safely in the same query.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Text to test."
+
+[returns]
+type = "boolean"
+desc = "true if the text is valid JSON."
+
+[[examples]]
+title = "Check valid and invalid JSON"
+query = '''
+RETURN [IS_JSON("{\"a\":1}"), IS_JSON("{bad")]
+'''
+result = '''
+[true, false]
+'''

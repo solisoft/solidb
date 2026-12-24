@@ -64,7 +64,7 @@
   "href": "/docs/sdbql/functions/pad_right"
  },
  "next": {
-  "name": "REGEX_CAPTURE",
-  "href": "/docs/sdbql/functions/regex_capture"
+  "name": "PLURALIZE",
+  "href": "/docs/sdbql/functions/pluralize"
  }
 }

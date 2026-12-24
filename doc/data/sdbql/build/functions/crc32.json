@@ -106,8 +106,8 @@
   }
  ],
  "prev": {
-  "name": "BCRYPT_VERIFY",
-  "href": "/docs/sdbql/functions/bcrypt_verify"
+  "name": "CONSTANT_TIME_EQ",
+  "href": "/docs/sdbql/functions/constant_time_eq"
  },
  "next": {
   "name": "FNV64",

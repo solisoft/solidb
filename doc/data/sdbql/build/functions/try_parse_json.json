@@ -1,0 +1,72 @@
+{
+ "name": "TRY_PARSE_JSON",
+ "slug": "try_parse_json",
+ "category": "json",
+ "category_title": "JSON",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Parses a JSON string and returns null on failure.",
+ "summary_html": "Parses a JSON string and returns null on failure.",
+ "signatures": [
+  {
+   "text": "TRY_PARSE_JSON(text)",
+   "html": "<span class=\"sg-fn\">TRY_PARSE_JSON</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "JSON text to parse."
+  }
+ ],
+ "returns": {
+  "type": "any",
+  "desc_html": "Parsed JSON value, or null on failure."
+ },
+ "description_html": "<p>Lenient counterpart to <code>JSON_PARSE</code>: parses valid JSON text into its value and returns <code>null</code> instead of raising an error if the input is malformed or not a string.</p>",
+ "notes_html": "<ul><li>Prevents a single corrupted document from failing an entire query.</li></ul>",
+ "examples": [
+  {
+   "title": "Parse safely with fallback",
+   "text_html": "",
+   "query": "RETURN [TRY_PARSE_JSON(\"[1,2]\"), TRY_PARSE_JSON(\"{bad\")]",
+   "bind": [],
+   "result": "[[1, 2], null]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_JSON",
+   "href": "/docs/sdbql/functions/is_json",
+   "summary": "Checks whether a string is valid JSON.",
+   "summary_html": "Checks whether a string is valid JSON."
+  },
+  {
+   "name": "JSON_PARSE",
+   "href": "/docs/sdbql/functions/json_parse",
+   "summary": "Reads a JSON text and returns the value it holds, or null when the text is not valid JSON.",
+   "summary_html": "Reads a JSON text and returns the value it holds, or <code>null</code> when the text is not valid JSON."
+  },
+  {
+   "name": "TRY_CAST",
+   "href": "/docs/sdbql/functions/try_cast",
+   "summary": "Converts a value or supplies a fallback on failure.",
+   "summary_html": "Converts a value or supplies a fallback on failure."
+  }
+ ],
+ "prev": {
+  "name": "MERGE_PATCH",
+  "href": "/docs/sdbql/functions/merge_patch"
+ },
+ "next": null
+}

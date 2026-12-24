@@ -1,0 +1,44 @@
+name = "STRIP_MARKDOWN"
+category = "string"
+signature = "STRIP_MARKDOWN(text)"
+summary = "Removes common Markdown syntax to produce plain text."
+since = "3.11.0"
+see_also = ["STRIP_HTML", "READING_TIME", "TRUNCATE_WORDS"]
+
+description = '''
+Strips code fences, headings, blockquotes, list markers, horizontal rules, inline code backticks, bold/italic/strikethrough markers, and converts images and links to their alt/label text. Returns `null` when given `null`.
+'''
+
+notes = '''
+- Code, in a fence or between backticks, is copied as it is written.
+- `_` and `*` inside a word or a product are text: `my_var_name` and `2*3*4` are unchanged. A backslash escape (`\*`) gives the character.
+- `[text][label]` is a link only when the text defines `[label]: url`. HTML tags are kept: see `STRIP_HTML`.
+- Useful for generating search snippets, meta descriptions, and previews from Markdown content.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Markdown text to flatten."
+
+[returns]
+type = "string"
+desc = "Plain text, or null if input is null."
+
+[[examples]]
+title = "Flatten Markdown for a preview"
+query = '''
+RETURN STRIP_MARKDOWN("# Title\n\nHello **world** with [link](https://example.com).")
+'''
+result = '''
+"Title\n\nHello world with link."
+'''
+
+[[examples]]
+title = "Names and code keep their characters"
+query = '''
+RETURN STRIP_MARKDOWN("Set **my_var_name** to `a_b * 2`, or _leave it_.")
+'''
+result = '''
+"Set my_var_name to a_b * 2, or leave it."
+'''

@@ -1,0 +1,90 @@
+<div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
+  <div class="mb-10">
+    <h1 class="text-4xl font-bold tracking-tight text-white sm:text-5xl mb-4">Reliability &amp; Guarantees</h1>
+    <p class="text-lg text-gray-300">
+      A direct, factual view of what SoliDB guarantees, how those guarantees are verified in this repository, and where the hard boundaries are.
+    </p>
+  </div>
+
+  <section class="mb-12">
+    <h2 class="text-2xl font-bold text-white mb-4">Guarantees &amp; Known Limits</h2>
+    <div class="overflow-x-auto">
+      <table class="min-w-full text-sm text-left text-gray-300">
+        <thead class="text-xs uppercase text-gray-400 border-b border-gray-700">
+          <tr>
+            <th class="py-3 pr-4">Area</th>
+            <th class="py-3 pr-4">Guarantee</th>
+            <th class="py-3">Known limit / boundary</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-800">
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Storage engine</td>
+            <td class="py-3 pr-4">Pure-Rust <code>solistore</code> engine with WAL and automatic crash recovery. All collections share one keyspace.</td>
+            <td class="py-3">RocksDB directories from 2.x are refused at startup; migrate with <code>solidb-migrate-engine</code> from 2.16 before upgrading to 3.x.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Transactions</td>
+            <td class="py-3 pr-4">Single-node ACID transactions via <code>X-Transaction-ID</code> (<code>repeatable_read</code> / <code>serializable</code> tracking &amp; validation).</td>
+            <td class="py-3">No distributed transaction spans shards or nodes.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Replication &amp; sharding</td>
+            <td class="py-3 pr-4">Peer-to-peer replication with HLC ordering, deferred sync log, configurable shard count, and auto-rebalancing.</td>
+            <td class="py-3">Compare <code>COLLECTION_REVISIONS</code> tokens on the same node. Validate cluster topologies against your failure-domain requirements.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Backups</td>
+            <td class="py-3 pr-4">Logical dumps via <code>solidb-dump</code> / <code>solidb-restore</code> (JSON), including multivector/embedding settings and materialized view indexes.</td>
+            <td class="py-3">Logical dumps capture current columnar rows only. Use a physical backup to preserve columnar tags, branches, and historical snapshots.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">SQL &amp; SDBQL</td>
+            <td class="py-3 pr-4">SQL-to-SDBQL translator and SDBQL engine with AST-aware parse cache, <code>EXPLAIN ANALYZE</code>, and <code>EXPLAIN ADVISOR</code>.</td>
+            <td class="py-3">Numeric coercion for <code>LIKE</code> differs between SoliDB and SQLite.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Scripting</td>
+            <td class="py-3 pr-4">Optional Lua 5.4 runtime behind <code>--features lua</code> (off by default).</td>
+            <td class="py-3">Can be skipped at runtime with <code>--no-lua</code> / <code>SOLIDB_NO_LUA=1</code>.</td>
+          </tr>
+          <tr>
+            <td class="py-3 pr-4 font-semibold text-white">Windows installer</td>
+            <td class="py-3 pr-4">Installs service (<code>solidb-service</code>), tray app (<code>solidb-tray.exe</code>), and CLI tools.</td>
+            <td class="py-3">Installer is unsigned (SmartScreen prompt); <code>--daemon</code> is Unix-only; <code>.admin_password</code> inherits default ACLs.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="text-2xl font-bold text-white mb-4">Independent Verification</h2>
+    <ul class="list-disc pl-6 space-y-3 text-gray-300">
+      <li><strong class="text-white">Fault-injection harness (<code>faults/</code>)</strong>: <code>faults/ci.sh</code> (crash, corruption, isolation), <code>faults/elle.sh</code> (Elle-style transactional consistency), and <code>faults/power.sh</code> (simulated power-loss durability). Physical power cuts on real hardware remain outside automated CI.</li>
+      <li><strong class="text-white">Fuzz testing (<code>fuzz/fuzz_targets/</code>)</strong>: 9 <code>libFuzzer</code> targets covering <code>sdbql_lex</code>, <code>sdbql_parse</code>, <code>sdbql_exec</code>, <code>json_functions</code>, <code>sql_translate</code>, <code>index_codec</code>, <code>stored_bytes</code>, <code>restore_jsonl_line</code>, and <code>driver_command_decode</code>.</li>
+      <li><strong class="text-white">Integrity review matrix</strong>: cross-component verification log and reproducible scripts (<code>scripts/check_integrity_matrix.sh</code>, <code>scripts/check_cluster_compose.sh</code>, <code>scripts/check_shard_results.py</code>, <code>scripts/check_docs_sync.sh</code>) in <a href="https://github.com/solisoft/solidb/blob/main/docs/internals/integrity-matrix.md" class="text-cyan-400 hover:underline">docs/internals/integrity-matrix.md</a>.</li>
+      <li><strong class="text-white">Executable documentation</strong>: every SDBQL builtin reference page in <code>doc/data/sdbql/functions/</code> is linted, verified against a running server, and compiled via <code>doc/tools/sdbql_docs.py</code>.</li>
+      <li><strong class="text-white">Supply-chain &amp; CI gates</strong>: <code>cargo fmt --check</code>, <code>cargo clippy -- -D warnings</code>, <code>deny.toml</code>, <code>.github/workflows/audit.yml</code>, <code>client-audit.yml</code>, and <code>nightly.yml</code>.</li>
+    </ul>
+  </section>
+
+  <section class="mb-12">
+    <h2 class="text-2xl font-bold text-white mb-4">No Lock-In / Exit Strategy</h2>
+    <ul class="list-disc pl-6 space-y-2 text-gray-300">
+      <li><strong class="text-white">Full logical export</strong>: <code>solidb-dump --all-databases -o backup.json</code> (or per database/collection via <code>-d</code> / <code>-c</code>).</li>
+      <li><strong class="text-white">Restore anywhere</strong>: <code>solidb-restore</code> reloads JSON dumps into a fresh SoliDB instance.</li>
+      <li><strong class="text-white">Query-level export</strong>: <code>TO_CSV</code> and JSON output over the standard HTTP API and official SDKs.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="text-2xl font-bold text-white mb-4">Security &amp; Operations</h2>
+    <p class="text-gray-300">
+      See the <a href="/docs/runbook" class="text-cyan-400 hover:underline">Production Runbook</a>,
+      <a href="/docs/security" class="text-cyan-400 hover:underline">Security</a>, and
+      <a href="https://github.com/solisoft/solidb/blob/main/SECURITY.md" class="text-cyan-400 hover:underline">SECURITY.md</a>
+      for vulnerability reporting, hardening baselines, and operational procedures.
+    </p>
+  </section>
+</div>

@@ -109,6 +109,8 @@ def docs_nav()
         { "title": "Reference", "items": [
           { "slug": "architecture", "label": "Architecture", "icon": "fa-layer-group" },
           { "slug": "observability", "label": "Observability", "icon": "fa-signal" },
+          { "slug": "reliability", "label": "Reliability & Guarantees", "icon": "fa-check-double" },
+          { "slug": "runbook", "label": "Production Runbook", "icon": "fa-clipboard-check" },
           { "slug": "security", "label": "Security", "icon": "fa-shield-alt" },
           { "slug": "tooling", "label": "CLI Tools", "icon": "fa-wrench" },
           { "slug": "clients", "label": "Official Clients", "icon": "fa-laptop-code", "subitems": [

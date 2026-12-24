@@ -142,7 +142,7 @@
   "href": "/docs/sdbql/functions/hmac_sha256"
  },
  "next": {
-  "name": "MD5",
-  "href": "/docs/sdbql/functions/md5"
+  "name": "JWT_DECODE",
+  "href": "/docs/sdbql/functions/jwt_decode"
  }
 }

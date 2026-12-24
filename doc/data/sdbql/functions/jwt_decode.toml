@@ -1,0 +1,32 @@
+name = "JWT_DECODE"
+category = "crypto"
+signature = "JWT_DECODE(token)"
+summary = "Decodes a JWT header and payload without verifying the signature."
+since = "3.11.0"
+see_also = ["BASE64URL_DECODE", "HMAC_SHA256"]
+
+description = '''
+Splits a 2- or 3-part dot-separated JWT, decodes the Base64URL header and payload as JSON, and returns `{header, payload, signature}`. Returns `null` when given `null`.
+'''
+
+notes = '''
+- Does not verify the signature. Never trust decoded claims for authorization without validating the token first.
+'''
+
+[[params]]
+name = "token"
+type = "string"
+desc = "JWT string to inspect."
+
+[returns]
+type = "object"
+desc = "Object with header, payload, and signature fields."
+
+[[examples]]
+title = "Inspect a JWT payload"
+query = '''
+RETURN JWT_DECODE("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiI0MiJ9.sig").payload.sub
+'''
+result = '''
+"42"
+'''

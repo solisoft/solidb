@@ -100,6 +100,8 @@ class DocsController < Controller
             "comparison": "Database Comparison",
             "tooling": "Command-Line Tools",
             "offline-sync": "Offline Sync",
+            "reliability": "Reliability & Guarantees",
+            "runbook": "Production Runbook",
             "changelog": "Changelog",
             "getting-started-changelog": "Changelog"
         }
@@ -114,7 +116,7 @@ class DocsController < Controller
             "clients-nodejs", "clients-php", "clients-python", "clients-react-native",
             "clients-ruby", "clients-rust", "cluster", "columnar", "comparison", "consistency", "counters", "documents",
             "driver", "foreign-keys", "getting-started", "graph-rag", "graphs", "hybrid-search", "indexes",
-            "live-queries", "nl-queries", "observability", "offline-sync",
+            "live-queries", "nl-queries", "observability", "reliability", "runbook", "offline-sync",
             "scripting", "scripting-core", "scripting-database", "scripting-development",
             "scripting-files", "scripting-management", "scripting-services", "scripting-streams",
             "scripting-tutorial-crud", "scripting-tutorial-testing", "scripting-utils",

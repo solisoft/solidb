@@ -142,11 +142,11 @@
   }
  ],
  "prev": {
-  "name": "LUHN",
-  "href": "/docs/sdbql/functions/luhn"
+  "name": "NORMALIZE_EMAIL",
+  "href": "/docs/sdbql/functions/normalize_email"
  },
  "next": {
-  "name": "PARSE_URL",
-  "href": "/docs/sdbql/functions/parse_url"
+  "name": "NORMALIZE_URL",
+  "href": "/docs/sdbql/functions/normalize_url"
  }
 }

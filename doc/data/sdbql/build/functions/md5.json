@@ -101,8 +101,8 @@
   }
  ],
  "prev": {
-  "name": "HMAC_SHA512",
-  "href": "/docs/sdbql/functions/hmac_sha512"
+  "name": "JWT_DECODE",
+  "href": "/docs/sdbql/functions/jwt_decode"
  },
  "next": {
   "name": "SHA1",

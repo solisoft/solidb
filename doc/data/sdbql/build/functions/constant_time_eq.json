@@ -1,0 +1,76 @@
+{
+ "name": "CONSTANT_TIME_EQ",
+ "slug": "constant_time_eq",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Compares two strings in constant time.",
+ "summary_html": "Compares two strings in constant time.",
+ "signatures": [
+  {
+   "text": "CONSTANT_TIME_EQ(a, b)",
+   "html": "<span class=\"sg-fn\">CONSTANT_TIME_EQ</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"a\">a</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"b\">b</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "a",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "First string."
+  },
+  {
+   "name": "b",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Second string."
+  }
+ ],
+ "returns": {
+  "type": "boolean",
+  "desc_html": "true if both strings are identical."
+ },
+ "description_html": "<p>Performs a byte-wise XOR accumulation across both strings without returning early on a mismatch, suitable for comparing webhook signatures or API tokens. Returns <code>false</code> if either argument is not a string.</p>",
+ "notes_html": "<ul><li>Combine with <code>HMAC_SHA256</code> when checking request signatures.</li></ul>",
+ "examples": [
+  {
+   "title": "Compare two signatures",
+   "text_html": "",
+   "query": "RETURN CONSTANT_TIME_EQ(\"abc\", \"abc\")",
+   "bind": [],
+   "result": "true",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "HMAC_SHA256",
+   "href": "/docs/sdbql/functions/hmac_sha256",
+   "summary": "Returns the HMAC-SHA256 signature of a message under a secret key, as 64 lower-case hexadecimal characters.",
+   "summary_html": "Returns the HMAC-SHA256 signature of a message under a secret key, as 64 lower-case hexadecimal characters."
+  },
+  {
+   "name": "HMAC_SHA512",
+   "href": "/docs/sdbql/functions/hmac_sha512",
+   "summary": "Returns the HMAC-SHA512 signature of a message under a secret key, as 128 lower-case hexadecimal characters.",
+   "summary_html": "Returns the HMAC-SHA512 signature of a message under a secret key, as 128 lower-case hexadecimal characters."
+  }
+ ],
+ "prev": {
+  "name": "BCRYPT_VERIFY",
+  "href": "/docs/sdbql/functions/bcrypt_verify"
+ },
+ "next": {
+  "name": "CRC32",
+  "href": "/docs/sdbql/functions/crc32"
+ }
+}

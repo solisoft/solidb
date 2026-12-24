@@ -1,0 +1,86 @@
+{
+ "name": "NORMALIZE_URL",
+ "slug": "normalize_url",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Normalizes a URL by removing tracking parameters and fragments.",
+ "summary_html": "Normalizes a URL by removing tracking parameters and fragments.",
+ "signatures": [
+  {
+   "text": "NORMALIZE_URL(url)",
+   "html": "<span class=\"sg-fn\">NORMALIZE_URL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"url\">url</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "url",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "URL to normalize."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Normalized URL string, or null if invalid."
+ },
+ "description_html": "<p>Lowercases scheme and host, removes default ports, strips the <code>#fragment</code>, removes common tracking parameters (<code>utm_*</code>, <code>fbclid</code>, <code>gclid</code>, <code>dclid</code>, <code>msclkid</code>, <code>mc_cid</code>, <code>mc_eid</code>, <code>ref_src</code>, <code>igshid</code>, <code>yclid</code>), sorts the remaining query parameters by name, and strips trailing slashes on non-root paths. Returns <code>null</code> for invalid URLs.</p>",
+ "notes_html": "<ul><li>The parameters kept are not rewritten: <code>?flag</code> does not become <code>?flag=</code>, and a repeated parameter (<code>tag=z&amp;tag=a</code>) keeps its order.</li><li>Useful for deduplicating links, bookmarks, and crawl targets.</li></ul>",
+ "examples": [
+  {
+   "title": "Strip tracking parameters and sort query",
+   "text_html": "",
+   "query": "RETURN NORMALIZE_URL(\"https://EXAMPLE.com/blog/?utm_source=x&b=2&a=1#top\")",
+   "bind": [],
+   "result": "\"https://example.com/blog?a=1&b=2\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  },
+  {
+   "title": "Repeated parameters keep their order",
+   "text_html": "",
+   "query": "RETURN NORMALIZE_URL(\"https://example.com/?tag=z&debug&tag=a\")",
+   "bind": [],
+   "result": "\"https://example.com/?debug&tag=z&tag=a\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_URL",
+   "href": "/docs/sdbql/functions/parse_url",
+   "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+   "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+  },
+  {
+   "name": "BUILD_URL",
+   "href": "/docs/sdbql/functions/build_url",
+   "summary": "Builds an HTTP or HTTPS URL.",
+   "summary_html": "Builds an HTTP or HTTPS URL."
+  },
+  {
+   "name": "URL_JOIN",
+   "href": "/docs/sdbql/functions/url_join",
+   "summary": "Resolves a relative URL against a base URL.",
+   "summary_html": "Resolves a relative URL against a base URL."
+  }
+ ],
+ "prev": {
+  "name": "NORMALIZE_PHONE",
+  "href": "/docs/sdbql/functions/normalize_phone"
+ },
+ "next": {
+  "name": "PARSE_URL",
+  "href": "/docs/sdbql/functions/parse_url"
+ }
+}

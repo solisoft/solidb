@@ -1,0 +1,33 @@
+name = "MASK_PHONE"
+category = "string"
+signature = "MASK_PHONE(phone)"
+summary = "Masks a phone number keeping only the trailing digits."
+since = "3.11.0"
+see_also = ["MASK", "MASK_EMAIL", "NORMALIZE_PHONE"]
+
+description = '''
+Replaces digits with `*` while preserving formatting characters and leaving the last 4 digits visible (or the last 2 for very short numbers). Returns `null` when given `null`.
+'''
+
+notes = '''
+- Digits of every script are masked, Arabic-Indic (`٠٦`) and full-width (`０６`) ones included. Letters are not.
+- Use `MASK` for custom masking patterns.
+'''
+
+[[params]]
+name = "phone"
+type = "string"
+desc = "Phone number to mask."
+
+[returns]
+type = "string"
+desc = "Masked phone string."
+
+[[examples]]
+title = "Mask a phone number"
+query = '''
+RETURN MASK_PHONE("+33 6 12 34 56 78")
+'''
+result = '''
+"+** * ** ** 56 78"
+'''

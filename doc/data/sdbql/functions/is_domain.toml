@@ -1,0 +1,32 @@
+name = "IS_DOMAIN"
+category = "validation"
+signature = "IS_DOMAIN(text)"
+summary = "Checks whether a string is a valid domain name."
+since = "3.11.0"
+see_also = ["IS_URL", "IS_EMAIL", "REGISTERABLE_DOMAIN"]
+
+description = '''
+Validates RFC 1035/1123 syntax: total length up to 253 bytes, at least two labels, each label 1-63 ASCII alphanumeric/hyphen characters without leading or trailing hyphens, and a non-numeric TLD of at least 2 characters.
+'''
+
+notes = '''
+- Single-label hosts such as `localhost` return `false`.
+'''
+
+[[params]]
+name = "text"
+type = "string"
+desc = "Hostname or domain to validate."
+
+[returns]
+type = "boolean"
+desc = "true if the text is a valid domain name."
+
+[[examples]]
+title = "Validate domain names"
+query = '''
+RETURN [IS_DOMAIN("app.example.com"), IS_DOMAIN("-bad.com")]
+'''
+result = '''
+[true, false]
+'''

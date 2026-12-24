@@ -1,0 +1,79 @@
+{
+ "name": "URL_JOIN",
+ "slug": "url_join",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Resolves a relative URL against a base URL.",
+ "summary_html": "Resolves a relative URL against a base URL.",
+ "signatures": [
+  {
+   "text": "URL_JOIN(base, path)",
+   "html": "<span class=\"sg-fn\">URL_JOIN</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"base\">base</span><span class=\"sg-pt\">,</span> <span class=\"sg-p\" data-p=\"path\">path</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "base",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Absolute base URL."
+  },
+  {
+   "name": "path",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Relative or absolute path to resolve."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Resolved URL string, or null if either argument is null."
+ },
+ "description_html": "<p>Uses standard RFC 3986 resolution via <code>url::Url::join</code> so missing or extra slashes are handled cleanly. Returns <code>null</code> when either argument is <code>null</code>.</p>",
+ "notes_html": "<ul><li>Raises an error if the base URL is invalid.</li></ul>",
+ "examples": [
+  {
+   "title": "Resolve an API endpoint",
+   "text_html": "",
+   "query": "RETURN URL_JOIN(\"https://example.com/api/v1/\", \"users?page=2\")",
+   "bind": [],
+   "result": "\"https://example.com/api/v1/users?page=2\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "PARSE_URL",
+   "href": "/docs/sdbql/functions/parse_url",
+   "summary": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment.",
+   "summary_html": "Splits an absolute URL into its parts: scheme, host, port, path, query parameters and fragment."
+  },
+  {
+   "name": "BUILD_URL",
+   "href": "/docs/sdbql/functions/build_url",
+   "summary": "Builds an HTTP or HTTPS URL.",
+   "summary_html": "Builds an HTTP or HTTPS URL."
+  },
+  {
+   "name": "NORMALIZE_URL",
+   "href": "/docs/sdbql/functions/normalize_url",
+   "summary": "Normalizes a URL by removing tracking parameters and fragments.",
+   "summary_html": "Normalizes a URL by removing tracking parameters and fragments."
+  }
+ ],
+ "prev": {
+  "name": "SEMVER_SATISFIES",
+  "href": "/docs/sdbql/functions/semver_satisfies"
+ },
+ "next": null
+}

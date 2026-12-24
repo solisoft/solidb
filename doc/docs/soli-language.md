@@ -124,9 +124,9 @@ raw = r"Path: C:\Users\name";  # Raw string (no escape processing)
 poem = """The fog comes
 on little cat feet.""";
 
-story = [[Once upon
+story = """Once upon
 a time in
-the wild west.]];
+the wild west.""";
 
 # Command substitution - execute shell commands
 files = `ls *.sl`;        # Returns Future<{stdout, stderr, exit_code}>

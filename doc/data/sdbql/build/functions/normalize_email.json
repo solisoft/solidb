@@ -1,0 +1,69 @@
+{
+ "name": "NORMALIZE_EMAIL",
+ "slug": "normalize_email",
+ "category": "validation",
+ "category_title": "Validation and formats",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Normalizes an email address for deduplication.",
+ "summary_html": "Normalizes an email address for deduplication.",
+ "signatures": [
+  {
+   "text": "NORMALIZE_EMAIL(email)",
+   "html": "<span class=\"sg-fn\">NORMALIZE_EMAIL</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"email\">email</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "email",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Email address to normalize."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Canonical email string, or null if invalid."
+ },
+ "description_html": "<p>Trims whitespace and lowercases the address. Maps <code>googlemail.com</code> to <code>gmail.com</code>, removes dots from Gmail local parts, and strips <code>+tag</code> suffixes on major providers (Gmail, Outlook, Hotmail, Live, MSN, iCloud, Proton, Fastmail, Zoho). Returns <code>null</code> on invalid input.</p>",
+ "notes_html": "<ul><li>Use for duplicate account checks while storing the user's original address for display and delivery.</li></ul>",
+ "examples": [
+  {
+   "title": "Canonicalize a Gmail address",
+   "text_html": "",
+   "query": "RETURN NORMALIZE_EMAIL(\"J.Doe+news@GoogleMail.COM\")",
+   "bind": [],
+   "result": "\"jdoe@gmail.com\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "IS_EMAIL",
+   "href": "/docs/sdbql/functions/is_email",
+   "summary": "Tells whether a value is text shaped like an email address.",
+   "summary_html": "Tells whether a value is text shaped like an email address."
+  },
+  {
+   "name": "MASK_EMAIL",
+   "href": "/docs/sdbql/functions/mask_email",
+   "summary": "Masks an email address for privacy-friendly display.",
+   "summary_html": "Masks an email address for privacy-friendly display."
+  }
+ ],
+ "prev": {
+  "name": "LUHN",
+  "href": "/docs/sdbql/functions/luhn"
+ },
+ "next": {
+  "name": "NORMALIZE_PHONE",
+  "href": "/docs/sdbql/functions/normalize_phone"
+ }
+}

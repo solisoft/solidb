@@ -1,0 +1,75 @@
+{
+ "name": "BASE64URL_DECODE",
+ "slug": "base64url_decode",
+ "category": "crypto",
+ "category_title": "Hashing and encoding",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Decodes URL-safe Base64 text.",
+ "summary_html": "Decodes URL-safe Base64 text.",
+ "signatures": [
+  {
+   "text": "BASE64URL_DECODE(encoded)",
+   "html": "<span class=\"sg-fn\">BASE64URL_DECODE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"encoded\">encoded</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "encoded",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Base64URL-encoded string."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Decoded UTF-8 text, or null if input is null."
+ },
+ "description_html": "<p>Decodes RFC 4648 URL-safe Base64 strings with or without <code>=</code> padding into UTF-8 text. Returns <code>null</code> when given <code>null</code>.</p>",
+ "notes_html": "<ul><li>Raises an error on invalid Base64URL input or non-UTF-8 bytes.</li></ul>",
+ "examples": [
+  {
+   "title": "Decode a Base64URL string",
+   "text_html": "",
+   "query": "RETURN BASE64URL_DECODE(\"aGVsbG8_d29ybGQvMSsy\")",
+   "bind": [],
+   "result": "\"hello?world/1+2\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "BASE64URL_ENCODE",
+   "href": "/docs/sdbql/functions/base64url_encode",
+   "summary": "Encodes text as URL-safe Base64 without padding.",
+   "summary_html": "Encodes text as URL-safe Base64 without padding."
+  },
+  {
+   "name": "BASE64_DECODE",
+   "href": "/docs/sdbql/functions/base64_decode",
+   "summary": "Decodes standard Base64 back into the text it encodes.",
+   "summary_html": "Decodes standard Base64 back into the text it encodes."
+  },
+  {
+   "name": "JWT_DECODE",
+   "href": "/docs/sdbql/functions/jwt_decode",
+   "summary": "Decodes a JWT header and payload without verifying the signature.",
+   "summary_html": "Decodes a JWT header and payload without verifying the signature."
+  }
+ ],
+ "prev": {
+  "name": "ARGON2_VERIFY",
+  "href": "/docs/sdbql/functions/argon2_verify"
+ },
+ "next": {
+  "name": "BASE64URL_ENCODE",
+  "href": "/docs/sdbql/functions/base64url_encode"
+ }
+}

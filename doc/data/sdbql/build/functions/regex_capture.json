@@ -67,8 +67,8 @@
   }
  ],
  "prev": {
-  "name": "PARSE_CSV",
-  "href": "/docs/sdbql/functions/parse_csv"
+  "name": "READING_TIME",
+  "href": "/docs/sdbql/functions/reading_time"
  },
  "next": {
   "name": "REGEX_COUNT",

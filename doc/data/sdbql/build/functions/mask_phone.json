@@ -1,0 +1,75 @@
+{
+ "name": "MASK_PHONE",
+ "slug": "mask_phone",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Masks a phone number keeping only the trailing digits.",
+ "summary_html": "Masks a phone number keeping only the trailing digits.",
+ "signatures": [
+  {
+   "text": "MASK_PHONE(phone)",
+   "html": "<span class=\"sg-fn\">MASK_PHONE</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"phone\">phone</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "phone",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Phone number to mask."
+  }
+ ],
+ "returns": {
+  "type": "string",
+  "desc_html": "Masked phone string."
+ },
+ "description_html": "<p>Replaces digits with <code>*</code> while preserving formatting characters and leaving the last 4 digits visible (or the last 2 for very short numbers). Returns <code>null</code> when given <code>null</code>.</p>",
+ "notes_html": "<ul><li>Digits of every script are masked, Arabic-Indic (<code>٠٦</code>) and full-width (<code>０６</code>) ones included. Letters are not.</li><li>Use <code>MASK</code> for custom masking patterns.</li></ul>",
+ "examples": [
+  {
+   "title": "Mask a phone number",
+   "text_html": "",
+   "query": "RETURN MASK_PHONE(\"+33 6 12 34 56 78\")",
+   "bind": [],
+   "result": "\"+** * ** ** 56 78\"",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "MASK",
+   "href": "/docs/sdbql/functions/mask",
+   "summary": "Hides part of a text behind a repeated character.",
+   "summary_html": "Hides part of a text behind a repeated character."
+  },
+  {
+   "name": "MASK_EMAIL",
+   "href": "/docs/sdbql/functions/mask_email",
+   "summary": "Masks an email address for privacy-friendly display.",
+   "summary_html": "Masks an email address for privacy-friendly display."
+  },
+  {
+   "name": "NORMALIZE_PHONE",
+   "href": "/docs/sdbql/functions/normalize_phone",
+   "summary": "Rewrites a phone number in one standard form, E.164 by default, or returns null when it is not a valid number.",
+   "summary_html": "Rewrites a phone number in one standard form, E.164 by default, or returns <code>null</code> when it is not a valid number."
+  }
+ ],
+ "prev": {
+  "name": "MASK_EMAIL",
+  "href": "/docs/sdbql/functions/mask_email"
+ },
+ "next": {
+  "name": "NORMALIZE_UNICODE",
+  "href": "/docs/sdbql/functions/normalize_unicode"
+ }
+}

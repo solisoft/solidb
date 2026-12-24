@@ -1,0 +1,76 @@
+{
+ "name": "READING_TIME",
+ "slug": "reading_time",
+ "category": "string",
+ "category_title": "Text",
+ "forms": [
+  "function"
+ ],
+ "since": "3.11.0",
+ "summary": "Estimates reading time in minutes.",
+ "summary_html": "Estimates reading time in minutes.",
+ "signatures": [
+  {
+   "text": "READING_TIME(text, wpm?)",
+   "html": "<span class=\"sg-fn\">READING_TIME</span><span class=\"sg-pt\">(</span><span class=\"sg-p\" data-p=\"text\">text</span><span class=\"sg-pt\">,</span> <span class=\"sg-p is-opt\" data-p=\"wpm\">wpm</span><span class=\"sg-opt\">?</span><span class=\"sg-pt\">)</span>"
+  }
+ ],
+ "aliases": [],
+ "params": [
+  {
+   "name": "text",
+   "type": "string",
+   "optional": false,
+   "default": null,
+   "desc_html": "Plain text or Markdown content."
+  },
+  {
+   "name": "wpm",
+   "type": "number",
+   "optional": true,
+   "default": null,
+   "desc_html": "Reading speed in words per minute (default 200)."
+  }
+ ],
+ "returns": {
+  "type": "number",
+  "desc_html": "Estimated reading time in minutes."
+ },
+ "description_html": "<p>Strips Markdown syntax, counts words, divides by <code>wpm</code> (default <code>200</code>), and rounds up. Returns <code>0</code> for empty or blank text, at least <code>1</code> for any non-empty text, and <code>null</code> when given <code>null</code>.</p>",
+ "notes_html": "<ul><li><code>wpm</code> must be a positive number.</li></ul>",
+ "examples": [
+  {
+   "title": "Estimate reading time",
+   "text_html": "",
+   "query": "RETURN [READING_TIME(\"\"), READING_TIME(\"one two three\")]",
+   "bind": [],
+   "result": "[0, 1]",
+   "error": "",
+   "volatile": false,
+   "not_run": "",
+   "uses": []
+  }
+ ],
+ "see_also": [
+  {
+   "name": "STRIP_MARKDOWN",
+   "href": "/docs/sdbql/functions/strip_markdown",
+   "summary": "Removes common Markdown syntax to produce plain text.",
+   "summary_html": "Removes common Markdown syntax to produce plain text."
+  },
+  {
+   "name": "WORD_COUNT",
+   "href": "/docs/sdbql/functions/word_count",
+   "summary": "Returns the number of words in a text, counting what stands between whitespace.",
+   "summary_html": "Returns the number of words in a text, counting what stands between whitespace."
+  }
+ ],
+ "prev": {
+  "name": "PLURALIZE",
+  "href": "/docs/sdbql/functions/pluralize"
+ },
+ "next": {
+  "name": "REGEX_CAPTURE",
+  "href": "/docs/sdbql/functions/regex_capture"
+ }
+}

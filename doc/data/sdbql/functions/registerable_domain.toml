@@ -1,0 +1,43 @@
+name = "REGISTERABLE_DOMAIN"
+category = "validation"
+signature = "REGISTERABLE_DOMAIN(url_or_host)"
+summary = "Extracts the registerable domain (eTLD+1) from a URL or hostname."
+since = "3.11.0"
+see_also = ["PARSE_URL", "IS_DOMAIN"]
+
+description = '''
+Accepts a full URL or a bare hostname (with optional user, port and path), lowercases it, and handles common multi-part public suffixes such as `co.uk`, `com.au`, `co.jp`, `com.br`, `gouv.fr`, `github.io`, `vercel.app`, and `netlify.app`. Returns `null` for IP addresses, for invalid hosts, and for a public suffix on its own (`co.uk`), which nobody can register.
+'''
+
+notes = '''
+- Only common suffixes are known, not the whole Public Suffix List: under any other, the last two labels are returned.
+- An internationalized name comes back in its ASCII form (`xn--…`).
+- Useful for grouping analytics referrers and matching multi-tenant domains.
+'''
+
+[[params]]
+name = "url_or_host"
+type = "string"
+desc = "URL or hostname."
+
+[returns]
+type = "string"
+desc = "Registerable domain, or null if not applicable."
+
+[[examples]]
+title = "Extract eTLD+1 from a multi-part suffix"
+query = '''
+RETURN REGISTERABLE_DOMAIN("https://sub.shop.co.uk:8080/cart")
+'''
+result = '''
+"shop.co.uk"
+'''
+
+[[examples]]
+title = "A public suffix is not a domain"
+query = '''
+RETURN [REGISTERABLE_DOMAIN("co.uk"), REGISTERABLE_DOMAIN("www.shop.co.uk.")]
+'''
+result = '''
+[null, "shop.co.uk"]
+'''

@@ -125,7 +125,7 @@
   "href": "/docs/sdbql/functions/encode_uri"
  },
  "next": {
-  "name": "FIND_FIRST",
-  "href": "/docs/sdbql/functions/find_first"
+  "name": "ESCAPE_HTML",
+  "href": "/docs/sdbql/functions/escape_html"
  }
 }

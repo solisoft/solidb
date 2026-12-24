@@ -1,0 +1,38 @@
+name = "INITIALS"
+category = "string"
+signature = "INITIALS(name, max_len?)"
+summary = "Extracts uppercase initials from a name."
+since = "3.11.0"
+see_also = ["UPPER", "TITLE_CASE"]
+
+description = '''
+Splits on whitespace and hyphens, takes the first alphanumeric character of each part in uppercase, and limits the result to `max_len` characters (default `2`; pass `0` for no limit). Returns `null` when given `null`.
+'''
+
+notes = '''
+- Handily populates fallback UI avatars.
+'''
+
+[[params]]
+name = "name"
+type = "string"
+desc = "Full name or label."
+
+[[params]]
+name = "max_len"
+type = "number"
+optional = true
+desc = "Maximum number of initials (default 2, 0 for unlimited)."
+
+[returns]
+type = "string"
+desc = "Uppercase initials string."
+
+[[examples]]
+title = "Build avatar initials"
+query = '''
+RETURN [INITIALS("Marie-Claire Dupont"), INITIALS("Marie-Claire Dupont", 3)]
+'''
+result = '''
+["MC", "MCD"]
+'''

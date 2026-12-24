@@ -1,0 +1,32 @@
+name = "NORMALIZE_EMAIL"
+category = "validation"
+signature = "NORMALIZE_EMAIL(email)"
+summary = "Normalizes an email address for deduplication."
+since = "3.11.0"
+see_also = ["IS_EMAIL", "MASK_EMAIL"]
+
+description = '''
+Trims whitespace and lowercases the address. Maps `googlemail.com` to `gmail.com`, removes dots from Gmail local parts, and strips `+tag` suffixes on major providers (Gmail, Outlook, Hotmail, Live, MSN, iCloud, Proton, Fastmail, Zoho). Returns `null` on invalid input.
+'''
+
+notes = '''
+- Use for duplicate account checks while storing the user's original address for display and delivery.
+'''
+
+[[params]]
+name = "email"
+type = "string"
+desc = "Email address to normalize."
+
+[returns]
+type = "string"
+desc = "Canonical email string, or null if invalid."
+
+[[examples]]
+title = "Canonicalize a Gmail address"
+query = '''
+RETURN NORMALIZE_EMAIL("J.Doe+news@GoogleMail.COM")
+'''
+result = '''
+"jdoe@gmail.com"
+'''

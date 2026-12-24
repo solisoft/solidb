@@ -1,0 +1,32 @@
+name = "IS_SAFE_URL"
+category = "validation"
+signature = "IS_SAFE_URL(url)"
+summary = "Checks that a URL does not use an unsafe scheme."
+since = "3.11.0"
+see_also = ["IS_URL", "NORMALIZE_URL"]
+
+description = '''
+Rejects `javascript:`, `vbscript:`, `data:`, and `file:` schemes after stripping ASCII whitespace and control characters. Allows relative URLs and `http:`, `https:`, `mailto:`, and `tel:`.
+'''
+
+notes = '''
+- Non-string and empty values return `false`.
+'''
+
+[[params]]
+name = "url"
+type = "string"
+desc = "URL to check."
+
+[returns]
+type = "boolean"
+desc = "true if the URL uses an allowed or relative scheme."
+
+[[examples]]
+title = "Reject a javascript URL"
+query = '''
+RETURN [IS_SAFE_URL("https://example.com"), IS_SAFE_URL("javascript:alert(1)")]
+'''
+result = '''
+[true, false]
+'''

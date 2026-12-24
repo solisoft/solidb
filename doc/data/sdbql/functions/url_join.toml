@@ -1,0 +1,37 @@
+name = "URL_JOIN"
+category = "validation"
+signature = "URL_JOIN(base, path)"
+summary = "Resolves a relative URL against a base URL."
+since = "3.11.0"
+see_also = ["PARSE_URL", "BUILD_URL", "NORMALIZE_URL"]
+
+description = '''
+Uses standard RFC 3986 resolution via `url::Url::join` so missing or extra slashes are handled cleanly. Returns `null` when either argument is `null`.
+'''
+
+notes = '''
+- Raises an error if the base URL is invalid.
+'''
+
+[[params]]
+name = "base"
+type = "string"
+desc = "Absolute base URL."
+
+[[params]]
+name = "path"
+type = "string"
+desc = "Relative or absolute path to resolve."
+
+[returns]
+type = "string"
+desc = "Resolved URL string, or null if either argument is null."
+
+[[examples]]
+title = "Resolve an API endpoint"
+query = '''
+RETURN URL_JOIN("https://example.com/api/v1/", "users?page=2")
+'''
+result = '''
+"https://example.com/api/v1/users?page=2"
+'''

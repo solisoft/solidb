@@ -149,7 +149,7 @@
   "href": "/docs/sdbql/functions/base64_encode"
  },
  "next": {
-  "name": "CRC32",
-  "href": "/docs/sdbql/functions/crc32"
+  "name": "CONSTANT_TIME_EQ",
+  "href": "/docs/sdbql/functions/constant_time_eq"
  }
 }

@@ -150,7 +150,7 @@
   "href": "/docs/sdbql/functions/ltrim"
  },
  "next": {
-  "name": "NORMALIZE_UNICODE",
-  "href": "/docs/sdbql/functions/normalize_unicode"
+  "name": "MASK_EMAIL",
+  "href": "/docs/sdbql/functions/mask_email"
  }
 }
