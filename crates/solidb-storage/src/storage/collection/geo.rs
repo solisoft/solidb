@@ -44,20 +44,35 @@ impl Collection {
         };
         let index_bytes = serde_json::to_vec(&index)?;
 
-        // Store metadata
-        {
-            let db = &self.db;
+        // Store metadata, and that the entries are to come
+        let build = {
             let cf = self
                 .ks
                 .handle(&self.db)
                 .expect("Column family should exist");
-            db.put_ks(&cf, Self::geo_meta_key(&name), &index_bytes)
-                .map_err(|e| {
-                    DbError::InternalError(format!("Failed to create geo index: {}", e))
-                })?;
-        }
+            let mut batch = crate::storage::kv::KvBatch::default();
+            batch.put_ks(&cf, Self::geo_meta_key(&name), &index_bytes);
+            let build = self.begin_index_build(&[&name], &mut batch)?;
+            self.publish_index(batch)?;
+            build
+        };
         self.invalidate_index_meta();
 
+        let count = self.backfill_geo_index(&index)?;
+        build.finish();
+
+        Ok(GeoIndexStats {
+            name,
+            field,
+            precision: 6,
+            indexed_documents: count,
+            geohash_buckets: 0,
+        })
+    }
+
+    /// Write the entries of `index` for the documents already there;
+    /// returns how many have one.
+    pub(super) fn backfill_geo_index(&self, index: &GeoIndex) -> DbResult<usize> {
         // Build index from existing documents. Same rule as the insert path
         // (`update_indexes_on_insert`): every non-null value at the (possibly
         // nested) field path is indexed. The previous backfill read
@@ -74,9 +89,9 @@ impl Collection {
         let mut count = 0;
         for doc in &docs {
             let doc_value = doc.to_value();
-            let field_value = crate::storage::index::extract_field_value(&doc_value, &field);
+            let field_value = crate::storage::index::extract_field_value(&doc_value, &index.field);
             if !field_value.is_null() {
-                let entry_key = Self::geo_entry_key(&name, &doc.key);
+                let entry_key = Self::geo_entry_key(&index.name, &doc.key);
                 let geo_data = serde_json::to_vec(&field_value)?;
                 db.put_ks(&cf, entry_key, &geo_data).map_err(|e| {
                     DbError::InternalError(format!("Failed to build geo index: {}", e))
@@ -85,13 +100,7 @@ impl Collection {
             }
         }
 
-        Ok(GeoIndexStats {
-            name,
-            field,
-            precision: 6,
-            indexed_documents: count,
-            geohash_buckets: 0,
-        })
+        Ok(count)
     }
 
     /// Drop a geo index

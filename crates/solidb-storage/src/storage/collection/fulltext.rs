@@ -163,21 +163,27 @@ impl Collection {
         };
         let index_bytes = serde_json::to_vec(&index)?;
 
-        // Store metadata
-        {
-            let db = &self.db;
+        // Store metadata, and that the entries are to come
+        let build = {
             let cf = self
                 .ks
                 .handle(&self.db)
                 .expect("Column family should exist");
-            db.put_ks(&cf, Self::ft_meta_key(&name), &index_bytes)
-                .map_err(|e| {
-                    DbError::InternalError(format!("Failed to create fulltext index: {}", e))
-                })?;
-        }
+            let mut batch = KvBatch::default();
+            batch.put_ks(&cf, Self::ft_meta_key(&name), &index_bytes);
+            let build = self.begin_index_build(&[&name], &mut batch)?;
+            self.publish_index(batch)?;
+            build
+        };
         self.invalidate_index_meta();
 
-        // Build index
+        self.backfill_fulltext_index(&index)?;
+        build.finish();
+        Ok(())
+    }
+
+    /// Write the entries of `index` for the documents already there.
+    pub(super) fn backfill_fulltext_index(&self, index: &FulltextIndex) -> DbResult<()> {
         let docs = self.all();
         let db = &self.db;
         let cf = self
@@ -190,11 +196,11 @@ impl Collection {
 
         for doc in &docs {
             let doc_value = doc.to_value();
-            for field in &fields {
+            for field in &index.fields {
                 let field_value = extract_field_value(&doc_value, field);
                 if let Some(text) = field_value.as_str() {
-                    for term in &Self::ft_terms(&index, text) {
-                        let term_key = Self::ft_term_key(&name, term, &doc.key);
+                    for term in &Self::ft_terms(index, text) {
+                        let term_key = Self::ft_term_key(&index.name, term, &doc.key);
                         batch.put_ks(&cf, term_key, doc.key.as_bytes());
                     }
                     // No `ft:` n-gram entries: nothing reads them (audit P5).

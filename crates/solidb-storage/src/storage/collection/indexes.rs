@@ -396,16 +396,18 @@ impl Collection {
             .with_sparse(sparse);
         let index_bytes = serde_json::to_vec(&index)?;
 
-        // Store index metadata and build index
-        {
-            let db = &self.db;
+        // Store index metadata, and that its entries are to come
+        let build = {
             let cf = self
                 .ks
                 .handle(&self.db)
                 .expect("Column family should exist");
-            db.put_ks(&cf, Self::idx_meta_key(&name), &index_bytes)
-                .map_err(|e| DbError::InternalError(format!("Failed to create index: {}", e)))?;
-        }
+            let mut batch = KvBatch::default();
+            batch.put_ks(&cf, Self::idx_meta_key(&name), &index_bytes);
+            let build = self.begin_index_build(&[&name], &mut batch)?;
+            self.publish_index(batch)?;
+            build
+        };
         self.invalidate_index_meta();
         drop(catalog);
         // A write that read the definitions before this one was published
@@ -428,21 +430,16 @@ impl Collection {
                         "index backfill failed and the partial index could not be dropped; \
                          drop it by hand before querying the field"
                     );
+                } else {
+                    build.finish();
                 }
                 return Err(e);
             }
         };
 
         // Save bloom/cuckoo filter if applicable
-        if index_type == IndexType::Bloom {
-            if let Some(filter) = self.bloom_filters.get(&name) {
-                self.save_bloom_filter(&name, &filter)?;
-            }
-        } else if index_type == IndexType::Cuckoo {
-            if let Some(filter) = self.cuckoo_filters.get(&name) {
-                self.save_cuckoo_filter(&name, &filter)?;
-            }
-        }
+        self.save_index_filter(&name, &index_type)?;
+        build.finish();
 
         self.ks.state().reset_index_activity(&name);
         Ok(IndexStats {
@@ -478,7 +475,7 @@ impl Collection {
     /// the snapshot was indexed by its writer. Read from the snapshot
     /// instead, an entry for a value updated or removed in between would
     /// stay behind.
-    fn backfill_index(&self, index: &Index) -> DbResult<usize> {
+    pub(super) fn backfill_index(&self, index: &Index) -> DbResult<usize> {
         const CHUNK: usize = 1_000;
         let db = &self.db;
         let cf = self
@@ -823,6 +820,21 @@ impl Collection {
             return Ok(0);
         }
 
+        // The entries go before they are written again: a server killed in
+        // between must not take what is left for whole indexes.
+        let build = {
+            let names: Vec<&str> = (indexes.iter().map(|i| i.name.as_str()))
+                .chain(geo_indexes.iter().map(|i| i.name.as_str()))
+                .chain(ft_indexes.iter().map(|i| i.name.as_str()))
+                .collect();
+            let mut batch = KvBatch::default();
+            let build = self.begin_index_build(&names, &mut batch)?;
+            self.db
+                .write(batch)
+                .map_err(|e| DbError::InternalError(format!("Failed to rebuild indexes: {e}")))?;
+            build
+        };
+
         // Clear existing index entries using KvBatch
         let clear_start = crate::storage::Instant::now();
         {
@@ -1034,6 +1046,8 @@ impl Collection {
             doc_count,
             stream_start.elapsed()
         );
+
+        build.finish();
 
         // Rebuild vector indexes
         self.rebuild_vector_indexes();

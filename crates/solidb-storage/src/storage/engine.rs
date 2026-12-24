@@ -232,6 +232,10 @@ impl StorageEngine {
         // one of their values has a new key, before anything reads them.
         self.upgrade_index_codecs();
 
+        // Whether the last stop was clean or not: a build may be running
+        // when the server is asked to stop.
+        self.finish_interrupted_index_builds();
+
         // Check if _system database exists
         let databases = self.list_databases();
         if !databases.contains(&"_system".to_string()) {
@@ -290,6 +294,41 @@ impl StorageEngine {
         }
 
         Ok(())
+    }
+
+    /// Finish the index builds the last run was stopped in, before anything
+    /// reads a half-built index (`collection::index_builds`). One that fails
+    /// is logged and tried again at the next start.
+    fn finish_interrupted_index_builds(&self) {
+        use super::collection::index_builds;
+        for (record, name, indexes) in index_builds::interrupted(&self.db) {
+            let started = crate::storage::Instant::now();
+            let finished = match self.system_collection(&name) {
+                Ok(collection) => collection.finish_index_builds(&indexes),
+                // Dropped since.
+                Err(DbError::CollectionNotFound(_)) => Ok(0),
+                Err(e) => Err(e),
+            };
+            match finished {
+                Ok(n) => {
+                    index_builds::recovered(&self.db, &record);
+                    if n > 0 {
+                        tracing::info!(
+                            collection = %name,
+                            "finished {n} index build(s) the last stop had interrupted in {:?}",
+                            started.elapsed()
+                        );
+                    }
+                }
+                Err(e) => tracing::error!(
+                    collection = %name,
+                    indexes = ?indexes,
+                    error = %e,
+                    "an interrupted index build could not be finished: queries through it miss \
+                     documents; drop the index and create it again"
+                ),
+            }
+        }
     }
 
     /// [`Collection::upgrade_index_codec`] on every collection. A collection

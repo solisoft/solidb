@@ -28,6 +28,7 @@ pub mod crud;
 pub mod fulltext;
 pub mod geo;
 pub mod hybrid;
+pub(crate) mod index_builds;
 pub mod index_check;
 pub mod index_meta;
 pub mod indexes;

@@ -38,6 +38,7 @@ Adds 22 web-development SDBQL functions in `solidb-sdbql` covering HTML escaping
 - A node that was the writer gives up its set-aside version of a document even when that version is the newer one, and a commit is acknowledged only while the lease it was made under still holds.
 - A writer node that steps down because its commits reach no majority stays down. The answer to a renewal already on its way elected it again, and a cluster could go 30 seconds without a commit.
 - `COLLECTION_COUNT` stays exact when a server is stopped while it applies writes, when a collection is recounted during writes, and when it is truncated beside a transaction's commit.
+- An index whose creation or rebuild was cut by a crash is finished at the next start. It looked ready but held only part of the documents, so a query that used it returned incomplete results. If a server was ever killed during an index build, rebuild that collection's indexes once.
 - The document count is right when several requests open a new collection at the same moment. Each could get a handle with a count of its own, and the documents written through the others were stored but never counted. On a sharded collection this showed after a node joined or left.
 - SQL: a function name SDBQL cannot read, such as `F$0()` or a quoted keyword, is refused with an error that names it.
 - SQL: a subquery without `FROM`, such as `SELECT (SELECT 1) FROM t`, runs. It was translated to text that SDBQL refused.
