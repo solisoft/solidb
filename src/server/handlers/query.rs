@@ -932,15 +932,14 @@ pub async fn execute_query(
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
-    // Cache read-only query results. The cache evicts by entry count, so
-    // one large result set per entry is the whole heap; only small ones are
-    // worth keeping, and those are the ones a cache hit helps.
+    // Cache read-only query results, unless they are too many or too heavy:
+    // small ones are those a cache hit helps.
     // An answer that fits in one batch is shared between the cache and the
     // response: copying 500 small rows for the cache took 0.15 ms of a
     // query that ran in 2.6 (card #931).
     let mut shared_rows = None;
     if let Some(key) = cache_key {
-        if total_count <= query_cache::MAX_CACHED_ROWS {
+        if query_cache::get_query_cache().worth_keeping(&query_result.results) {
             if total_count <= batch_size {
                 let rows = std::sync::Arc::new(std::mem::take(&mut query_result.results));
                 query_cache::get_query_cache().put_shared_if_current(

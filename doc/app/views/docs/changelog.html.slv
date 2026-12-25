@@ -30,6 +30,7 @@
     <ul class="list-disc pl-6 space-y-2">
       <li>A server killed (<code>kill -9</code>, out of memory) between storing a write and logging it for replication sends that write to the other nodes when it starts again. The documents stayed on that node alone. With inserts of 3,000 documents, 2 of 24 kills left a whole insert on one node; none does now.</li>
       <li>A bulk <code>UPDATE</code> in SDBQL fires the collection's triggers for each document when the collection has no secondary index. It fired none.</li>
+      <li>The query result cache is bounded in memory: 128 MB, or <code>SOLIDB_QUERY_CACHE_MB</code> (<code>0</code> turns it off), and a result over an eighth of that is not cached. Expired results are freed within 30 seconds. The cache counted results, not bytes, and kept expired ones until a write to their collection: 60 queries returning 1,000 documents with embeddings held 1.7 GB on an idle server. <code>/metrics</code> has <code>solidb_query_cache_bytes</code>.</li>
     </ul>
   </section>
 

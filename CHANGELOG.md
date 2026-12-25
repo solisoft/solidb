@@ -6,6 +6,7 @@
 
 - A server killed (`kill -9`, out of memory) between storing a write and logging it for replication sends that write to the other nodes when it starts again. The documents stayed on that node alone. With inserts of 3,000 documents, 2 of 24 kills left a whole insert on one node; none does now.
 - A bulk `UPDATE` in SDBQL fires the collection's triggers for each document when the collection has no secondary index. It fired none.
+- The query result cache is bounded in memory: 128 MB, or `SOLIDB_QUERY_CACHE_MB` (`0` turns it off), and a result over an eighth of that is not cached. Expired results are freed within 30 seconds. The cache counted results, not bytes, and kept expired ones until a write to their collection: 60 queries returning 1,000 documents with embeddings held 1.7 GB on an idle server. `/metrics` has `solidb_query_cache_bytes`.
 
 ## [3.11.1](https://github.com/solisoft/solidb/compare/v3.11.0...v3.11.1) (2026-12-24)
 

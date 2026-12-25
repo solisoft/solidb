@@ -281,7 +281,7 @@ pub fn write_prometheus(out: &mut String) {
          are counted in solidb_query_cache_hits_total. Covers HTTP /cursor and the driver.\n",
     );
     out.push_str("# TYPE solidb_query_duration_seconds histogram\n");
-    let (hits, misses, entries) = crate::storage::query_cache::metrics_snapshot();
+    let (hits, misses, entries, bytes) = crate::storage::query_cache::metrics_snapshot();
     let (merged, slow) = merged();
     for (kind, hist) in [("read", &merged[0]), ("write", &merged[1])] {
         write_histogram(out, kind, hist);
@@ -308,6 +308,12 @@ pub fn write_prometheus(out: &mut String) {
     out.push_str("# HELP solidb_query_cache_entries Result-cache entries currently held\n");
     out.push_str("# TYPE solidb_query_cache_entries gauge\n");
     out.push_str(&format!("solidb_query_cache_entries {entries}\n\n"));
+    out.push_str(
+        "# HELP solidb_query_cache_bytes Approximate memory held by the result cache, \
+         bounded by SOLIDB_QUERY_CACHE_MB\n",
+    );
+    out.push_str("# TYPE solidb_query_cache_bytes gauge\n");
+    out.push_str(&format!("solidb_query_cache_bytes {bytes}\n\n"));
 
     let parse = crate::sdbql::get_prepared_statement_cache().stats();
     out.push_str(
@@ -434,6 +440,7 @@ mod tests {
         assert!(out.contains("# TYPE solidb_query_cache_hits_total counter\n"));
         assert!(out.contains("# TYPE solidb_query_cache_misses_total counter\n"));
         assert!(out.contains("# TYPE solidb_query_cache_entries gauge\n"));
+        assert!(out.contains("# TYPE solidb_query_cache_bytes gauge\n"));
         assert!(out.contains("# TYPE solidb_query_parse_cache_hits_total counter\n"));
         assert!(out.contains("# TYPE solidb_query_parse_cache_misses_total counter\n"));
         assert!(out.contains("# TYPE solidb_query_parse_cache_entries gauge\n"));
