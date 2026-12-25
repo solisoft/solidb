@@ -84,7 +84,7 @@
                   </div>
                   <div class="bg-gray-950/50 p-3 rounded border border-white/5">
                     <code class="text-green-400">solidb_query_cache_hits_total</code>
-                    <p class="text-gray-500 mt-1">Result-cache hits. <code>solidb_query_cache_misses_total</code> counts misses and expired entries. <code>solidb_query_cache_entries</code> is how many results are held.</p>
+                    <p class="text-gray-500 mt-1">Result-cache hits. <code>solidb_query_cache_misses_total</code> counts misses and expired entries. <code>solidb_query_cache_entries</code> is how many results are held, and <code>solidb_query_cache_bytes</code> about how much memory they take.</p>
                   </div>
                   <div class="bg-gray-950/50 p-3 rounded border border-white/5">
                     <code class="text-green-400">solidb_query_parse_cache_hits_total</code>

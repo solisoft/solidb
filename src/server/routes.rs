@@ -478,6 +478,14 @@ pub fn create_router(
     let cursor_store = CursorStore::new(Duration::from_secs(300));
     cursor_store.spawn_cleanup_task();
 
+    // Cached results past their TTL are not served; this frees them.
+    tokio::spawn(async {
+        loop {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            crate::storage::query_cache::get_query_cache().remove_expired();
+        }
+    });
+
     let upload_session_store = UploadSessionStore::new(Duration::from_secs(24 * 60 * 60));
     {
         let storage_clone = storage.clone();

@@ -19,18 +19,77 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Configuration for query caching
-/// Largest result set worth caching, in rows. The cache evicts by entry
-/// count and TTL, never by bytes, so without this one client varying the
-/// query text could park a thousand multi-hundred-megabyte result sets.
+/// Largest result set worth caching, in rows. Its bytes are bounded apart
+/// (see [`QueryCache::worth_keeping`]): 1,000 rows with an embedding each
+/// weigh 28 MB.
 pub const MAX_CACHED_ROWS: usize = 10_000;
 
+/// What the cached results may weigh together when `SOLIDB_QUERY_CACHE_MB`
+/// does not say.
+pub const DEFAULT_MAX_BYTES: usize = 128 << 20;
+
+/// One result may take this fraction of the cache's bytes, so that a few
+/// large ones do not push out all the others.
+const LARGEST_SHARE: usize = 8;
+
+/// `SOLIDB_QUERY_CACHE_MB` (`0`: nothing is cached).
+fn configured_max_bytes() -> usize {
+    std::env::var("SOLIDB_QUERY_CACHE_MB")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .map_or(DEFAULT_MAX_BYTES, |mb| mb.saturating_mul(1 << 20))
+}
+
+/// About what `value` holds on the heap, itself excluded.
+fn heap_bytes(value: &serde_json::Value) -> usize {
+    use serde_json::Value;
+    const SLOT: usize = std::mem::size_of::<Value>();
+    // A `BTreeMap` allocates nodes of 11 entries, about two thirds full, and
+    // a whole one for a single field.
+    const NODE: usize = 11 * (SLOT + std::mem::size_of::<String>()) + 16;
+    match value {
+        Value::Null | Value::Bool(_) | Value::Number(_) => 0,
+        Value::String(s) => s.capacity(),
+        Value::Array(items) => {
+            items.capacity() * SLOT + items.iter().map(heap_bytes).sum::<usize>()
+        }
+        Value::Object(fields) => {
+            let nodes = if fields.len() <= 11 {
+                usize::from(!fields.is_empty())
+            } else {
+                fields.len().div_ceil(7)
+            };
+            nodes * NODE
+                + fields
+                    .iter()
+                    .map(|(name, v)| name.capacity() + heap_bytes(v))
+                    .sum::<usize>()
+        }
+    }
+}
+
+/// About what `rows` take in memory, or `None` past `limit`, where counting
+/// stops.
+fn rows_bytes(rows: &[serde_json::Value], limit: usize) -> Option<usize> {
+    let mut bytes = std::mem::size_of_val(rows);
+    for row in rows {
+        if bytes > limit {
+            return None;
+        }
+        bytes += heap_bytes(row);
+    }
+    (bytes <= limit).then_some(bytes)
+}
+
+/// Configuration for query caching
 #[derive(Debug, Clone)]
 pub struct QueryCacheConfig {
     /// Maximum number of queries to cache
     pub max_entries: usize,
     /// Time-to-live for cached query results
     pub ttl_secs: u64,
+    /// What the cached results may weigh together, in bytes (approximate)
+    pub max_bytes: usize,
 }
 
 impl Default for QueryCacheConfig {
@@ -38,6 +97,7 @@ impl Default for QueryCacheConfig {
         Self {
             max_entries: 1_000,
             ttl_secs: 60, // 1 minute default TTL
+            max_bytes: configured_max_bytes(),
         }
     }
 }
@@ -49,6 +109,8 @@ pub struct CachedQueryResult {
     /// Collections this entry references (parsed from the cache key at
     /// `put` time) so removal can prune only the matching index sets.
     collections: Vec<String>,
+    /// About what the entry takes in memory.
+    bytes: usize,
 }
 
 /// Entry map + per-collection invalidation index, guarded by a single lock.
@@ -57,13 +119,19 @@ struct Inner {
     entries: HashMap<String, CachedQueryResult>,
     /// collection_name -> set of cache keys referencing that collection
     by_collection: HashMap<String, HashSet<String>>,
+    /// The sum of the entries' `bytes`.
+    bytes: usize,
 }
 
 impl Inner {
     /// Remove an entry and prune it from its collections' index sets,
-    /// dropping index sets that become empty.
-    fn remove_entry(&mut self, key: &str) {
-        if let Some(entry) = self.entries.remove(key) {
+    /// dropping index sets that become empty. The rows are returned, for the
+    /// caller to free once it has released the lock: freeing a large result
+    /// takes milliseconds.
+    fn remove_entry(&mut self, key: &str) -> Option<CachedQueryResult> {
+        let removed = self.entries.remove(key);
+        if let Some(entry) = &removed {
+            self.bytes -= entry.bytes;
             for coll in &entry.collections {
                 let emptied = match self.by_collection.get_mut(coll) {
                     Some(set) => {
@@ -77,6 +145,40 @@ impl Inner {
                 }
             }
         }
+        removed
+    }
+
+    /// Remove the entries past `ttl`.
+    fn remove_expired(&mut self, ttl: Duration) -> Vec<CachedQueryResult> {
+        let expired: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.cached_at.elapsed() >= ttl)
+            .map(|(key, _)| key.clone())
+            .collect();
+        expired
+            .iter()
+            .filter_map(|key| self.remove_entry(key))
+            .collect()
+    }
+
+    /// Remove the oldest entries until at most `entries` of them and `bytes`
+    /// are left.
+    fn shrink_to(&mut self, entries: usize, bytes: usize) -> Vec<CachedQueryResult> {
+        let mut by_age: Vec<(Instant, String)> = self
+            .entries
+            .iter()
+            .map(|(key, entry)| (entry.cached_at, key.clone()))
+            .collect();
+        by_age.sort_unstable_by_key(|(cached_at, _)| *cached_at);
+        let mut removed = Vec::new();
+        for (_, key) in by_age {
+            if self.entries.len() <= entries && self.bytes <= bytes {
+                break;
+            }
+            removed.extend(self.remove_entry(&key));
+        }
+        removed
     }
 }
 
@@ -84,20 +186,47 @@ impl Inner {
 pub struct QueryCache {
     inner: RwLock<Inner>,
     max_entries: usize,
+    max_bytes: usize,
     ttl: Duration,
 }
 
 impl QueryCache {
     pub fn new(max_entries: usize, ttl_secs: u64) -> Self {
-        Self {
-            inner: RwLock::new(Inner::default()),
+        Self::with_config(&QueryCacheConfig {
             max_entries,
-            ttl: Duration::from_secs(ttl_secs),
-        }
+            ttl_secs,
+            max_bytes: DEFAULT_MAX_BYTES,
+        })
     }
 
     pub fn with_config(config: &QueryCacheConfig) -> Self {
-        Self::new(config.max_entries, config.ttl_secs)
+        Self {
+            inner: RwLock::new(Inner::default()),
+            max_entries: config.max_entries,
+            max_bytes: config.max_bytes,
+            ttl: Duration::from_secs(config.ttl_secs),
+        }
+    }
+
+    /// Whether `rows` are few and light enough to be cached. To ask before
+    /// copying them for a `put`, which refuses them otherwise.
+    pub fn worth_keeping(&self, rows: &[serde_json::Value]) -> bool {
+        rows.len() <= MAX_CACHED_ROWS && self.weigh(rows).is_some()
+    }
+
+    fn weigh(&self, rows: &[serde_json::Value]) -> Option<usize> {
+        if self.max_bytes == 0 {
+            return None;
+        }
+        rows_bytes(rows, self.max_bytes / LARGEST_SHARE)
+    }
+
+    /// Free the entries past their TTL. [`Self::get`] does not serve them but
+    /// leaves them in place, and an idle cache sees no `put`: the server
+    /// calls this at intervals.
+    pub fn remove_expired(&self) {
+        let removed = self.inner.write().remove_expired(self.ttl);
+        drop(removed);
     }
 
     /// Get a cached query result. Synchronous and non-blocking; safe to call
@@ -132,8 +261,14 @@ impl QueryCache {
         result: Arc<Vec<serde_json::Value>>,
         generation: Option<u64>,
     ) {
+        let Some(bytes) = self.weigh(&result) else {
+            return;
+        };
+        let bytes = bytes + query_hash.len();
         let collections = extract_collections_from_key(&query_hash);
 
+        // Declared before the lock, so freed after it.
+        let mut removed = Vec::new();
         let mut inner = self.inner.write();
 
         // Checked under the write lock: an invalidation bumps the generation
@@ -143,17 +278,17 @@ impl QueryCache {
             return;
         }
 
-        // Simple eviction: if over capacity, clear half the cache. Each
-        // removal prunes only the index sets the entry belongs to.
-        if inner.entries.len() >= self.max_entries {
-            let keys_to_remove: Vec<String> = inner
-                .entries
-                .keys()
-                .take(self.max_entries / 2)
-                .cloned()
-                .collect();
-            for key in &keys_to_remove {
-                inner.remove_entry(key);
+        // The same query, run again after its entry expired.
+        removed.extend(inner.remove_entry(&query_hash));
+        // Over capacity: the expired entries go, then the oldest until half
+        // is free, so that the next puts do not each look for room.
+        let full = |inner: &Inner| {
+            inner.entries.len() >= self.max_entries || inner.bytes + bytes > self.max_bytes
+        };
+        if full(&inner) {
+            removed.extend(inner.remove_expired(self.ttl));
+            if full(&inner) {
+                removed.extend(inner.shrink_to(self.max_entries / 2, self.max_bytes / 2));
             }
         }
 
@@ -164,12 +299,14 @@ impl QueryCache {
                 .or_default()
                 .insert(query_hash.clone());
         }
+        inner.bytes += bytes;
         inner.entries.insert(
             query_hash,
             CachedQueryResult {
                 result,
                 cached_at: Instant::now(),
                 collections,
+                bytes,
             },
         );
     }
@@ -180,6 +317,7 @@ impl QueryCache {
         let mut inner = self.inner.write();
         inner.entries.clear();
         inner.by_collection.clear();
+        inner.bytes = 0;
     }
 
     /// Invalidate queries related to a specific collection. O(matches)
@@ -234,8 +372,11 @@ impl QueryCache {
 
     /// Get cache statistics
     pub fn stats(&self) -> QueryCacheStats {
+        let inner = self.inner.read();
         QueryCacheStats {
-            entries: self.inner.read().entries.len(),
+            entries: inner.entries.len(),
+            bytes: inner.bytes,
+            max_bytes: self.max_bytes,
             max_entries: self.max_entries,
             ttl_secs: self.ttl.as_secs(),
         }
@@ -250,13 +391,16 @@ impl QueryCache {
 
 impl Default for QueryCache {
     fn default() -> Self {
-        Self::new(1_000, 60)
+        Self::with_config(&QueryCacheConfig::default())
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct QueryCacheStats {
     pub entries: usize,
+    /// About what the entries take in memory.
+    pub bytes: usize,
+    pub max_bytes: usize,
     pub max_entries: usize,
     pub ttl_secs: u64,
 }
@@ -300,20 +444,23 @@ fn record_lookup(hit: bool) {
     });
 }
 
-/// Hit, miss and entry counts for `/metrics`. Does not create the cache:
+/// Hit, miss and entry counts and the entries' bytes for `/metrics`. Does not create the cache:
 /// a scrape of a process that has never cached a query reports zeros.
-pub fn metrics_snapshot() -> (u64, u64, usize) {
+pub fn metrics_snapshot() -> (u64, u64, usize, usize) {
     let mut hits = 0u64;
     let mut misses = 0u64;
     LOOKUP_REGISTRY.for_each(|counts| {
         hits += counts.hits.load(Ordering::Relaxed);
         misses += counts.misses.load(Ordering::Relaxed);
     });
-    let entries = QUERY_CACHE
+    let (entries, bytes) = QUERY_CACHE
         .get()
-        .map(|cache| cache.inner.read().entries.len())
-        .unwrap_or(0);
-    (hits, misses, entries)
+        .map(|cache| {
+            let inner = cache.inner.read();
+            (inner.entries.len(), inner.bytes)
+        })
+        .unwrap_or((0, 0));
+    (hits, misses, entries, bytes)
 }
 
 /// Global query cache instance
@@ -454,6 +601,73 @@ mod bounds_tests {
         cache.put(key("db", "c", 1), vec![json!(1)]);
         std::thread::sleep(Duration::from_millis(5));
         assert!(cache.get(&key("db", "c", 1)).is_none());
+    }
+
+    /// A row with an embedding: 768 numbers.
+    fn heavy(n: usize) -> serde_json::Value {
+        json!({"n": n, "embedding": vec![0.5; 768]})
+    }
+
+    fn of_bytes(max_bytes: usize) -> QueryCache {
+        QueryCache::with_config(&QueryCacheConfig {
+            max_entries: 1_000,
+            ttl_secs: 60,
+            max_bytes,
+        })
+    }
+
+    #[test]
+    fn large_results_never_grow_it_past_its_bytes() {
+        let cache = of_bytes(4 << 20);
+        for n in 0..500 {
+            let rows: Vec<_> = (0..10).map(heavy).collect();
+            assert!(cache.worth_keeping(&rows));
+            cache.put(key("db", "c", n), rows);
+            let stats = cache.stats();
+            assert!(stats.bytes <= 4 << 20, "{} bytes at {n}", stats.bytes);
+            assert!(
+                cache.get(&key("db", "c", n)).is_some(),
+                "the newest entry was evicted at {n}"
+            );
+        }
+        assert!(cache.stats().entries >= 5, "{:?}", cache.stats());
+        cache.invalidate_collection("c");
+        assert_eq!(cache.stats().bytes, 0);
+    }
+
+    #[test]
+    fn a_result_too_heavy_for_the_cache_is_not_kept() {
+        let cache = of_bytes(4 << 20);
+        cache.put(key("db", "c", 1), vec![json!(1)]);
+        let rows: Vec<_> = (0..100).map(heavy).collect();
+        assert!(!cache.worth_keeping(&rows));
+        cache.put(key("db", "c", 2), rows);
+        assert!(cache.get(&key("db", "c", 2)).is_none());
+        assert!(cache.get(&key("db", "c", 1)).is_some());
+        let off = of_bytes(0);
+        off.put(key("db", "c", 1), vec![]);
+        assert_eq!(off.stats().entries, 0);
+    }
+
+    #[test]
+    fn expired_entries_are_freed_without_a_put() {
+        let cache = QueryCache::new(16, 0);
+        cache.put(key("db", "c", 1), vec![heavy(1)]);
+        assert!(cache.stats().bytes > 768 * 32);
+        cache.remove_expired();
+        let stats = cache.stats();
+        assert_eq!((stats.entries, stats.bytes), (0, 0));
+        assert_eq!(cache.index_len(), 0);
+    }
+
+    #[test]
+    fn the_same_query_cached_twice_counts_once() {
+        let cache = QueryCache::new(16, 60);
+        cache.put(key("db", "c", 1), vec![heavy(1)]);
+        let once = cache.stats().bytes;
+        cache.put(key("db", "c", 1), vec![heavy(1)]);
+        assert_eq!(cache.stats().bytes, once);
+        assert_eq!(cache.stats().entries, 1);
     }
 
     #[test]

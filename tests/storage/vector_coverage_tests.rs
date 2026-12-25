@@ -856,6 +856,7 @@ fn a_query_cache_built_from_a_config() {
     let cache = QueryCache::with_config(&QueryCacheConfig {
         max_entries: 10,
         ttl_secs: 60,
+        max_bytes: 1 << 20,
     });
     cache.put("db/users:1".to_string(), vec![json!(1)]);
     assert_eq!(cache.get("db/users:1").unwrap().as_slice(), &[json!(1)]);

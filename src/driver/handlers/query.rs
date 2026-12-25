@@ -333,7 +333,7 @@ fn respond(
         Ok(Rows::Raw(rows)) => Response::raw_rows(rows),
         Ok(Rows::Values(results)) => {
             if let Some(key) = cache_key {
-                if results.len() <= query_cache::MAX_CACHED_ROWS {
+                if query_cache::get_query_cache().worth_keeping(&results) {
                     query_cache::get_query_cache().put_if_current(
                         key,
                         results.clone(),
