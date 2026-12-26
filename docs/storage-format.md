@@ -54,7 +54,7 @@ The logical keys inside a keyspace are the same as in 1.x (`doc:`, `docv:`,
 | `pending_drop:{cf}` | A legacy column family awaiting its background drop. |
 | `storage_format` | `"2"` once every movable collection is in the shared keyspace. |
 | `migration:v2:report` | JSON report of the last migration run. |
-| `shutdown:clean` | Clean-shutdown marker (skip the document recount). |
+| `shutdown:clean` | Clean-shutdown marker (skip the document recount): `2`. `1`, written up to 3.11.2, is not trusted (card #1407). |
 
 ## Migration from 1.x
 

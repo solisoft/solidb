@@ -25,6 +25,11 @@ pub const META_CF: &str = "_meta";
 /// startup is what makes a crash *after* a clean start still recount.
 pub(crate) const CLEAN_SHUTDOWN_KEY: &str = "shutdown:clean";
 
+/// What the marker holds. `1`, written up to 3.11.2, is not trusted: 3.11.1
+/// and 3.11.2 set it over counts and vector indexes they had not written
+/// (card #1407). The first start after an update recounts once.
+const CLEAN_SHUTDOWN: &[u8] = b"2";
+
 pub use solidb_kv::profile::{profile, set_engine_profile, EngineProfile};
 
 /// The main storage engine, over solistore
@@ -410,25 +415,23 @@ impl StorageEngine {
 
     /// Read and clear the clean-shutdown marker.
     ///
-    /// Returns whether it was set. Always clears it, so a crash later in this
-    /// run leaves no stale marker for the next startup to trust.
+    /// Returns whether it was set to [`CLEAN_SHUTDOWN`]. Always clears it, so
+    /// a crash later in this run leaves no stale marker for the next startup
+    /// to trust.
     fn take_clean_shutdown_marker(&self) -> bool {
         let Some(meta_cf) = self.db.cf_handle(META_CF) else {
             return false;
         };
-        let present = matches!(
-            self.db.get_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes()),
-            Ok(Some(_))
-        );
-        if present {
-            if let Err(e) = self.db.delete_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes()) {
-                // Leaving it set would let the *next* start skip the recount
-                // after a crash, so treat a failed delete as unclean.
-                tracing::warn!("Failed to clear the clean-shutdown marker: {}", e);
-                return false;
-            }
+        let Ok(Some(marker)) = self.db.get_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes()) else {
+            return false;
+        };
+        if let Err(e) = self.db.delete_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes()) {
+            // Leaving it set would let the *next* start skip the recount
+            // after a crash, so treat a failed delete as unclean.
+            tracing::warn!("Failed to clear the clean-shutdown marker: {}", e);
+            return false;
         }
-        present
+        marker[..] == *CLEAN_SHUTDOWN
     }
 
     /// Record that every collection's cached count is durable on disk.
@@ -438,7 +441,7 @@ impl StorageEngine {
         };
         if let Err(e) = self
             .db
-            .put_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes(), b"1")
+            .put_cf(&meta_cf, CLEAN_SHUTDOWN_KEY.as_bytes(), CLEAN_SHUTDOWN)
         {
             tracing::warn!("Failed to record a clean shutdown: {}", e);
         }
@@ -1607,12 +1610,14 @@ impl Drop for StorageEngine {
         // scope mid-request would block on the join below.
         let last = Arc::strong_count(&self.liveness) == 1;
 
-        // Clear collections and databases before the engine is dropped
-        // This ensures proper cleanup order and avoids pthread mutex issues
-        self.collections.clear();
-        self.databases.clear();
-
         if last {
+            // Before the engine is dropped. Never for a clone that goes while
+            // others live: they share these handles, and with them the counts
+            // and the vector index changes not on disk yet. The server's stop
+            // lost both that way (card #1407).
+            self.collections.clear();
+            self.databases.clear();
+
             super::foreign_keys::forget_engine(&self.db);
             super::counters::forget_local(&self.db);
             super::collection::core::forget_closing(&self.db);

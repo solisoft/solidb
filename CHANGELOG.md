@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- Document counts and vector indexes are right after a clean restart. Since 3.11.1, a stop saved neither the counts nor the last changes to vector indexes, and the next start trusted what was on disk: a collection showed the count of an earlier run, and a vector search could miss the last documents written. No document was lost. The first start after an update to this version counts every collection and rebuilds the vector indexes once, as after a crash.
+
 ## [3.11.2](https://github.com/solisoft/solidb/compare/v3.11.1...v3.11.2) (2026-12-26)
 
 Bounds the memory of the query cache and of idle servers with many databases, and fixes writes left on one node after a kill and complete dumps reported as failed.

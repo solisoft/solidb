@@ -35,6 +35,25 @@ fn spawn(dir: &Path, port: u16, extra: &[&str]) -> Child {
         .expect("the server starts")
 }
 
+/// A server killed when the test that started it fails: left running, it
+/// keeps the port, and the build host's lock it inherited.
+struct Killed(Option<Child>);
+
+impl Killed {
+    fn stop(mut self) -> std::process::ExitStatus {
+        stop(self.0.take().expect("stopped once"))
+    }
+}
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.0.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 /// Whether `/_api/health` answers 200 within `secs`.
 fn healthy(port: u16, secs: u64) -> bool {
     let client = reqwest::blocking::Client::new();
@@ -221,6 +240,47 @@ fn a_daemon_writes_its_pid_file_and_a_second_one_replaces_it() {
         gone(second, 30),
         "the second daemon did not stop on SIGTERM"
     );
+}
+
+/// A stop writes the document counts the next start trusts. It waited for
+/// the HTTP server to end, which emptied the cache the counts were in: each
+/// start showed the count of an earlier run (card #1407).
+#[test]
+fn a_stop_keeps_the_document_counts() {
+    use serde_json::{json, Value};
+    let dir = TempDir::new().unwrap();
+    let client = reqwest::blocking::Client::new();
+    for run in 0..3 {
+        let port = free_port();
+        let child = Killed(Some(spawn(dir.path(), port, &[])));
+        assert!(healthy(port, 60), "the server did not answer");
+        let base = format!("http://127.0.0.1:{port}");
+        let login = json!({"username": "admin", "password": PASSWORD});
+        let login = client.post(format!("{base}/auth/login")).json(&login);
+        let login: Value = login.send().unwrap().json().unwrap();
+        let token = login["token"].as_str().unwrap();
+        let post = |path: &str, body: Value| {
+            let sent = client.post(format!("{base}{path}")).bearer_auth(token);
+            let answer = sent.json(&body).send().unwrap();
+            assert!(answer.status().is_success(), "{path}: {}", answer.status());
+        };
+        if run == 0 {
+            post("/_api/database", json!({"name": "d"}));
+            post("/_api/database/d/collection", json!({"name": "c"}));
+            // Leaves a count on disk: without one, a start counts.
+            let truncate = client.put(format!("{base}/_api/database/d/collection/c/truncate"));
+            let truncated = truncate.bearer_auth(token).send().unwrap();
+            assert!(truncated.status().is_success());
+        }
+        let listed = client.get(format!("{base}/_api/database/d/collection"));
+        let listed: Value = listed.bearer_auth(token).send().unwrap().json().unwrap();
+        let collections = listed["collections"].as_array().unwrap();
+        let c = collections.iter().find(|c| c["name"] == "c").unwrap();
+        assert_eq!(c["count"], json!(run * 5), "at start {run}");
+        let query = json!({"query": "FOR i IN 1..5 INSERT {i: i} INTO c"});
+        post("/_api/database/d/cursor", query);
+        assert!(child.stop().success());
+    }
 }
 
 /// A request under way when the server is told to stop is answered: cut

@@ -8,7 +8,7 @@
 //! - Flush operations
 
 use serde_json::json;
-use solidb::storage::StorageEngine;
+use solidb::storage::{StorageEngine, VectorIndexConfig};
 use tempfile::TempDir;
 
 fn create_test_engine() -> (StorageEngine, TempDir) {
@@ -662,6 +662,87 @@ fn test_clean_shutdown_lets_startup_trust_persisted_counts() {
         engine.initialize().unwrap();
         assert_eq!(engine.get_collection("docs").unwrap().count(), 7);
     }
+}
+
+/// Every clone shares the cached collection handles, where the counts and
+/// the vector index changes not yet on disk live. One that goes must leave
+/// them: the server's stop drops the HTTP server's clones, then writes the
+/// counts. It wrote none, and vouched for the old ones (card #1407).
+#[test]
+fn a_clone_that_goes_leaves_what_is_not_on_disk_yet_to_the_others() {
+    let tmp_dir = TempDir::new().unwrap();
+    let path = tmp_dir.path().to_str().unwrap();
+    let emb = |i: usize| json!({"_key": format!("k{i}"), "emb": [i as f32, 0.5]});
+    {
+        let engine = StorageEngine::new(path).unwrap();
+        engine.initialize().unwrap();
+        engine.create_database("d".to_string()).unwrap();
+        let db = engine.get_database("d").unwrap();
+        db.create_collection("c".to_string(), None).unwrap();
+        let col = db.get_collection("c").unwrap();
+        let index = VectorIndexConfig::new("v".into(), "emb".into(), 2);
+        col.create_vector_index(index).unwrap();
+        for i in 0..3 {
+            col.insert(emb(i)).unwrap();
+        }
+        engine.flush_all_stats();
+    }
+    {
+        let engine = StorageEngine::new(path).unwrap();
+        engine.initialize().unwrap();
+        let http_server = engine.clone();
+        let db = http_server.get_database("d").unwrap();
+        let col = db.get_collection("c").unwrap();
+        for i in 3..8 {
+            col.insert(emb(i)).unwrap();
+        }
+        drop((col, db));
+        drop(http_server);
+        let db = engine.get_database("d").unwrap();
+        assert_eq!(db.get_collection("c").unwrap().count(), 8);
+        engine.flush_all_stats();
+    }
+    let engine = StorageEngine::new(path).unwrap();
+    engine.initialize().unwrap();
+    let db = engine.get_database("d").unwrap();
+    let col = db.get_collection("c").unwrap();
+    assert_eq!(col.count(), 8);
+    let hits = col.vector_search("v", &[7.0, 0.5], 1, None).unwrap();
+    assert_eq!(hits[0].doc_key, "k7");
+}
+
+/// SoliDB 3.11.1 and 3.11.2 vouched for counts they had not written
+/// (card #1407). A marker left by a version before the fix is not taken for
+/// a clean shutdown, so the first start after an update recounts.
+#[test]
+fn a_marker_from_before_the_fix_does_not_vouch_for_the_counts() {
+    let tmp_dir = TempDir::new().unwrap();
+    let path = tmp_dir.path().to_str().unwrap();
+    {
+        let engine = StorageEngine::new(path).unwrap();
+        engine.initialize().unwrap();
+        engine.create_database("d".to_string()).unwrap();
+        let db = engine.get_database("d").unwrap();
+        db.create_collection("docs".to_string(), None).unwrap();
+        let col = db.get_collection("docs").unwrap();
+        col.insert(json!({"num": 0})).unwrap();
+        engine.flush_all_stats();
+    }
+    {
+        let engine = StorageEngine::new(path).unwrap();
+        engine.initialize().unwrap();
+        let db = engine.get_database("d").unwrap();
+        let col = db.get_collection("docs").unwrap();
+        col.insert(json!({"num": 1})).unwrap();
+        // What those versions left: the count of the run before, vouched for.
+        let meta = col.db.cf_handle("_meta").unwrap();
+        col.db.put_cf(&meta, b"shutdown:clean", b"1").unwrap();
+        engine.flush().unwrap();
+    }
+    let engine = StorageEngine::new(path).unwrap();
+    engine.initialize().unwrap();
+    let db = engine.get_database("d").unwrap();
+    assert_eq!(db.get_collection("docs").unwrap().count(), 2);
 }
 
 /// Counts survive a startup with no clean-shutdown marker, which is the
