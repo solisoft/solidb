@@ -359,6 +359,23 @@ async fn isolation_only_defaults_for_an_absent_option() {
     }
 }
 
+/// Soli up to 3.5.0 names the database in the body too. Since 3.8.0 every
+/// `transaction` of an application on such a version was refused.
+#[tokio::test]
+async fn a_begin_may_name_the_database_of_its_url() {
+    let app = App::new().await;
+    let url = format!("/_api/database/{DB}/transaction/begin");
+    let body = json!({"database": DB, "isolationLevel": "serializable"});
+    let (status, out) = app.call("POST", &url, body).await;
+    assert!(status.is_success(), "{out}");
+    assert_eq!(out["isolationLevel"], "Serializable");
+    for other in [json!("another"), json!(""), json!(1)] {
+        let body = json!({"database": other, "isolationLevel": "serializable"});
+        let (status, out) = app.call("POST", &url, body).await;
+        assert!(status.is_client_error(), "{other}: {status} {out}");
+    }
+}
+
 /// A document that appears in a range the transaction read (a phantom).
 #[tokio::test]
 async fn a_phantom_fails_the_commit_at_serializable() {

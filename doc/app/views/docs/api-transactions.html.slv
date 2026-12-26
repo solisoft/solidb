@@ -43,7 +43,7 @@
                        <tr>
                          <td class="p-3 text-fuchsia-400 font-mono">isolationLevel</td>
                          <td class="p-3 font-mono">string</td>
-                         <td class="p-3">Use one spelling only. The server accepts <code>isolation_level</code> and <code>isolation</code> as aliases. Only omission selects the default. Unknown fields, duplicate options, null and unsupported levels fail the request. Allowed values include <code> class="bg-gray-800 px-1 rounded">read_committed</code> (default), <code class="bg-gray-800 px-1 rounded">read_uncommitted</code>, <code class="bg-gray-800 px-1 rounded">repeatable_read</code>, <code class="bg-gray-800 px-1 rounded">serializable</code>.</td>
+                         <td class="p-3">Use one spelling only. The server accepts <code>isolation_level</code> and <code>isolation</code> as aliases. Only omission selects the default. Unknown fields, duplicate options, null and unsupported levels fail the request. A <code>database</code> field, which older clients send, must name the database of the URL. Allowed values include <code> class="bg-gray-800 px-1 rounded">read_committed</code> (default), <code class="bg-gray-800 px-1 rounded">read_uncommitted</code>, <code class="bg-gray-800 px-1 rounded">repeatable_read</code>, <code class="bg-gray-800 px-1 rounded">serializable</code>.</td>
                          <td class="p-3">No</td>
                        </tr>
                      </tbody>

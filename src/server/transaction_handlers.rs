@@ -29,6 +29,9 @@ pub struct BeginTransactionRequest {
         deserialize_with = "isolation_string"
     )]
     pub isolation_level: Option<String>,
+    /// The database of the URL again, as Soli up to 3.5.0 sends it.
+    #[serde(default)]
+    pub database: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -48,6 +51,12 @@ pub async fn begin_transaction(
     Path(db_name): Path<String>,
     Json(req): Json<BeginTransactionRequest>,
 ) -> Result<Json<BeginTransactionResponse>, DbError> {
+    if let Some(named) = req.database.as_deref().filter(|named| *named != db_name) {
+        return Err(DbError::InvalidDocument(format!(
+            "The body names database '{named}', the URL '{db_name}'"
+        )));
+    }
+
     // Ensure database exists
     let _ = state.storage.get_database(&db_name)?;
 

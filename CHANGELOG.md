@@ -5,6 +5,7 @@
 ### Fixed
 
 - Document counts and vector indexes are right after a clean restart. Since 3.11.1, a stop saved neither the counts nor the last changes to vector indexes, and the next start trusted what was on disk: a collection showed the count of an earlier run, and a vector search could miss the last documents written. No document was lost. The first start after an update to this version counts every collection and rebuilds the vector indexes once, as after a crash.
+- `transaction` works again for applications on Soli 3.5.0 and earlier. Since 3.8.0 the server refused their `begin` request with `422`, because it repeats the database's name in the body. The name is accepted when it is the one of the URL.
 
 ## [3.11.2](https://github.com/solisoft/solidb/compare/v3.11.1...v3.11.2) (2026-12-26)
 
