@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-kv"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "bytes",
  "parking_lot",
@@ -2627,7 +2627,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-sdbql"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "argon2",
  "base64",
@@ -2678,7 +2678,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-sql"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "solidb-types",
  "sqlparser",
@@ -2686,7 +2686,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-storage"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "axum",
  "bincode",
@@ -2731,7 +2731,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-types"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "chrono",
  "hostname",

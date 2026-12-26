@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [3.11.2](https://github.com/solisoft/solidb/compare/v3.11.1...v3.11.2) (2026-12-26)
+
+Bounds the memory of the query cache and of idle servers with many databases, and fixes writes left on one node after a kill and complete dumps reported as failed.
 
 ### Fixed
 
