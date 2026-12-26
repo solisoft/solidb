@@ -8,6 +8,8 @@
 - A bulk `UPDATE` in SDBQL fires the collection's triggers for each document when the collection has no secondary index. It fired none.
 - The query result cache is bounded in memory: 128 MB, or `SOLIDB_QUERY_CACHE_MB` (`0` turns it off), and a result over an eighth of that is not cached. Expired results are freed within 30 seconds. The cache counted results, not bytes, and kept expired ones until a write to their collection: 60 queries returning 1,000 documents with embeddings held 1.7 GB on an idle server. `/metrics` has `solidb_query_cache_bytes`.
 - `solidb-dump` succeeds when a collection grows during the dump, and says how many more documents or rows it wrote. It exited with status 1, and a backup script that checks the status threw away a complete dump: the dump's own slow reads add to `_slow_queries`. Fewer documents than counted still fails the dump.
+- An idle server with many databases no longer reads large blocks for nothing. Vector indexes are saved in pieces of 256 KB instead of 16 MB. A search that found nothing in one collection could read a piece of another collection's index: with 165 databases, the check for due jobs read 1.2 GB in 20 seconds, and memory rose and fell by 160 MB or more every 5 seconds. An index saved by an earlier version is read as before, and saved again in small pieces once it is loaded.
+- Listing the collections of a database stops at its last one. It read the list to the end for each database in turn: with 165 databases, the shard maintenance used a CPU core for 1.2 seconds out of every 6 on a server without shards.
 
 ## [3.11.1](https://github.com/solisoft/solidb/compare/v3.11.0...v3.11.1) (2026-12-24)
 

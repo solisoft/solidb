@@ -148,12 +148,25 @@ fn scan_keys(db: &DB, prefix: &str) -> Vec<String> {
     let Some(meta_cf) = db.cf_handle(META_CF) else {
         return Vec::new();
     };
-    db.prefix_iterator_cf(&meta_cf, prefix.as_bytes())
-        .filter_map(|result| {
-            let (key, _) = result.ok()?;
-            let key = String::from_utf8(key.to_vec()).ok()?;
-            key.starts_with(prefix).then_some(key)
+    keys_under(db.prefix_iterator_cf(&meta_cf, prefix.as_bytes()), prefix)
+}
+
+/// The keys of `entries` (sorted, from `prefix` on) that start with `prefix`.
+///
+/// Stops at the first one that does not: `prefix_iterator_cf` runs to the end
+/// of the column family, and a caller that lists every database in turn (the
+/// shard healing loop, every 5 seconds) read the rest of `_meta` once per
+/// database.
+pub(crate) fn keys_under<K: AsRef<[u8]>, V, E>(
+    entries: impl Iterator<Item = Result<(K, V), E>>,
+    prefix: &str,
+) -> Vec<String> {
+    entries
+        .take_while(|entry| match entry {
+            Ok((key, _)) => key.as_ref().starts_with(prefix.as_bytes()),
+            Err(_) => true,
         })
+        .filter_map(|entry| String::from_utf8(entry.ok()?.0.as_ref().to_vec()).ok())
         .collect()
 }
 
@@ -556,4 +569,26 @@ pub fn dead_ranges(db: &DB) -> Vec<(Vec<u8>, Vec<u8>, Vec<u8>)> {
         out.push((key.to_vec(), lo, hi.to_vec()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listing_stops_after_the_prefix() {
+        let read = std::cell::Cell::new(0);
+        let entries = ["coll:a:x", "coll:a:y", "coll:b:x", "coll:c:x", "db:a"]
+            .iter()
+            .inspect(|_| read.set(read.get() + 1))
+            .map(|key| Ok::<_, ()>((key.as_bytes(), ())));
+        assert_eq!(keys_under(entries, "coll:a:"), ["coll:a:x", "coll:a:y"]);
+        assert_eq!(read.get(), 3, "read past the first key of another database");
+    }
+
+    #[test]
+    fn listing_skips_an_unreadable_entry() {
+        let entries = [Ok(("db:a", ())), Err(()), Ok(("db:b", ())), Ok(("e", ()))];
+        assert_eq!(keys_under(entries.into_iter(), "db:"), ["db:a", "db:b"]);
+    }
 }

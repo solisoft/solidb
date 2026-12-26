@@ -720,16 +720,12 @@ impl StorageEngine {
             None => return vec![],
         };
 
-        let prefix = b"db:";
+        let prefix = "db:";
         let iter = self.db.prefix_iterator_cf(&meta_cf, prefix);
-
-        iter.filter_map(|result| {
-            result.ok().and_then(|(key, _)| {
-                let key_str = String::from_utf8(key.to_vec()).ok()?;
-                key_str.strip_prefix("db:").map(|s| s.to_string())
-            })
-        })
-        .collect()
+        super::collection_registry::keys_under(iter, prefix)
+            .into_iter()
+            .filter_map(|key| key.strip_prefix(prefix).map(|s| s.to_string()))
+            .collect()
     }
 
     /// Get a database handle (cached for consistent collection counters)
