@@ -520,3 +520,76 @@ fn an_unfinished_cursor_fails_even_when_the_estimated_count_matches() {
         assert!(text(&out).1.contains("export"));
     }
 }
+
+/// The count is read before the documents: a collection written to meanwhile
+/// (the dump's own slow reads land in `_slow_queries`) hands over more than
+/// it said. Nothing is missing, so the dump succeeds.
+#[test]
+fn a_collection_that_grew_during_the_dump_exits_zero() {
+    let mock = counted(1, 2, 1, 2);
+    let o = dump(&mock, &["-d", "m"]);
+    let (out, err) = text(&o);
+    assert!(o.status.success(), "{err}");
+    assert!(!err.contains("Warning:"), "{err}");
+    for want in [
+        "docs reported 1 documents when the dump began; 2 were dumped",
+        "c1 reported 1 rows when the dump began; 2 were dumped",
+    ] {
+        assert!(err.contains(want), "no '{want}' in: {err}");
+    }
+    let recs = records(out.as_bytes());
+    let of = |t: &str| recs.iter().filter(|r| r["_type"] == t).count();
+    assert_eq!((of("document"), of("columnar_row")), (2, 2));
+}
+
+/// Fewer than announced may be a truncated dump, whatever another
+/// collection gained.
+#[test]
+fn a_dump_short_of_the_count_fails() {
+    for (docs, rows, want) in [
+        ((3, 2), (1, 2), "docs reports 3 documents but 2 were dumped"),
+        ((1, 2), (3, 2), "c1 reports 3 rows but 2 were dumped"),
+        ((1, 0), (0, 0), "docs reports 1 documents but 0 were dumped"),
+        ((0, 0), (1, 0), "c1 reports 1 rows but 0 were dumped"),
+    ] {
+        let o = dump(&counted(docs.0, docs.1, rows.0, rows.1), &["-d", "m"]);
+        let (_, err) = text(&o);
+        assert_eq!(o.status.code(), Some(1), "{want}: {err}");
+        assert!(err.contains(want), "no '{want}' in: {err}");
+        assert!(err.contains("Dump finished with 1 warning(s)"), "{err}");
+    }
+}
+
+/// A database whose collection `docs` and columnar collection `c1` announce
+/// one count and hand over another.
+fn counted(docs: usize, docs_read: usize, rows: usize, rows_read: usize) -> Mock {
+    let list =
+        |n: usize| -> Vec<Value> { (0..n).map(|i| json!({"_key": i.to_string()})).collect() };
+    world(vec![
+        (
+            "GET /_api/database/m/collection",
+            j(json!({"collections": [{"name": "docs", "count": docs, "type": "document"}]})),
+        ),
+        (
+            "POST /_api/database/m/cursor",
+            j(json!({"result": list(docs_read), "has_more": false})),
+        ),
+        (
+            "GET /_api/database/m/columnar",
+            j(json!({"collections": [{"name": "c1"}]})),
+        ),
+        (
+            "GET /_api/database/m/columnar/c1",
+            j(json!({"columns": [{"name": "_key", "data_type": "string"}],
+                     "compression": "lz4", "row_count": rows})),
+        ),
+        (
+            "GET /_api/database/m/columnar/c1/indexes",
+            j(json!({"indexes": []})),
+        ),
+        (
+            "POST /_api/database/m/columnar/c1/query",
+            j(json!({"result": list(rows_read)})),
+        ),
+    ])
+}

@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tempfile::NamedTempFile;
 
-/// Non-fatal problems (failed index GETs, count mismatches, …). Non-zero at end
+/// Non-fatal problems (failed index GETs, counts not reached, …). Non-zero at end
 /// makes the process exit with an error so DR pipelines notice incomplete dumps.
 static DUMP_WARNINGS: AtomicU64 = AtomicU64::new(0);
 
@@ -318,9 +318,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     finish(staged)
 }
 
+/// Compare what was dumped with the count read before the dump started.
+///
+/// Fewer may be a truncated dump: a warning, which fails the run. More is a
+/// collection written to since the count was read, and nothing is missing:
+/// the dump's own slow reads add to `_slow_queries`, so failing there threw
+/// away complete backups.
+fn check_count(collection: &str, what: &str, expected: u64, dumped: u64) {
+    if dumped < expected {
+        eprintln!(
+            "  {} {} reports {} {} but {} were dumped",
+            "Warning:".yellow().bold(),
+            collection,
+            expected,
+            what,
+            dumped
+        );
+        note_warning();
+    } else if dumped > expected {
+        eprintln!(
+            "  {collection} reported {expected} {what} when the dump began; {dumped} were dumped"
+        );
+    }
+}
+
 /// Exit status for a completed dump.
 ///
-/// Warnings (a failed index GET, a count mismatch) do not stop the dump, but
+/// Warnings (a failed index GET, a count not reached) do not stop the dump, but
 /// they mean the output may be incomplete, so they must not exit 0 — a DR
 /// pipeline reads the status, not the log.
 fn finish(staged: Option<(NamedTempFile, &Path)>) -> Result<(), Box<dyn std::error::Error>> {
@@ -821,16 +845,7 @@ async fn dump_columnar_collection(
     }
 
     let expected = detail["row_count"].as_u64().unwrap_or(0);
-    if expected != rows.len() as u64 {
-        eprintln!(
-            "  {} {} reports {} rows but {} were dumped",
-            "Warning:".yellow().bold(),
-            collection,
-            expected,
-            rows.len()
-        );
-        note_warning();
-    }
+    check_count(collection, "rows", expected, rows.len() as u64);
 
     Ok(())
 }
@@ -977,18 +992,7 @@ async fn dump_collection_jsonl(
             query_result = response.json().await?;
         }
 
-        // The reported count is a running statistic and can legitimately drift
-        // from what a scan returns; only warn so the operator can check.
-        if count > 0 && dumped != count {
-            eprintln!(
-                "  {} {} reports {} documents but {} were dumped",
-                "Warning:".yellow().bold(),
-                collection,
-                count,
-                dumped
-            );
-            note_warning();
-        }
+        check_count(collection, "documents", count, dumped);
     }
 
     pb.finish_with_message("Done");

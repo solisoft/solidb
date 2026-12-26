@@ -384,7 +384,7 @@ A schema, field rule, foreign key or counter request that fails during export ca
 
 ## Incomplete cursor pages
 
-Only a Boolean `has_more` set to false ends a cursor successfully. When true, `id` must identify the next batch. A count is an estimate and cannot certify a complete dump. Retry the export after checking server and proxy responses.
+Only a Boolean `has_more` set to false ends a cursor successfully. When true, `id` must identify the next batch. A count is an estimate and cannot certify a complete dump. Fewer documents or rows than the count read at the start fail the dump; more, in a collection written to meanwhile, do not. Retry the export after checking server and proxy responses.
 
 ## Backup catalog checks
 
