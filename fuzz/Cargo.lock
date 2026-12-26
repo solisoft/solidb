@@ -3951,7 +3951,7 @@ dependencies = [
 
 [[package]]
 name = "solidb"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -4042,7 +4042,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-cli"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -4068,7 +4068,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-cluster"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-kv"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "bytes",
  "parking_lot",
@@ -4127,7 +4127,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-sdbql"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -4179,7 +4179,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-sql"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "solidb-types",
  "sqlparser",
@@ -4187,7 +4187,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-storage"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "arrow-array",
  "arrow-ipc",
@@ -4237,7 +4237,7 @@ dependencies = [
 
 [[package]]
 name = "solidb-types"
-version = "3.11.1"
+version = "3.11.2"
 dependencies = [
  "axum",
  "chrono",
