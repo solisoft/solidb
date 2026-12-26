@@ -20,7 +20,7 @@ vectors (`VectorIndex::vectors` is then empty; `get_with` reads either):
 a cosine index gives its vectors back normalised, which changes no cosine
 score. Locks are taken `vectors`, `quantized_vectors`, `hnsw_graph`, in
 that order. An index is saved as `FORMAT_V6` (the arena, or a quantized graph's codes, beside the graph)
-in pieces of 16 MB (`vec_chunk:<len>:<name>:<generation>:<n>`), then the
+in pieces of 256 KB, 16 MB through 3.11.1 (`vec_chunk:<len>:<name>:<generation>:<n>`), then the
 header `vec_data:<name>` that names the generation, then the older pieces
 are deleted, so that a crash leaves the header on a whole generation; it
 is read piece by piece (`VectorIndex::deserialize_from`). A value of

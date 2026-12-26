@@ -73,6 +73,8 @@ impl Collection {
         // Load data
         let data_key = Self::vec_data_key(name);
         if let Some(bytes) = db.get_ks(&cf, &data_key)? {
+            // The largest value the index was read from.
+            let largest = std::cell::Cell::new(bytes.len());
             let loaded = match chunked_header(&bytes) {
                 // Read piece by piece, never whole.
                 Some((generation, count)) => {
@@ -80,14 +82,17 @@ impl Collection {
                     let reader = ChunkReader {
                         chunk: Vec::new(),
                         at: 0,
-                        next: move || -> std::io::Result<Option<Vec<u8>>> {
+                        next: || -> std::io::Result<Option<Vec<u8>>> {
                             if next >= count {
                                 return Ok(None);
                             }
                             let key = vec_chunk_key(name, generation, next);
                             next += 1;
                             match db.get_ks(&cf, &key) {
-                                Ok(Some(chunk)) => Ok(Some(chunk)),
+                                Ok(Some(chunk)) => {
+                                    largest.set(largest.get().max(chunk.len()));
+                                    Ok(Some(chunk))
+                                }
                                 Ok(None) => Err(std::io::Error::other("a piece is missing")),
                                 Err(e) => Err(std::io::Error::other(e.to_string())),
                             }
@@ -102,6 +107,11 @@ impl Collection {
                     let index_arc = Arc::new(index);
                     self.vector_indexes
                         .insert(name.to_string(), index_arc.clone());
+                    // Saved in larger pieces by an earlier version: the
+                    // next flush saves it again in small ones.
+                    if largest.get() > VEC_CHUNK_BYTES {
+                        self.mark_vec_dirty();
+                    }
                     Ok(index_arc)
                 }
                 Err(e) => Err(DbError::InternalError(format!(
@@ -1032,8 +1042,12 @@ pub fn release_pending_embed(n: u64) {
 /// then the generation (u64) and the number of pieces (u32), big-endian.
 /// An index saved whole (2.14.x and earlier) starts otherwise.
 const VEC_CHUNKED: &[u8] = b"\xffSVCHUNK";
-/// The size of a saved piece.
-const VEC_CHUNK_BYTES: usize = 16 << 20;
+/// The size of a saved piece. A piece is a table block of its own, and a seek
+/// that finds nothing in one collection reads the block that follows, which
+/// may be a piece of another's index: at 16 MB (through 3.11.1), the queue
+/// worker's look at each database's `_jobs` read 1.2 GB in 20 seconds on an
+/// idle server of 165 databases.
+const VEC_CHUNK_BYTES: usize = 256 << 10;
 
 fn chunked_header(bytes: &[u8]) -> Option<(u64, u32)> {
     let rest = bytes.strip_prefix(VEC_CHUNKED)?;
@@ -1358,5 +1372,87 @@ mod truncate_tests {
             .get_ks(&cf, vec_chunk_key("v", second, 1))
             .unwrap()
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod saved_piece_tests {
+    use super::*;
+    use crate::storage::StorageEngine;
+    use serde_json::json;
+    use std::sync::atomic::Ordering;
+
+    /// The saved pieces of index `v`: their sizes, and their bytes in order.
+    fn pieces(coll: &Collection) -> (Vec<usize>, Vec<u8>) {
+        let cf = coll.ks.handle(&coll.db).unwrap();
+        let prefix = format!("{VEC_CHUNK_PREFIX}1:v:");
+        let mut sizes = Vec::new();
+        let mut all = Vec::new();
+        for (_, piece) in coll.db.prefix_iterator_ks(&cf, &prefix).flatten() {
+            sizes.push(piece.len());
+            all.extend_from_slice(&piece);
+        }
+        (sizes, all)
+    }
+
+    fn small(sizes: &[usize]) -> bool {
+        sizes.len() > 1 && sizes.iter().all(|n| *n <= 256 << 10)
+    }
+
+    #[test]
+    fn pieces_are_small_and_larger_ones_are_saved_again() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let engine = StorageEngine::new(tmp.path().to_str().unwrap()).unwrap();
+        engine.create_database("d".into()).unwrap();
+        let db = engine.get_database("d").unwrap();
+        db.create_collection("c".into(), None).unwrap();
+        let coll = db.get_collection("c").unwrap();
+        let vector = |i: usize| -> Vec<f32> {
+            (0..256)
+                .map(|k| ((i * 31 + k * (i + 7)) % 1009) as f32)
+                .collect()
+        };
+        let docs = (0..600)
+            .map(|i| json!({"_key": format!("k{i}"), "e": vector(i)}))
+            .collect();
+        coll.insert_batch(docs).unwrap();
+        coll.create_vector_index(VectorIndexConfig::new("v".into(), "e".into(), 256))
+            .unwrap();
+        coll.persist_vector_indexes().unwrap();
+        let (sizes, whole) = pieces(&coll);
+        assert!(small(&sizes), "{sizes:?}");
+
+        // As 3.11.1 saved it: one piece, under the next generation.
+        let cf = coll.ks.handle(&coll.db).unwrap();
+        let data_key = Collection::vec_data_key("v");
+        let header = coll.db.get_ks(&cf, &data_key).unwrap().unwrap();
+        let (generation, _) = chunked_header(&header).unwrap();
+        let old = generation + 1;
+        coll.db
+            .put_ks(&cf, vec_chunk_key("v", old, 0), &whole)
+            .unwrap();
+        let mut header = VEC_CHUNKED.to_vec();
+        header.extend_from_slice(&old.to_be_bytes());
+        header.extend_from_slice(&1u32.to_be_bytes());
+        coll.db.put_ks(&cf, &data_key, &header).unwrap();
+        coll.vector_indexes.clear();
+        coll.vec_dirty.store(false, Ordering::Relaxed);
+
+        let index = coll.load_vector_index("v").unwrap();
+        assert_eq!(index.search(&vector(5), 1, 50).unwrap()[0].doc_key, "k5");
+        assert!(
+            coll.vec_dirty.load(Ordering::Relaxed),
+            "not to be saved again"
+        );
+        coll.persist_vector_indexes().unwrap();
+        let (sizes, again) = pieces(&coll);
+        assert!(small(&sizes), "{sizes:?}");
+        assert_eq!(again.len(), whole.len());
+
+        // In small pieces already: read, and left as it is.
+        coll.vector_indexes.clear();
+        coll.vec_dirty.store(false, Ordering::Relaxed);
+        coll.load_vector_index("v").unwrap();
+        assert!(!coll.vec_dirty.load(Ordering::Relaxed));
     }
 }
