@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## [3.11.3](https://github.com/solisoft/solidb/compare/v3.11.2...v3.11.3) (2026-12-27)
+
+Fixes document counts and vector indexes left behind by a clean stop, and transactions refused to applications on older versions of Soli.
 
 ### Fixed
 
