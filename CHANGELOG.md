@@ -13,6 +13,10 @@ Fixes document counts and vector indexes left behind by a clean stop, and transa
 
 Bounds the memory of the query cache and of idle servers with many databases, and fixes writes left on one node after a kill and complete dumps reported as failed.
 
+### Changed
+
+- The Rust client uses `rusqlite` 0.44, which bundles SQLite 3.55.0. An application that depends on both `solidb-client` and `rusqlite` moves to 0.44 as well.
+
 ### Fixed
 
 - A server killed (`kill -9`, out of memory) between storing a write and logging it for replication sends that write to the other nodes when it starts again. The documents stayed on that node alone. With inserts of 3,000 documents, 2 of 24 kills left a whole insert on one node; none does now.
